@@ -178,6 +178,17 @@ struct BookReaderView: View {
         }
 
         ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                isShowingBookmarks = true
+            } label: {
+                Label("书签列表", systemImage: "bookmark.square")
+            }
+            .disabled(bookmarks.isEmpty)
+        }
+
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+
+        ToolbarItem(placement: .topBarTrailing) {
             Button(action: toggleBookmark) {
                 Label(
                     currentBookmark == nil ? "添加书签" : "移除书签",
@@ -185,17 +196,6 @@ struct BookReaderView: View {
                 )
             }
             .disabled(!canAddBookmark)
-        }
-
-        ToolbarSpacer(.fixed, placement: .topBarTrailing)
-
-        ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                isShowingBookmarks = true
-            } label: {
-                Label("书签列表", systemImage: "bookmark.circle")
-            }
-            .disabled(bookmarks.isEmpty)
         }
 
         if book.format != .pdf {
