@@ -155,38 +155,7 @@ private struct BookShelfItem: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ZStack(alignment: .bottomLeading) {
-                if let coverFileName = book.coverFileName,
-                   let booksURL = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false).appending(path: "Books", directoryHint: .isDirectory),
-                   let image = UIImage(contentsOfFile: booksURL.appending(path: coverFileName).path) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                } else {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(AIReaderPalette.cover(for: book.title))
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(book.format.displayName)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.72))
-                    Spacer(minLength: 8)
-                    Text(book.title)
-                        .font(.system(.headline, design: .serif, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(4)
-                        .multilineTextAlignment(.leading)
-                    if !book.author.isEmpty {
-                        Text(book.author)
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.8))
-                            .lineLimit(1)
-                    }
-                }
-                .padding(14)
-            }
+            BookCoverArtwork(book: book, compact: true)
             .aspectRatio(0.7, contentMode: .fit)
             .shadow(color: .black.opacity(0.09), radius: 8, x: 2, y: 4)
 
@@ -210,7 +179,7 @@ private extension UTType {
     static let epub = UTType(filenameExtension: "epub") ?? .data
 }
 
-private enum AIReaderPalette {
+enum AIReaderPalette {
     static let paper = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.09, green: 0.105, blue: 0.095, alpha: 1)

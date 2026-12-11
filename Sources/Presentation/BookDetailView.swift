@@ -6,24 +6,7 @@ struct BookDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color(red: 0.25, green: 0.36, blue: 0.31))
-                    .overlay(alignment: .bottomLeading) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(book.format.displayName.uppercased())
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.72))
-                            Text(book.title)
-                                .font(.system(.title, design: .serif, weight: .semibold))
-                                .foregroundStyle(.white)
-                            if !book.author.isEmpty {
-                                Text(book.author)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.white.opacity(0.8))
-                            }
-                        }
-                        .padding(24)
-                    }
+                BookCoverArtwork(book: book)
                     .aspectRatio(0.78, contentMode: .fit)
                     .frame(maxWidth: 260)
                     .frame(maxWidth: .infinity)

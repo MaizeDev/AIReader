@@ -16,6 +16,7 @@
 		2FAC9C664EBA90C5402FE1E1 /* PDFDocumentService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF7A8D506D85235D85DD572A /* PDFDocumentService.swift */; };
 		34C16E18E403AFD0E513F1AE /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = E182753F71B1C6922043CFEF /* ReadiumStreamer */; };
 		3A7920112D9075D739351CD1 /* ReadingPlayerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC846BAD2B02FDC70A32FABF /* ReadingPlayerBar.swift */; };
+		4A1571E16109F6240A8CEE04 /* BookCoverArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 875127F43C5FD29BE3382C68 /* BookCoverArtwork.swift */; };
 		551B4BD1B7BA6A3ECCB80DE6 /* BookImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4D236A3EDEF577E0A2FB3E /* BookImportService.swift */; };
 		6A6E2E30FDC9ECA3E08A805F /* TTSProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = B64F6F49B3193214070F53BD /* TTSProvider.swift */; };
 		9E11B11EFE8D2F8958BE1A19 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 226AE44FD4FE775DB4B688F8 /* LibraryView.swift */; };
@@ -36,6 +37,7 @@
 		6BACA478D30140250AC2C815 /* SentenceSegmentationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentenceSegmentationService.swift; sourceTree = "<group>"; };
 		76513510CA6A5136E00CCABD /* AIReader.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AIReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8576C007305A8DF19ADF188A /* BookReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookReaderView.swift; sourceTree = "<group>"; };
+		875127F43C5FD29BE3382C68 /* BookCoverArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookCoverArtwork.swift; sourceTree = "<group>"; };
 		886E38F4E00BA27B8E23EE6D /* BookDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDetailView.swift; sourceTree = "<group>"; };
 		B64F6F49B3193214070F53BD /* TTSProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TTSProvider.swift; sourceTree = "<group>"; };
 		B9B576117E7E4E901A0327F2 /* ReadingPlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingPlaybackController.swift; sourceTree = "<group>"; };
@@ -105,6 +107,7 @@
 		D9232C4446D022544168233E /* Presentation */ = {
 			isa = PBXGroup;
 			children = (
+				875127F43C5FD29BE3382C68 /* BookCoverArtwork.swift */,
 				886E38F4E00BA27B8E23EE6D /* BookDetailView.swift */,
 				8576C007305A8DF19ADF188A /* BookReaderView.swift */,
 				226AE44FD4FE775DB4B688F8 /* LibraryView.swift */,
@@ -185,6 +188,7 @@
 			files = (
 				2A53F407DC83EDA3914A1028 /* AIReaderApp.swift in Sources */,
 				D8D51E98297AE88552AFC14E /* Book.swift in Sources */,
+				4A1571E16109F6240A8CEE04 /* BookCoverArtwork.swift in Sources */,
 				1265FD0FD6EDBAD27022A408 /* BookDetailView.swift in Sources */,
 				551B4BD1B7BA6A3ECCB80DE6 /* BookImportService.swift in Sources */,
 				AF58AEA3D49B0CD4F35CC6ED /* BookReaderView.swift in Sources */,
