@@ -10,6 +10,7 @@ struct ReadiumPublicationService {
         for fileURL: URL,
         savedLocation: String?,
         fontSize: Double = 1.0,
+        lineHeight: Double? = nil,
         theme: ReadiumNavigator.Theme = .light
     ) async throws -> EPUBReaderSession {
         let httpClient = DefaultHTTPClient()
@@ -48,7 +49,7 @@ struct ReadiumPublicationService {
             publication: publication,
             initialLocation: initialLocation,
             config: .init(
-                preferences: EPUBPreferences(fontSize: fontSize, theme: theme),
+                preferences: EPUBPreferences(fontSize: fontSize, lineHeight: lineHeight, theme: theme),
                 contentInset: contentInset
             )
         )

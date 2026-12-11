@@ -224,11 +224,9 @@ struct BookReaderView: View {
                 Text("\(Int(baseFontSize * fontScale)) 点")
                     .font(.caption)
             }
-            if book.format == .txt {
-                Section("行距") {
-                    Slider(value: $readerLineSpacing, in: 4...20, step: 1)
-                        .accessibilityLabel("行距")
-                }
+            Section("行距") {
+                Slider(value: lineSpacingBinding, in: 4...20, step: 1)
+                    .accessibilityLabel("行距")
             }
             Section("阅读底色") {
                 Picker("阅读底色", selection: themeBinding) {
@@ -353,6 +351,16 @@ struct BookReaderView: View {
         )
     }
 
+    private var lineSpacingBinding: Binding<Double> {
+        Binding(
+            get: { readerLineSpacing },
+            set: {
+                readerLineSpacing = $0
+                updateEPUBPreferences()
+            }
+        )
+    }
+
     private var themeBinding: Binding<ReaderTheme> {
         Binding(
             get: { theme },
@@ -364,7 +372,19 @@ struct BookReaderView: View {
     }
 
     private func updateEPUBPreferences() {
-        epubNavigator?.submitPreferences(EPUBPreferences(fontSize: fontScale, theme: theme.readiumTheme))
+        epubNavigator?.submitPreferences(
+            EPUBPreferences(
+                fontSize: fontScale,
+                lineHeight: epubLineHeight,
+                theme: theme.readiumTheme
+            )
+        )
+    }
+
+    /// TXT 行距是点数，EPUB 行高是倍数：把 4…20pt 映射到约 1.1…2.0 倍，两者观感一致。
+    private var epubLineHeight: Double {
+        let normalized = min(max((readerLineSpacing - 4) / 16, 0), 1)
+        return 1.1 + normalized * 0.9
     }
 
     private var bookmarkErrorPresented: Binding<Bool> {
@@ -592,6 +612,7 @@ struct BookReaderView: View {
                     for: url,
                     savedLocation: readingProgress?.sourceLocator,
                     fontSize: fontScale,
+                    lineHeight: epubLineHeight,
                     theme: theme.readiumTheme
                 )
                 epubNavigator = session.navigator
