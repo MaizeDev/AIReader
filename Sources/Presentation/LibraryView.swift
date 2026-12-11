@@ -8,6 +8,7 @@ struct LibraryView: View {
     @State private var isImporting = false
     @State private var importError: String?
     @State private var selectedBook: Book?
+    @State private var searchText = ""
 
     private let importService = BookImportService()
     private let columns = [GridItem(.adaptive(minimum: 148), spacing: 22, alignment: .top)]
@@ -23,6 +24,7 @@ struct LibraryView: View {
             }
             .background(AIReaderPalette.paper.ignoresSafeArea())
             .navigationTitle("书架")
+            .searchable(text: $searchText, prompt: "搜索书名或作者")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -87,21 +89,35 @@ struct LibraryView: View {
     }
 
     private var bookshelf: some View {
-        ScrollView {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 30) {
-                ForEach(books) { book in
-                    Button {
-                        selectedBook = book
-                    } label: {
-                        BookShelfItem(book: book)
+        Group {
+            if visibleBooks.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 30) {
+                        ForEach(visibleBooks) { book in
+                            Button {
+                                selectedBook = book
+                            } label: {
+                                BookShelfItem(book: book)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(book.title)，\(book.format.displayName)")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(book.title)，\(book.format.displayName)")
+                    .padding(.horizontal, 24)
+                    .padding(.top, 24)
+                    .padding(.bottom, 40)
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 24)
-            .padding(.bottom, 40)
+        }
+    }
+
+    private var visibleBooks: [Book] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return books }
+        return books.filter {
+            $0.title.localizedStandardContains(query) || $0.author.localizedStandardContains(query)
         }
     }
 
