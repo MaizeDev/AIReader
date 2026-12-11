@@ -115,10 +115,13 @@ struct LibraryView: View {
 
     private var visibleBooks: [Book] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return books }
-        return books.filter {
-            $0.title.localizedStandardContains(query) || $0.author.localizedStandardContains(query)
-        }
+        return books
+            .filter { book in
+                query.isEmpty || book.title.localizedStandardContains(query) || book.author.localizedStandardContains(query)
+            }
+            .sorted {
+                ($0.lastOpenedAt ?? $0.importedAt) > ($1.lastOpenedAt ?? $1.importedAt)
+            }
     }
 
     private var importErrorPresented: Binding<Bool> {
