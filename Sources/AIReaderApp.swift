@@ -7,6 +7,6 @@ struct AIReaderApp: App {
         WindowGroup {
             LibraryView()
         }
-        .modelContainer(for: Book.self)
+        .modelContainer(for: [Book.self, ReadingProgress.self])
     }
 }

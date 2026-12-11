@@ -21,3 +21,10 @@
 - 明确本阶段尚未完成格式文本提取、章节/句子模型、阅读器、音频、实机验证。
 - 根据官方文档补记：Readium 3.11.1 内容提取能力标注为实验性且实现不完整；后续需要通过真实样本验证，不能预先依赖其达到生产级句子映射要求。
 - 验证结果：`./scripts/verify.sh` 首次解析固定版本依赖后，iOS Simulator `BUILD SUCCEEDED`。iOS 27.2 iPhone 18 Pro 模拟器启动后显示书架空状态；仅为模拟器编译与首屏检查，不是 iPhone 14 Pro 实机验证，也未实测文件导入交互。
+
+## 2026-12-11 — 三种格式基础阅读与进度模型
+- 新增 TXT 原生段落阅读、PDFKit 连续页面阅读、Readium EPUB Navigator 阅读路径。
+- 增加独立 `ReadingProgress`，保存 EPUB Locator、PDF 页码、TXT 段落及当前句子/章节引用。
+- 增加统一出版物/章节/段落/句子值模型；TXT 与 PDF 文本解析生成稳定句子 UUID、语言代码和 UTF-16 文本范围。
+- EPUB 当前保存和恢复 Readium Locator；内容提取仍未实现。Readium 3.11.1 的 Content API 被标注为实验性，且其非 Sendable 内容对象无法安全跨 Swift 6 隔离边界调用，故不通过不安全并发标注强行接入。
+- 验证：`./scripts/verify.sh` 构建 iOS Simulator 成功；安装并启动后再次检查书架首屏。没有测试文件导入、内容排版、进度恢复或实机表现。

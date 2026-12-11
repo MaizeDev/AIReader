@@ -4,7 +4,7 @@
 - 阶段：Phase 0 — 技术验证准备
 - 产品决策：已确认
 - 仓库：文档基线与首个工程检查点
-- iOS App：XcodeGen 工程与书架导入入口已搭建；模拟器构建通过
+- iOS App：原生书架、三种格式导入入口和基础阅读导航已搭建；模拟器构建通过
 - Mac Server：未创建
 - 模型：未冻结、未部署
 
@@ -17,7 +17,7 @@
 - 目标设备：iPhone 14 Pro；MacBook Pro M1 Pro 16GB。
 
 ## 下一步
-1. 验证最小 XcodeGen 工程构建；固定 Readium 3.11.1，验证 EPUB/PDF/TXT 文本提取与位置映射。
+1. 验证 EPUB/PDF/TXT 文本提取、稳定句子 ID 与位置映射；目前仅 TXT/PDF 有统一句子模型，EPUB 阅读位置可恢复。
 2. 在真实 iPhone 上测试 sherpa-onnx 候选模型的中英文音质与性能。
 3. 在 M1 Pro 16GB 上测试 Qwen3-TTS 可用运行路径。
 4. 记录数据后再冻结默认 TTS Provider。
@@ -26,11 +26,12 @@
 ## 已完成的规格核查
 - 2026-12-11：Readium Swift Toolkit 仓库/官方指南初步核查。稳定版 3.11.1、BSD-3-Clause、最低 iOS 15.0；存在出版物打开、内容提取/搜索与 Navigator API。集成和稳定句子定位仍未验证，详见 `docs/TECH_DECISIONS.md` ADR-005。
 - 本机有 Xcode 27.2、Swift 6.4.2 与 XcodeGen 2.49.1。`./scripts/verify.sh` 已成功构建 iOS Simulator 目标；iOS 27.2 iPhone 18 Pro 模拟器已启动并显示书架空状态。
-- 模拟器首屏已做视觉检查。尚未在 iPhone 14 Pro 实机检查，尚未验证文件选择后的导入行为。
+- 模拟器首屏已做视觉检查。尚未在 iPhone 14 Pro 实机检查；文件选择及阅读进度恢复还未用真实样本验收。
 
 ## 阻塞与风险
 - `origin` 未公布任何 `main` 分支；当前本地 `main` 也没有提交历史，暂时不能安全推送。需要先恢复/核实远端分支后再按项目规则推送。
 - Readium 内容提取 API 在 3.11.1 文档中标注为实验性且实现不完整，句子映射必须谨慎验证。
+- EPUB 内容提取 API 在 Swift 6 strict concurrency 下存在隔离边界错误；目前保留 EPUB 阅读和定位，未将其强行包装成生产文本解析器。
 - iPhone 本地中文开源 TTS 的音质/速度尚未验证。
 - Mac Qwen3-TTS 的 M1 Pro 16GB 内存占用尚未验证。
 - PDF 复杂版面和扫描件需要单独评估。

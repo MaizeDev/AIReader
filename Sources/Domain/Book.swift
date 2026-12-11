@@ -50,3 +50,32 @@ final class Book {
         self.pageCount = pageCount
     }
 }
+
+@Model
+final class ReadingProgress {
+    @Attribute(.unique) var bookID: UUID
+    var chapterID: UUID?
+    var sentenceID: UUID?
+    var sourceLocator: String?
+    var pdfPageIndex: Int
+    var txtParagraphIndex: Int
+    var updatedAt: Date
+
+    init(
+        bookID: UUID,
+        chapterID: UUID? = nil,
+        sentenceID: UUID? = nil,
+        sourceLocator: String? = nil,
+        pdfPageIndex: Int = 0,
+        txtParagraphIndex: Int = 0,
+        updatedAt: Date = .now
+    ) {
+        self.bookID = bookID
+        self.chapterID = chapterID
+        self.sentenceID = sentenceID
+        self.sourceLocator = sourceLocator
+        self.pdfPageIndex = pdfPageIndex
+        self.txtParagraphIndex = txtParagraphIndex
+        self.updatedAt = updatedAt
+    }
+}

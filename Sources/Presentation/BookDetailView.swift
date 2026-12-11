@@ -37,6 +37,17 @@ struct BookDetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 4)
+
+                NavigationLink {
+                    BookReaderView(book: book)
+                } label: {
+                    Label("开始阅读", systemImage: "book.open")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(red: 0.25, green: 0.39, blue: 0.30))
             }
             .padding(24)
         }
