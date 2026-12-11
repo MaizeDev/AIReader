@@ -5,11 +5,7 @@ struct PlainTextDocumentService: Sendable {
     private let segmentationService = SentenceSegmentationService()
 
     func document(at url: URL, bookID: UUID, title: String) throws -> PublicationDocument {
-        let data = try Data(contentsOf: url, options: [.mappedIfSafe])
-        guard let text = decodeText(data)
-        else {
-            throw CocoaError(.fileReadInapplicableStringEncoding)
-        }
+        let text = try decodedText(at: url)
 
         let paragraphBlocks = text
             .replacingOccurrences(of: "\r\n", with: "\n")
@@ -37,6 +33,18 @@ struct PlainTextDocumentService: Sendable {
             bookID: bookID,
             chapters: chapters
         )
+    }
+
+    func preview(at url: URL, maximumCharacters: Int) throws -> String {
+        String(try decodedText(at: url).prefix(maximumCharacters))
+    }
+
+    private func decodedText(at url: URL) throws -> String {
+        let data = try Data(contentsOf: url, options: [.mappedIfSafe])
+        guard let text = decodeText(data) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
+        }
+        return text
     }
 
     private func splitIntoChapters(_ paragraphs: [SourceTextBlock], fallbackTitle: String) -> [SourceChapter] {

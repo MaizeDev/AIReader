@@ -174,6 +174,7 @@ struct LibraryView: View {
             for fileName in bookFiles {
                 try? FileManager.default.removeItem(at: booksDirectory.appending(path: fileName))
             }
+            PublicationDocumentCacheService().remove(bookID: book.id)
             pendingBookRemoval = nil
         } catch {
             modelContext.rollback()

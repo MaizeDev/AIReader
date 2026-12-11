@@ -1,11 +1,11 @@
 import Foundation
 
-struct PublicationDocument: Sendable {
+struct PublicationDocument: Codable, Sendable {
     let bookID: UUID
     let chapters: [Chapter]
 }
 
-struct Chapter: Identifiable, Sendable {
+struct Chapter: Codable, Identifiable, Sendable {
     let id: UUID
     let orderIndex: Int
     let title: String
@@ -13,7 +13,7 @@ struct Chapter: Identifiable, Sendable {
     let paragraphs: [Paragraph]
 }
 
-struct Paragraph: Identifiable, Sendable {
+struct Paragraph: Codable, Identifiable, Sendable {
     let id: UUID
     let orderIndex: Int
     let originalText: String
@@ -21,7 +21,7 @@ struct Paragraph: Identifiable, Sendable {
     let sentences: [Sentence]
 }
 
-struct Sentence: Identifiable, Sendable {
+struct Sentence: Codable, Identifiable, Sendable {
     static let segmentationVersion = 1
 
     let id: UUID
