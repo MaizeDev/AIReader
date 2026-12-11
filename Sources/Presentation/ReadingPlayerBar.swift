@@ -50,9 +50,10 @@ struct ReadingPlayerBar: View {
                     in: 0.4...0.7
                 )
                 .accessibilityLabel("朗读速度")
-                Text("\(controller.rate, specifier: "%.1f")×")
-                    .font(.caption.monospacedDigit())
-                    .frame(width: 34, alignment: .trailing)
+                .accessibilityValue(controller.speedDescription)
+                Text(controller.speedDescription)
+                    .font(.caption)
+                    .frame(width: 38, alignment: .trailing)
             }
             .font(.caption)
             .foregroundStyle(.secondary)

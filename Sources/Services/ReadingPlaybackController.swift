@@ -9,6 +9,15 @@ final class ReadingPlaybackController: ObservableObject {
     @Published private(set) var rate: Float = 0.5
     @Published private(set) var errorMessage: String?
 
+    var speedDescription: String {
+        switch rate {
+        case ..<0.47: "慢"
+        case ..<0.57: "标准"
+        case ..<0.65: "较快"
+        default: "快"
+        }
+    }
+
     var onSentenceChange: ((Sentence) -> Void)?
 
     private let provider: any TTSProvider
