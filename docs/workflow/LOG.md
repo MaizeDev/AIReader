@@ -92,3 +92,9 @@
 - 四段音频均为 24 kHz，RTF 0.562–0.749；暖缓存加载 5.231 秒，MLX 峰值内存 5.662 GiB。完整记录和限制见 `docs/TTS_EVALUATION.md`。
 - 新增 `scripts/evaluate_mac_tts.py` 以复现实验；环境、缓存、权重和音频均在被忽略的 `build/` 内，未加入版本控制。
 - 尚未人工听评音质、长文稳定性、热量或电池影响，不冻结默认引擎。
+
+# 2026-12-11 — iPhone 14 Pro 首次安装启动
+- 用户在 Xcode 中选择 Personal Team 并登录 Apple ID；通过 Wi‑Fi 连接的 iPhone 14 Pro 显示为在线。
+- Xcode 运行 AIReader 成功并报告 “Finished running AIReader”；用户确认已在 iPhone 上打开 App。
+- 这只验证了安装与启动，不代表书籍导入、界面质量或 TTS 已实机验收。下一步由用户检查书架，并用真实 TXT/PDF 验证朗读和后台行为。
+- Xcode 在项目文件写入了本机 DEVELOPMENT_TEAM 设置；该个人签名配置保留为本地未提交改动，不纳入共享提交。
