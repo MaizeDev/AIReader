@@ -34,3 +34,8 @@
 - 当前句子在 TXT 阅读正文中高亮，朗读句子和进度模型共用稳定 Sentence ID。
 - 配置 `.spokenAudio` AVAudioSession 与 XcodeGen Info.plist 中的 `UIBackgroundModes = [audio]`，为后台朗读提供系统配置。
 - 验证：`./scripts/verify.sh` 构建通过；检查构建产物 Info.plist 确认 UIBackgroundModes 包含 audio。尚未实测语音输出、锁屏、耳机、音频中断或真实设备音质。
+
+## 2026-12-11 — EPUB 书目信息与封面
+- 导入 EPUB 时使用 Readium 打开本地出版物，读取标题和作者，并尝试取得封面图；封面副本保存在应用 Books 目录，SwiftData 记录文件名。
+- 书架优先显示真实封面；无封面时显示生成式纯色封面。其他格式仍沿用现有元数据提取。
+- 验证：`./scripts/verify.sh` 构建通过。尚未使用真实 EPUB 样本检查封面兼容性或导入失败清理。

@@ -1,5 +1,6 @@
 import Foundation
 import PDFKit
+import UIKit
 
 enum BookImportError: LocalizedError {
     case unsupportedFormat
@@ -20,11 +21,13 @@ struct ImportedBookMetadata {
     let author: String
     let format: BookFormat
     let storedFileName: String
+    let coverFileName: String?
     let pageCount: Int?
 }
 
+@MainActor
 struct BookImportService {
-    func importBook(from sourceURL: URL) throws -> ImportedBookMetadata {
+    func importBook(from sourceURL: URL) async throws -> ImportedBookMetadata {
         guard let format = BookFormat(rawValue: sourceURL.pathExtension.lowercased()) else {
             throw BookImportError.unsupportedFormat
         }
@@ -46,6 +49,7 @@ struct BookImportService {
         var title = sourceURL.deletingPathExtension().lastPathComponent
         var author = ""
         var pageCount: Int?
+        var coverFileName: String?
 
         if format == .pdf {
             guard let document = PDFDocument(url: sourceURL) else { throw BookImportError.unableToReadPDF }
@@ -58,6 +62,21 @@ struct BookImportService {
         let destinationURL = booksDirectory.appending(path: storedFileName)
         try fileManager.copyItem(at: sourceURL, to: destinationURL)
 
+        if format == .epub {
+            let session = try await ReadiumPublicationService().makeEPUBReader(for: destinationURL, savedLocation: nil)
+            let metadata = session.publication.metadata
+            if let epubTitle = metadata.title, !epubTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                title = epubTitle
+            }
+            author = metadata.authors.map(\.name).joined(separator: "、")
+            if let image = try? await session.publication.cover().get(),
+               let data = image.jpegData(compressionQuality: 0.85) {
+                let filename = "\(UUID().uuidString).jpg"
+                try data.write(to: booksDirectory.appending(path: filename), options: .atomic)
+                coverFileName = filename
+            }
+        }
+
         return ImportedBookMetadata(
             title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? sourceURL.deletingPathExtension().lastPathComponent
@@ -65,6 +84,7 @@ struct BookImportService {
             author: author,
             format: format,
             storedFileName: storedFileName,
+            coverFileName: coverFileName,
             pageCount: pageCount
         )
     }

@@ -22,6 +22,7 @@ final class Book {
     var author: String
     var formatRawValue: String
     var storedFileName: String
+    var coverFileName: String?
     var importedAt: Date
     var lastOpenedAt: Date?
     var pageCount: Int?
@@ -36,6 +37,7 @@ final class Book {
         author: String = "",
         format: BookFormat,
         storedFileName: String,
+        coverFileName: String? = nil,
         importedAt: Date = .now,
         lastOpenedAt: Date? = nil,
         pageCount: Int? = nil
@@ -45,6 +47,7 @@ final class Book {
         self.author = author
         self.formatRawValue = format.rawValue
         self.storedFileName = storedFileName
+        self.coverFileName = coverFileName
         self.importedAt = importedAt
         self.lastOpenedAt = lastOpenedAt
         self.pageCount = pageCount

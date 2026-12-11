@@ -4,7 +4,7 @@
 - 阶段：Phase 0 — 技术验证准备
 - 产品决策：已确认
 - 仓库：文档基线与首个工程检查点
-- iOS App：原生书架、三种格式阅读入口、TXT/PDF 系统逐句朗读已搭建；模拟器构建通过
+- iOS App：原生书架、三种格式阅读入口、TXT/PDF 系统逐句朗读、EPUB 书目信息与封面导入已搭建；模拟器构建通过
 - Mac Server：未创建
 - 模型：未冻结、未部署
 
@@ -17,7 +17,7 @@
 - 目标设备：iPhone 14 Pro；MacBook Pro M1 Pro 16GB。
 
 ## 下一步
-1. 验证真实文件导入、句子提取与进度恢复；目前 EPUB 阅读位置可恢复，EPUB 句子提取未接入。
+1. 用真实 EPUB/PDF/TXT 样本验证导入、封面、句子提取与进度恢复；目前 EPUB 阅读位置可恢复，EPUB 句子提取未接入。
 2. 在真实 iPhone 上验证 Apple 系统 TTS，并测试 sherpa-onnx 候选模型的中英文音质与性能。
 3. 在 M1 Pro 16GB 上测试 Qwen3-TTS 可用运行路径。
 4. 记录数据后再冻结默认 TTS Provider。

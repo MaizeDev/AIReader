@@ -38,10 +38,11 @@ struct ReadiumPublicationService {
             publication: publication,
             initialLocation: initialLocation
         )
-        return EPUBReaderSession(navigator: navigator)
+        return EPUBReaderSession(navigator: navigator, publication: publication)
     }
 }
 
 struct EPUBReaderSession {
     let navigator: EPUBNavigatorViewController
+    let publication: Publication
 }

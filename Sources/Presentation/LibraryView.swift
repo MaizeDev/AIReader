@@ -113,20 +113,23 @@ struct LibraryView: View {
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {
-        do {
-            for sourceURL in try result.get() {
-                let metadata = try importService.importBook(from: sourceURL)
-                modelContext.insert(Book(
-                    title: metadata.title,
-                    author: metadata.author,
-                    format: metadata.format,
-                    storedFileName: metadata.storedFileName,
-                    pageCount: metadata.pageCount
-                ))
+        Task { @MainActor in
+            do {
+                for sourceURL in try result.get() {
+                    let metadata = try await importService.importBook(from: sourceURL)
+                    modelContext.insert(Book(
+                        title: metadata.title,
+                        author: metadata.author,
+                        format: metadata.format,
+                        storedFileName: metadata.storedFileName,
+                        coverFileName: metadata.coverFileName,
+                        pageCount: metadata.pageCount
+                    ))
+                }
+                try modelContext.save()
+            } catch {
+                importError = error.localizedDescription
             }
-            try modelContext.save()
-        } catch {
-            importError = error.localizedDescription
         }
     }
 }
@@ -137,8 +140,18 @@ private struct BookShelfItem: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ZStack(alignment: .bottomLeading) {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(AIReaderPalette.cover(for: book.title))
+                if let coverFileName = book.coverFileName,
+                   let booksURL = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false).appending(path: "Books", directoryHint: .isDirectory),
+                   let image = UIImage(contentsOfFile: booksURL.appending(path: coverFileName).path) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                } else {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(AIReaderPalette.cover(for: book.title))
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(book.format.displayName)
                         .font(.caption2.weight(.semibold))
