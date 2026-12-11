@@ -1,14 +1,12 @@
 import Foundation
+import CoreFoundation
 
 struct PlainTextDocumentService: Sendable {
     private let segmentationService = SentenceSegmentationService()
 
     func document(at url: URL, bookID: UUID, title: String) throws -> PublicationDocument {
         let data = try Data(contentsOf: url, options: [.mappedIfSafe])
-        guard let text = String(data: data, encoding: .utf8)
-            ?? String(data: data, encoding: .utf16)
-            ?? String(data: data, encoding: .utf16LittleEndian)
-            ?? String(data: data, encoding: .utf16BigEndian)
+        guard let text = decodeText(data)
         else {
             throw CocoaError(.fileReadInapplicableStringEncoding)
         }
@@ -37,5 +35,40 @@ struct PlainTextDocumentService: Sendable {
             bookID: bookID,
             chapters: [SourceChapter(title: title, locator: "txt://document", paragraphs: paragraphs)]
         )
+    }
+
+    private func decodeText(_ data: Data) -> String? {
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) {
+            return String(data: data.dropFirst(3), encoding: .utf8)
+        }
+        if data.starts(with: [0xFF, 0xFE]) {
+            return String(data: data.dropFirst(2), encoding: .utf16LittleEndian)
+        }
+        if data.starts(with: [0xFE, 0xFF]) {
+            return String(data: data.dropFirst(2), encoding: .utf16BigEndian)
+        }
+        if let text = String(data: data, encoding: .utf8) { return text }
+
+        if data.count >= 4 {
+            let bytes = Array(data.prefix(128))
+            let evenZeroes = stride(from: 0, to: bytes.count, by: 2).filter { bytes[$0] == 0 }.count
+            let oddZeroes = stride(from: 1, to: bytes.count, by: 2).filter { bytes[$0] == 0 }.count
+            if evenZeroes > bytes.count / 8 {
+                return String(data: data, encoding: .utf16BigEndian)
+            }
+            if oddZeroes > bytes.count / 8 {
+                return String(data: data, encoding: .utf16LittleEndian)
+            }
+        }
+
+        let gb18030 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
+        ))
+        let big5 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.big5.rawValue)
+        ))
+        return String(data: data, encoding: gb18030)
+            ?? String(data: data, encoding: big5)
+            ?? String(data: data, encoding: .shiftJIS)
     }
 }

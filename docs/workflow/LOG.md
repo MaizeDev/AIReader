@@ -72,3 +72,7 @@
 ## 2026-12-11 — EPUB 阅读外观设置
 - 将已保存的字号比例与纸白/暖黄/夜间主题应用到 Readium EPUB Navigator，打开 EPUB 时初始化偏好，交互调整时立即更新。
 - 验证：`./scripts/verify.sh` 构建通过；效果仍需使用不同排版的 EPUB 在设备上检查。
+
+## 2026-12-11 — 常见中文 TXT 编码
+- TXT 解析增加 UTF-8/UTF-16 BOM 识别、无 BOM UTF-16 空字节启发，以及 GB18030、Big5、Shift-JIS 回退解码。
+- 验证：`./scripts/verify.sh` 构建通过；不同来源编码仍需以真实文件样本验收。
