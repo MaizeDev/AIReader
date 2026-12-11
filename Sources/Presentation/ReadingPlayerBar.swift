@@ -1,66 +1,141 @@
 import SwiftUI
 
+/// 悬浮朗读条。
+///
+/// - 默认收起成一行：上一句 / 播放暂停 / 下一句 / 当前倍速。
+/// - 点倍速芯片展开速度滑块。
+/// - 玻璃只用在控制层（播放条），正文保持实色。
 struct ReadingPlayerBar: View {
     @ObservedObject var controller: ReadingPlaybackController
+    let theme: ReaderTheme
     let sentences: [Sentence]
     let startingSentenceID: UUID?
 
+    @State private var isExpanded = false
+
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Spacing.xs) {
             if let errorMessage = controller.errorMessage {
                 Text(errorMessage)
-                    .font(.caption)
+                    .font(Typography.playerLabel)
                     .foregroundStyle(.red)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.playerHorizontal + Spacing.xs)
             }
-            HStack(spacing: 32) {
-                Button("上一句", systemImage: "backward.end.fill") {
+
+            transportRow
+
+            if isExpanded {
+                speedRow
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .padding(.top, Spacing.xs)
+        .padding(.bottom, Spacing.playerBottom)
+        .animation(.snappy(duration: 0.24), value: isExpanded)
+    }
+
+    private var transportRow: some View {
+        GlassEffectContainer(spacing: Spacing.sm) {
+            HStack(spacing: Spacing.sm) {
+                Spacer(minLength: 0)
+
+                Button {
                     controller.previous()
+                } label: {
+                    Image(systemName: "backward.end.fill")
                 }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
                 .accessibilityLabel("上一句")
 
                 Button {
                     controller.togglePlayback(sentences: sentences, startingAt: startingSentenceID)
                 } label: {
-                    Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 19, weight: .semibold))
-                        .frame(width: 48, height: 48)
-                        .background(Color(red: 0.25, green: 0.39, blue: 0.30), in: Circle())
-                        .foregroundStyle(.white)
+                    Image(systemName: playSymbol)
                 }
-                .accessibilityLabel(controller.isPlaying ? "暂停朗读" : controller.isPaused ? "继续朗读" : "开始朗读")
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .tint(theme.accent)
+                .accessibilityLabel(playAccessibilityLabel)
 
-                Button("下一句", systemImage: "forward.end.fill") {
+                Button {
                     controller.next()
+                } label: {
+                    Image(systemName: "forward.end.fill")
                 }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
                 .accessibilityLabel("下一句")
-            }
-            .labelStyle(.iconOnly)
-            .font(.system(size: 18, weight: .medium))
-            .tint(Color(red: 0.23, green: 0.29, blue: 0.24))
 
-            HStack(spacing: 12) {
-                Image(systemName: "tortoise")
-                    .accessibilityHidden(true)
-                Slider(
-                    value: Binding(
-                        get: { Double(controller.rate) },
-                        set: { controller.setRate(Float($0)) }
-                    ),
-                    in: 0.4...0.7
-                )
-                .accessibilityLabel("朗读速度")
-                .accessibilityValue(controller.speedDescription)
-                Text(controller.speedDescription)
-                    .font(.caption)
-                    .frame(width: 38, alignment: .trailing)
+                Spacer(minLength: 0)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .overlay(alignment: .trailing) {
+                rateChip
+            }
+            .padding(.horizontal, Spacing.playerHorizontal)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .background(.regularMaterial)
+    }
+
+    private var rateChip: some View {
+        Button {
+            isExpanded.toggle()
+        } label: {
+            HStack(spacing: Spacing.xxs) {
+                Text(controller.rateLabel)
+                    .font(Typography.playerValue)
+                Image(systemName: "chevron.up")
+                    .font(.caption2.weight(.semibold))
+                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
+            }
+            .padding(.horizontal, Spacing.xxs)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .accessibilityLabel("朗读速度")
+        .accessibilityValue(controller.speedDescription)
+        .accessibilityHint(isExpanded ? "收起速度调节" : "展开速度调节")
+    }
+
+    private var speedRow: some View {
+        HStack(spacing: Spacing.sm) {
+            Image(systemName: "tortoise")
+                .accessibilityHidden(true)
+            Slider(
+                value: Binding(
+                    get: { Double(controller.rate) },
+                    set: { controller.setRate(Float($0)) }
+                ),
+                in: 0.4...0.7
+            )
+            .tint(theme.accent)
+            .accessibilityLabel("朗读速度")
+            .accessibilityValue(controller.speedDescription)
+            Image(systemName: "hare")
+                .accessibilityHidden(true)
+            Text(controller.rateLabel)
+                .font(Typography.playerValue)
+                .frame(width: 44, alignment: .trailing)
+        }
+        .font(Typography.playerLabel)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, Spacing.playerContent + Spacing.xxs)
+        .padding(.vertical, Spacing.xs)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, Spacing.playerHorizontal)
+    }
+
+    private var playSymbol: String {
+        controller.isPlaying ? "pause.fill" : "play.fill"
+    }
+
+    private var playAccessibilityLabel: String {
+        if controller.isPlaying { return "暂停朗读" }
+        if controller.isPaused { return "继续朗读" }
+        return "开始朗读"
     }
 }

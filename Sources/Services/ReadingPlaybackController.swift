@@ -2,6 +2,9 @@ import Combine
 import Foundation
 import MediaPlayer
 
+/// 逐句朗读控制器。
+///
+/// 负责句子队列、播放状态、锁屏媒体命令。与具体 TTS 引擎通过 `TTSProvider` 隔离。
 @MainActor
 final class ReadingPlaybackController: ObservableObject {
     @Published private(set) var isPlaying = false
@@ -10,20 +13,29 @@ final class ReadingPlaybackController: ObservableObject {
     @Published private(set) var rate: Float = 0.5
     @Published private(set) var errorMessage: String?
 
+    /// 倍速显示。AVSpeechSynthesizer 的 0.5 是正常语速，对应 1.0x。
+    var rateLabel: String {
+        String(format: "%.1fx", rate / 0.5)
+    }
+
+    /// 供 VoiceOver 朗读的速度描述。
     var speedDescription: String {
         switch rate {
-        case ..<0.47: "慢"
-        case ..<0.57: "标准"
-        case ..<0.65: "较快"
-        default: "快"
+        case ..<0.47: "0.8x 慢速"
+        case ..<0.57: "1.0x 标准"
+        case ..<0.65: "1.2x 较快"
+        default: "1.4x 快速"
         }
     }
 
     var onSentenceChange: ((Sentence) -> Void)?
+    var onPlaybackStateChange: (() -> Void)?
 
     private let provider: any TTSProvider
-    private var sentences: [Sentence] = []
+    private(set) var sentences: [Sentence] = []
     private var currentIndex = 0
+    /// 本次进入阅读页时的起点，用于锁屏恢复。
+    private var sessionStartSentenceID: UUID?
     private var remoteCommandTargets: [(MPRemoteCommand, Any)] = []
     private var nowPlayingTitle = ""
     private var nowPlayingAuthor = ""
@@ -34,25 +46,30 @@ final class ReadingPlaybackController: ObservableObject {
             self?.advanceAfterCurrentSentence()
         }
         provider.onFailure = { [weak self] message in
-            self?.isPlaying = false
-            self?.isPaused = false
-            self?.activeSentenceID = nil
-            self?.errorMessage = message
+            guard let self else { return }
+            self.isPlaying = false
+            self.isPaused = false
+            self.activeSentenceID = nil
+            self.errorMessage = message
+            self.onPlaybackStateChange?()
         }
         provider.onInterruptionBegan = { [weak self] in
             guard let self, self.isPlaying else { return }
             self.isPlaying = false
             self.isPaused = true
+            self.onPlaybackStateChange?()
         }
         provider.onInterruptionEnded = { [weak self] shouldResume in
             guard let self, self.isPaused else { return }
             guard shouldResume, self.provider.resume() else {
                 self.isPlaying = false
                 self.isPaused = true
+                self.onPlaybackStateChange?()
                 return
             }
             self.isPaused = false
             self.isPlaying = true
+            self.onPlaybackStateChange?()
         }
     }
 
@@ -67,11 +84,12 @@ final class ReadingPlaybackController: ObservableObject {
     }
 
     func play(sentences: [Sentence], startingAt sentenceID: UUID? = nil) {
-        stop()
-        self.sentences = sentences
         guard !sentences.isEmpty else { return }
+        provider.cancel()
+        self.sentences = sentences
         errorMessage = nil
         currentIndex = sentenceID.flatMap { id in sentences.firstIndex(where: { $0.id == id }) } ?? 0
+        sessionStartSentenceID = sentenceID
         isPaused = false
         speakCurrentSentence()
     }
@@ -81,6 +99,7 @@ final class ReadingPlaybackController: ObservableObject {
         isPlaying = false
         isPaused = true
         updateNowPlayingInfo()
+        onPlaybackStateChange?()
     }
 
     func resume() {
@@ -89,6 +108,7 @@ final class ReadingPlaybackController: ObservableObject {
             isPaused = false
             isPlaying = true
             updateNowPlayingInfo()
+            onPlaybackStateChange?()
         }
     }
 
@@ -99,10 +119,28 @@ final class ReadingPlaybackController: ObservableObject {
         activeSentenceID = nil
         errorMessage = nil
         updateNowPlayingInfo()
+        onPlaybackStateChange?()
     }
 
     func setRate(_ value: Float) {
         rate = min(max(value, 0.4), 0.7)
+    }
+
+    /// 上一句/下一句只取消当前发音，不关闭音频会话，避免句间出现空档并反复打断其他 App。
+    func next() {
+        guard !sentences.isEmpty else { return }
+        provider.cancel()
+        currentIndex = min(currentIndex + 1, sentences.count - 1)
+        isPaused = false
+        speakCurrentSentence()
+    }
+
+    func previous() {
+        guard !sentences.isEmpty else { return }
+        provider.cancel()
+        currentIndex = max(currentIndex - 1, 0)
+        isPaused = false
+        speakCurrentSentence()
     }
 
     func activateRemoteControls(title: String, author: String) {
@@ -117,7 +155,11 @@ final class ReadingPlaybackController: ObservableObject {
         let playTarget = center.playCommand.addTarget { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, !self.sentences.isEmpty else { return }
-                self.play(sentences: self.sentences, startingAt: self.activeSentenceID)
+                if self.isPaused {
+                    self.resume()
+                } else if !self.isPlaying {
+                    self.play(sentences: self.sentences, startingAt: self.activeSentenceID ?? self.sessionStartSentenceID)
+                }
             }
             return .success
         }
@@ -134,7 +176,7 @@ final class ReadingPlaybackController: ObservableObject {
         let toggleTarget = center.togglePlayPauseCommand.addTarget { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.togglePlayback(sentences: self.sentences, startingAt: self.activeSentenceID)
+                self.togglePlayback(sentences: self.sentences, startingAt: self.activeSentenceID ?? self.sessionStartSentenceID)
             }
             return .success
         }
@@ -166,22 +208,6 @@ final class ReadingPlaybackController: ObservableObject {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
-    func next() {
-        guard !sentences.isEmpty else { return }
-        provider.stop()
-        currentIndex = min(currentIndex + 1, sentences.count - 1)
-        isPaused = false
-        speakCurrentSentence()
-    }
-
-    func previous() {
-        guard !sentences.isEmpty else { return }
-        provider.stop()
-        currentIndex = max(currentIndex - 1, 0)
-        isPaused = false
-        speakCurrentSentence()
-    }
-
     private func speakCurrentSentence() {
         guard sentences.indices.contains(currentIndex) else {
             stop()
@@ -193,6 +219,7 @@ final class ReadingPlaybackController: ObservableObject {
         isPlaying = true
         updateNowPlayingInfo()
         onSentenceChange?(sentence)
+        onPlaybackStateChange?()
         provider.speak(TTSRequest(
             sentenceID: sentence.id,
             text: sentence.originalText,
@@ -209,6 +236,7 @@ final class ReadingPlaybackController: ObservableObject {
             isPaused = false
             activeSentenceID = nil
             updateNowPlayingInfo()
+            onPlaybackStateChange?()
             return
         }
         currentIndex += 1
@@ -223,7 +251,7 @@ final class ReadingPlaybackController: ObservableObject {
             MPMediaItemPropertyAlbumTitle: "正在朗读",
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
-            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
     }
 }

@@ -1,25 +1,29 @@
-import PDFKit
 import ReadiumNavigator
 import ReadiumShared
 import SwiftData
 import SwiftUI
 import UIKit
 
+/// 阅读页。
+///
+/// 性能约定：解析完成后一次性建立 `DocumentIndex`，正文渲染、进度、朗读跳转都查索引，
+/// 不在 `ForEach` 里重复 `flatMap` 整本书。
 struct BookReaderView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var book: Book
     @AppStorage("reader.fontScale") private var fontScale = 1.0
     @AppStorage("reader.lineSpacing") private var readerLineSpacing = 9.0
-    @AppStorage("reader.theme") private var readerTheme = "paper"
+    @AppStorage("reader.theme") private var readerThemeRaw = ReaderTheme.paper.rawValue
     @ScaledMetric(relativeTo: .body) private var baseFontSize = 20.0
     @Query private var allReadingProgress: [ReadingProgress]
     @Query private var allBookmarks: [ReadingBookmark]
+
     @State private var activeProgress: ReadingProgress?
     @State private var isShowingBookmarks = false
     @State private var isShowingContents = false
     @State private var bookmarkError: String?
-    @State private var document: PublicationDocument?
+    @State private var index = DocumentIndex.empty
     @State private var textPreview: String?
     @State private var speechAvailabilityMessage: String?
     @State private var isPreparingSpeechContent = false
@@ -27,8 +31,11 @@ struct BookReaderView: View {
     @State private var epubSentenceAnchors: [EPUBSentenceAnchor] = []
     @State private var currentParagraphID: Int?
     @State private var activePDFPageIndex = 0
+    @State private var pdfHighlight: PDFHighlight?
     @State private var epubNavigator: EPUBNavigatorViewController?
     @State private var locationObserver: ReadiumLocationObserver?
+    @State private var pendingEPUBTarget: EPUBNavigationTarget?
+    @State private var followsPlayback = true
     @State private var errorMessage: String?
     @State private var isLoading = true
     @State private var pendingProgressCheckpoint: ProgressCheckpoint?
@@ -37,31 +44,12 @@ struct BookReaderView: View {
 
     private let readiumService = ReadiumPublicationService()
 
+    private var theme: ReaderTheme {
+        ReaderTheme(rawValue: readerThemeRaw) ?? .paper
+    }
+
     private var readingProgress: ReadingProgress? {
         activeProgress ?? allReadingProgress.first { $0.bookID == book.id }
-    }
-
-    private var textParagraphs: [Paragraph] {
-        document?.chapters.flatMap(\.paragraphs) ?? []
-    }
-
-    private var sentences: [Sentence] {
-        textParagraphs.flatMap(\.sentences)
-    }
-
-    private var readerStartingSentenceID: UUID? {
-        if let savedSentenceID = readingProgress?.sentenceID,
-           sentences.contains(where: { $0.id == savedSentenceID }) {
-            return savedSentenceID
-        }
-        guard book.format == .epub,
-              let locatorJSON = readingProgress?.sourceLocator,
-              let currentLocator = try? Locator(jsonString: locatorJSON) else {
-            return book.format == .epub ? sentences.first?.id : nil
-        }
-        let candidates = epubSentenceAnchors.filter { $0.href.isEquivalentTo(currentLocator.href) }
-        let progression = currentLocator.locations.progression ?? 0
-        return candidates.first(where: { $0.progression >= progression })?.id ?? candidates.last?.id ?? sentences.first?.id
     }
 
     private var bookmarks: [ReadingBookmark] {
@@ -72,11 +60,24 @@ struct BookReaderView: View {
         guard let readingProgress else { return false }
         switch book.format {
         case .txt:
-            return !textParagraphs.isEmpty
+            return !index.paragraphs.isEmpty
         case .pdf:
             return true
         case .epub:
             return readingProgress.sourceLocator != nil
+        }
+    }
+
+    private var currentBookmark: ReadingBookmark? {
+        switch book.format {
+        case .txt:
+            guard let paragraphIndex = currentParagraphID ?? readingProgress?.txtParagraphIndex else { return nil }
+            return bookmarks.first { $0.positionIndex == paragraphIndex }
+        case .pdf:
+            return bookmarks.first { $0.positionIndex == activePDFPageIndex }
+        case .epub:
+            guard let locator = readingProgress?.sourceLocator else { return nil }
+            return bookmarks.first { $0.sourceLocator == locator }
         }
     }
 
@@ -94,83 +95,15 @@ struct BookReaderView: View {
                 readerContent
             }
         }
-        .background(Color(uiColor: .systemBackground))
-        .navigationTitle(book.title)
+        .background(theme.background.ignoresSafeArea())
+        .navigationTitle(book.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: addBookmark) {
-                    Label("添加书签", systemImage: "bookmark")
-                }
-                .disabled(!canAddBookmark)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isShowingBookmarks = true
-                } label: {
-                    Label("书签列表", systemImage: "bookmark")
-                }
-                .disabled(bookmarks.isEmpty)
-            }
-            if book.format == .txt {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        isShowingContents = true
-                    } label: {
-                        Label("目录", systemImage: "list.bullet")
-                    }
-                    .disabled(document?.chapters.isEmpty ?? true)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Section("文字大小") {
-                            Slider(value: $fontScale, in: 0.8...1.6, step: 0.1)
-                                .accessibilityLabel("文字大小")
-                            Text("\(Int(baseFontSize * fontScale)) 点")
-                                .font(.caption)
-                        }
-                        Section("行距") {
-                            Slider(value: $readerLineSpacing, in: 4...20, step: 1)
-                                .accessibilityLabel("行距")
-                        }
-                        Section("阅读底色") {
-                            Picker("阅读底色", selection: $readerTheme) {
-                                Text("纸白").tag("paper")
-                                Text("暖黄").tag("sepia")
-                                Text("夜间").tag("night")
-                            }
-                        }
-                    } label: {
-                        Label("阅读设置", systemImage: "textformat.size")
-                    }
-                }
-            } else if book.format == .epub {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Section("文字大小") {
-                            Slider(value: epubFontSizeBinding, in: 0.8...1.6, step: 0.1)
-                                .accessibilityLabel("文字大小")
-                            Text("\(Int(baseFontSize * fontScale)) 点")
-                                .font(.caption)
-                        }
-                        Section("阅读底色") {
-                            Picker("阅读底色", selection: epubThemeBinding) {
-                                Text("纸白").tag("paper")
-                                Text("暖黄").tag("sepia")
-                                Text("夜间").tag("night")
-                            }
-                        }
-                    } label: {
-                        Label("阅读设置", systemImage: "textformat.size")
-                    }
-                }
-            }
-        }
+        .toolbar { readerToolbar }
         .sheet(isPresented: $isShowingBookmarks) {
             ReadingBookmarksSheet(bookmarks: bookmarks, onSelect: jump(to:))
         }
         .sheet(isPresented: $isShowingContents) {
-            ReadingContentsSheet(chapters: document?.chapters ?? [], onSelect: jump(to:))
+            ReadingContentsSheet(chapters: chapters, onSelect: jump(to:))
         }
         .alert("书签保存失败", isPresented: bookmarkErrorPresented) {
             Button("好", role: .cancel) { bookmarkError = nil }
@@ -178,7 +111,7 @@ struct BookReaderView: View {
             Text(bookmarkError ?? "请稍后重试。")
         }
         .onAppear {
-            playbackController.activateRemoteControls(title: book.title, author: book.author)
+            playbackController.activateRemoteControls(title: book.displayTitle, author: book.displayAuthor)
         }
         .onDisappear {
             flushProgressSave()
@@ -189,58 +122,110 @@ struct BookReaderView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { flushProgressSave() }
         }
+        .onChange(of: playbackController.isPlaying) { _, isPlaying in
+            if isPlaying { followsPlayback = true }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !sentences.isEmpty {
-                ReadingPlayerBar(
-                    controller: playbackController,
-                    sentences: sentences,
-                    startingSentenceID: readerStartingSentenceID
-                )
-            } else if isPreparingSpeechContent {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text(book.format == .txt ? "正在准备全文与朗读…" : "正在准备朗读内容…")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .background(.regularMaterial)
-            } else if let speechAvailabilityMessage {
-                Label(speechAvailabilityMessage, systemImage: "speaker.slash")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .background(.regularMaterial)
-            }
+            bottomInset
         }
         .task(id: book.id) {
             prepareProgress()
-            playbackController.onSentenceChange = { sentence in
-                let chapterID = document?.chapters.first(where: { chapter in
-                    chapter.paragraphs.contains(where: { $0.sentences.contains(where: { $0.id == sentence.id }) })
-                })?.id
-                queueProgressSave(ProgressCheckpoint(
-                    chapterID: chapterID,
-                    sentenceID: sentence.id,
-                    sourceLocator: sentence.sourceLocator,
-                    txtParagraphIndex: book.format == .txt
-                        ? textParagraphs.firstIndex(where: { $0.sentences.contains(where: { $0.id == sentence.id }) })
-                        : nil,
-                    pdfPageIndex: book.format == .pdf ? pdfPageIndex(from: sentence.sourceLocator) : nil
-                ))
-                if book.format == .epub,
-                   let epubNavigator,
-                   let locator = try? Locator(jsonString: sentence.sourceLocator) {
-                    Task { @MainActor in
-                        _ = await epubNavigator.go(to: locator)
+            playbackController.onSentenceChange = handleSentenceChange
+            await loadBook()
+        }
+    }
+
+    // MARK: - 子视图
+
+    @ViewBuilder
+    private var bottomInset: some View {
+        if !index.sentences.isEmpty {
+            ReadingPlayerBar(
+                controller: playbackController,
+                theme: theme,
+                sentences: index.sentences,
+                startingSentenceID: startingSentenceID
+            )
+        } else if isPreparingSpeechContent {
+            HStack(spacing: Spacing.xs) {
+                ProgressView()
+                Text(book.format == .txt ? "正在准备全文与朗读…" : "正在准备朗读内容…")
+                    .font(Typography.playerLabel)
+                    .foregroundStyle(theme.secondaryForeground)
+            }
+            .padding(.vertical, Spacing.sm)
+        } else if let speechAvailabilityMessage {
+            Label(speechAvailabilityMessage, systemImage: "speaker.slash")
+                .font(Typography.playerLabel)
+                .foregroundStyle(theme.secondaryForeground)
+                .padding(.vertical, Spacing.sm)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var readerToolbar: some ToolbarContent {
+        if book.format == .txt {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    isShowingContents = true
+                } label: {
+                    Label("目录", systemImage: "list.bullet")
+                }
+                .disabled(chapters.isEmpty)
+            }
+        }
+
+        ToolbarItem(placement: .topBarTrailing) {
+            Button(action: toggleBookmark) {
+                Label(
+                    currentBookmark == nil ? "添加书签" : "移除书签",
+                    systemImage: currentBookmark == nil ? "bookmark" : "bookmark.fill"
+                )
+            }
+            .disabled(!canAddBookmark)
+        }
+
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                isShowingBookmarks = true
+            } label: {
+                Label("书签列表", systemImage: "bookmark.circle")
+            }
+            .disabled(bookmarks.isEmpty)
+        }
+
+        if book.format != .pdf {
+            ToolbarItem(placement: .topBarTrailing) {
+                readingSettingsMenu
+            }
+        }
+    }
+
+    private var readingSettingsMenu: some View {
+        Menu {
+            Section("文字大小") {
+                Slider(value: fontSizeBinding, in: 0.8...1.6, step: 0.1)
+                    .accessibilityLabel("文字大小")
+                Text("\(Int(baseFontSize * fontScale)) 点")
+                    .font(.caption)
+            }
+            if book.format == .txt {
+                Section("行距") {
+                    Slider(value: $readerLineSpacing, in: 4...20, step: 1)
+                        .accessibilityLabel("行距")
+                }
+            }
+            Section("阅读底色") {
+                Picker("阅读底色", selection: themeBinding) {
+                    ForEach(ReaderTheme.allCases) { themeOption in
+                        Text(themeOption.title).tag(themeOption)
                     }
                 }
             }
-            await loadBook()
+        } label: {
+            Label("阅读设置", systemImage: "textformat.size")
         }
     }
 
@@ -250,28 +235,28 @@ struct BookReaderView: View {
         case .txt:
             textReader
         case .pdf:
-            PDFKitReaderView(
+            PDFReaderView(
                 url: bookFileURL,
-                pageIndex: Binding(
-                    get: { activePDFPageIndex },
-                    set: { newPageIndex in
-                        activePDFPageIndex = newPageIndex
-                        let pageLocator = "pdf://page/\(newPageIndex)"
-                        let chapter = document?.chapters.first(where: { $0.sourceLocator == pageLocator })
-                        queueProgressSave(ProgressCheckpoint(
-                            chapterID: chapter?.id,
-                            sentenceID: chapter?.paragraphs.first?.sentences.first?.id,
-                            sourceLocator: pageLocator,
-                            pdfPageIndex: newPageIndex
-                        ))
-                    }
-                )
+                pageIndex: $activePDFPageIndex,
+                highlight: pdfHighlight,
+                theme: theme
             )
-            .ignoresSafeArea(edges: .bottom)
+            .padding(.horizontal, Spacing.xs)
+            .background(theme.background)
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .onChange(of: activePDFPageIndex) { _, newValue in
+                let sentenceID = index.firstSentenceIDByPDFPage[newValue]
+                queueProgressSave(ProgressCheckpoint(
+                    chapterID: sentenceID.flatMap { index.location(of: $0)?.chapterID },
+                    sentenceID: sentenceID,
+                    sourceLocator: SourceLocator.pdfPage(newValue),
+                    pdfPageIndex: newValue
+                ))
+            }
         case .epub:
             if let epubNavigator {
                 EPUBNavigatorHost(navigator: epubNavigator)
-                    .ignoresSafeArea(edges: .bottom)
+                    .scrollEdgeEffectStyle(.soft, for: .top)
             } else {
                 ContentUnavailableView("EPUB 阅读器不可用", systemImage: "book.closed")
             }
@@ -280,21 +265,22 @@ struct BookReaderView: View {
 
     private var textReader: some View {
         Group {
-            if !textParagraphs.isEmpty {
+            if !index.paragraphs.isEmpty {
                 textDocumentReader
             } else if let textPreview {
                 ScrollView {
                     Text(textPreview)
-                        .font(.system(size: baseFontSize * fontScale, design: .serif))
-                        .foregroundStyle(readerForeground)
+                        .font(Typography.readerPreview(size: baseFontSize * fontScale))
+                        .foregroundStyle(theme.foreground)
                         .lineSpacing(readerLineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 26)
-                        .padding(.top, 28)
-                        .padding(.bottom, 70)
+                        .padding(.horizontal, Spacing.readerHorizontal)
+                        .padding(.top, Spacing.readerTop)
+                        .padding(.bottom, Spacing.readerBottom)
                 }
-                .background(readerBackground)
+                .background(theme.background)
+                .scrollEdgeEffectStyle(.soft, for: .top)
             } else {
                 ProgressView("正在打开文本…")
             }
@@ -304,55 +290,49 @@ struct BookReaderView: View {
     private var textDocumentReader: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
-                ForEach(textParagraphs.indices, id: \.self) { index in
-                    Text(attributedText(for: textParagraphs[index]))
-                        .font(.system(size: baseFontSize * fontScale, design: .serif))
-                        .foregroundStyle(readerForeground)
+                ForEach(index.paragraphs.indices, id: \.self) { paragraphIndex in
+                    Text(attributedText(for: index.paragraphs[paragraphIndex]))
+                        .font(Typography.readerBody(size: baseFontSize * fontScale))
+                        .foregroundStyle(theme.foreground)
                         .lineSpacing(readerLineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
-                        .id(index)
+                        .id(paragraphIndex)
                 }
             }
-            .padding(.horizontal, 26)
-            .padding(.top, 28)
-            .padding(.bottom, 70)
+            .scrollTargetLayout()
+            .padding(.horizontal, Spacing.readerHorizontal)
+            .padding(.top, Spacing.readerTop)
+            .padding(.bottom, Spacing.readerBottom)
         }
-        .background(readerBackground)
+        .background(theme.background)
         .scrollPosition(id: $currentParagraphID, anchor: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .onChange(of: currentParagraphID) { _, newValue in
-            guard let newValue else { return }
-            if let location = textLocation(at: newValue) {
-                let activeSentence = location.paragraph.sentences.first(where: { $0.id == playbackController.activeSentenceID })
-                let sentence = activeSentence ?? location.paragraph.sentences.first
-                queueProgressSave(ProgressCheckpoint(
-                    chapterID: location.chapter.id,
-                    sentenceID: sentence?.id,
-                    sourceLocator: sentence?.sourceLocator ?? location.paragraph.sourceLocator,
-                    txtParagraphIndex: newValue
-                ))
-            }
+            guard let newValue, index.paragraphs.indices.contains(newValue) else { return }
+            let sentence = index.progressSentence(
+                inParagraph: newValue,
+                activeSentenceID: playbackController.activeSentenceID
+            )
+            let location = index.locationsBySentenceID[sentence?.id ?? UUID()]
+            queueProgressSave(ProgressCheckpoint(
+                chapterID: location?.chapterID,
+                sentenceID: sentence?.id,
+                sourceLocator: sentence?.sourceLocator ?? index.paragraphs[newValue].sourceLocator,
+                txtParagraphIndex: newValue
+            ))
         }
         .onChange(of: playbackController.activeSentenceID) { _, sentenceID in
             guard let sentenceID,
-                  let paragraphIndex = textParagraphs.firstIndex(where: { $0.sentences.contains(where: { $0.id == sentenceID }) }) else { return }
-            currentParagraphID = paragraphIndex
+                  let location = index.location(of: sentenceID),
+                  location.paragraphIndex != currentParagraphID else { return }
+            currentParagraphID = location.paragraphIndex
         }
     }
 
-    private var readerBackground: SwiftUI.Color {
-        switch readerTheme {
-        case "sepia": Color(red: 0.96, green: 0.92, blue: 0.83)
-        case "night": Color(red: 0.10, green: 0.11, blue: 0.10)
-        default: Color(red: 0.98, green: 0.97, blue: 0.94)
-        }
-    }
+    // MARK: - 绑定
 
-    private var readerForeground: SwiftUI.Color {
-        readerTheme == "night" ? Color(red: 0.88, green: 0.87, blue: 0.82) : Color(red: 0.15, green: 0.17, blue: 0.15)
-    }
-
-    private var epubFontSizeBinding: Binding<Double> {
+    private var fontSizeBinding: Binding<Double> {
         Binding(
             get: { fontScale },
             set: {
@@ -362,26 +342,18 @@ struct BookReaderView: View {
         )
     }
 
-    private var epubThemeBinding: Binding<String> {
+    private var themeBinding: Binding<ReaderTheme> {
         Binding(
-            get: { readerTheme },
+            get: { theme },
             set: {
-                readerTheme = $0
+                readerThemeRaw = $0.rawValue
                 updateEPUBPreferences()
             }
         )
     }
 
-    private var epubTheme: ReadiumNavigator.Theme {
-        switch readerTheme {
-        case "night": .dark
-        case "sepia": .sepia
-        default: .light
-        }
-    }
-
     private func updateEPUBPreferences() {
-        epubNavigator?.submitPreferences(EPUBPreferences(fontSize: fontScale, theme: epubTheme))
+        epubNavigator?.submitPreferences(EPUBPreferences(fontSize: fontScale, theme: theme.readiumTheme))
     }
 
     private var bookmarkErrorPresented: Binding<Bool> {
@@ -391,81 +363,43 @@ struct BookReaderView: View {
         )
     }
 
-    private func addBookmark() {
-        flushProgressSave()
-        guard let progress = readingProgress else { return }
-        let position: Int?
-        let locator: String?
-        var label: String
-        switch book.format {
-        case .txt:
-            let index = currentParagraphID ?? progress.txtParagraphIndex
-            position = index
-            locator = textParagraphs.indices.contains(index) ? textParagraphs[index].sourceLocator : nil
-            let excerpt = textParagraphs.indices.contains(index) ? textParagraphs[index].originalText : ""
-            label = String(excerpt.prefix(48)).trimmingCharacters(in: .whitespacesAndNewlines)
-            if label.isEmpty { label = "段落 \(index + 1)" }
-        case .pdf:
-            position = progress.pdfPageIndex
-            locator = "pdf://page/\(progress.pdfPageIndex)"
-            label = "第 \(progress.pdfPageIndex + 1) 页"
-        case .epub:
-            position = nil
-            locator = progress.sourceLocator
-            label = "阅读位置 \(bookmarks.count + 1)"
-        }
-
-        modelContext.insert(ReadingBookmark(
-            bookID: book.id,
-            title: label,
-            sourceLocator: locator,
-            positionIndex: position
-        ))
-        do {
-            try modelContext.save()
-        } catch {
-            bookmarkError = error.localizedDescription
-        }
+    private var chapters: [Chapter] {
+        document?.chapters ?? []
     }
 
-    private func jump(to bookmark: ReadingBookmark) {
-        switch book.format {
-        case .txt:
-            guard let index = bookmark.positionIndex else { return }
-            currentParagraphID = min(max(index, 0), max(textParagraphs.count - 1, 0))
-        case .pdf:
-            guard let index = bookmark.positionIndex else { return }
-            activePDFPageIndex = index
-            queueProgressSave(ProgressCheckpoint(
-                sourceLocator: "pdf://page/\(index)",
-                pdfPageIndex: index
-            ))
-        case .epub:
-            guard let json = bookmark.sourceLocator,
-                  let locator = try? Locator(jsonString: json),
-                  let epubNavigator else { return }
-            Task { @MainActor in
-                _ = await epubNavigator.go(to: locator)
-            }
-        }
-    }
-
-    private func jump(to chapter: Chapter) {
-        var firstParagraphIndex = 0
-        for currentChapter in document?.chapters ?? [] {
-            if currentChapter.id == chapter.id {
-                currentParagraphID = firstParagraphIndex
-                return
-            }
-            firstParagraphIndex += currentChapter.paragraphs.count
-        }
+    private var document: PublicationDocument? {
+        index.document
     }
 
     private var bookFileURL: URL {
-        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appending(path: "Books", directoryHint: .isDirectory)
-        return directory.appending(path: book.storedFileName)
+        (try? BookStorage.fileURL(named: book.storedFileName))
+            ?? URL(fileURLWithPath: book.storedFileName)
     }
+
+    /// 朗读起点：优先使用界面上正在看的位置，而不是 4 秒节流后才落盘的旧进度。
+    private var startingSentenceID: UUID? {
+        switch book.format {
+        case .txt:
+            let paragraphIndex = currentParagraphID ?? readingProgress?.txtParagraphIndex ?? 0
+            return index.progressSentence(inParagraph: paragraphIndex, activeSentenceID: nil)?.id
+                ?? index.sentences.first?.id
+        case .pdf:
+            return index.firstSentenceIDByPDFPage[activePDFPageIndex] ?? index.sentences.first?.id
+        case .epub:
+            if let savedID = readingProgress?.sentenceID,
+               index.locationsBySentenceID[savedID] != nil {
+                return savedID
+            }
+            if let locatorJSON = readingProgress?.sourceLocator,
+               let locator = try? Locator(jsonString: locatorJSON),
+               let sentenceID = EPUBSentenceAnchor.sentenceID(for: locator, in: epubSentenceAnchors) {
+                return sentenceID
+            }
+            return index.sentences.first?.id
+        }
+    }
+
+    // MARK: - 进度
 
     @MainActor
     private func prepareProgress() {
@@ -476,149 +410,6 @@ struct BookReaderView: View {
             modelContext.insert(progress)
             activeProgress = progress
         }
-    }
-
-    @MainActor
-    private func loadBook() async {
-        isLoading = true
-        errorMessage = nil
-        book.lastOpenedAt = .now
-        do {
-            switch book.format {
-            case .txt:
-                guard FileManager.default.fileExists(atPath: bookFileURL.path) else {
-                    throw CocoaError(.fileNoSuchFile)
-                }
-                let url = bookFileURL
-                let bookID = book.id
-                let cache = PublicationDocumentCacheService()
-                let cachedDocument = await Task.detached(priority: .userInitiated) {
-                    try? cache.load(bookID: bookID, sourceURL: url)
-                }.value
-                if let cachedDocument {
-                    document = cachedDocument
-                    currentParagraphID = min(readingProgress?.txtParagraphIndex ?? 0, max(textParagraphs.count - 1, 0))
-                    isLoading = false
-                } else {
-                    textPreview = try await Task.detached(priority: .userInitiated) {
-                        try PlainTextDocumentService().preview(at: url, maximumCharacters: 32_000)
-                    }.value
-                    isLoading = false
-                    prepareSpeechDocument(cacheIsKnownMiss: true)
-                }
-            case .pdf:
-                guard FileManager.default.fileExists(atPath: bookFileURL.path) else {
-                    throw CocoaError(.fileNoSuchFile)
-                }
-                if let sourceLocator = readingProgress?.sourceLocator,
-                   sourceLocator.hasPrefix("pdf://page/"),
-                   let page = Int(sourceLocator.dropFirst("pdf://page/".count).prefix(while: \.isNumber)) {
-                    activePDFPageIndex = page
-                } else {
-                    activePDFPageIndex = readingProgress?.pdfPageIndex ?? 0
-                }
-                isLoading = false
-                prepareSpeechDocument()
-            case .epub:
-                let session = try await readiumService.makeEPUBReader(
-                    for: bookFileURL,
-                    savedLocation: readingProgress?.sourceLocator,
-                    fontSize: fontScale,
-                    theme: epubTheme
-                )
-                epubNavigator = session.navigator
-                let observer = ReadiumLocationObserver(
-                    onLocationChange: { locationJSON in
-                        queueProgressSave(ProgressCheckpoint(sourceLocator: locationJSON))
-                    },
-                    onError: { message in
-                        errorMessage = message
-                    }
-                )
-                locationObserver = observer
-                epubNavigator?.delegate = observer
-                isLoading = false
-                prepareSpeechDocument()
-            }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-        isLoading = false
-    }
-
-    private func prepareSpeechDocument(cacheIsKnownMiss: Bool = false) {
-        speechPreparationTask?.cancel()
-        isPreparingSpeechContent = true
-        speechAvailabilityMessage = nil
-
-        let url = bookFileURL
-        let bookID = book.id
-        let title = book.title
-        let format = book.format
-        let cache = PublicationDocumentCacheService()
-        speechPreparationTask = Task { @MainActor in
-            do {
-                let (preparedDocument, wasCached) = try await Task.detached(priority: .userInitiated) {
-                    if !cacheIsKnownMiss,
-                       let cached = try? cache.load(bookID: bookID, sourceURL: url) {
-                        return (cached, true)
-                    }
-
-                    let parsedDocument: PublicationDocument
-                    switch format {
-                    case .txt:
-                        parsedDocument = try PlainTextDocumentService().document(at: url, bookID: bookID, title: title)
-                    case .pdf:
-                        parsedDocument = try PDFDocumentService().document(at: url, bookID: bookID, title: title)
-                    case .epub:
-                        parsedDocument = try await EPUBTextExtractionService().document(at: url, bookID: bookID, title: title)
-                    }
-                    return (parsedDocument, false)
-                }.value
-
-                guard !Task.isCancelled else { return }
-                document = preparedDocument
-                textPreview = nil
-                if format == .txt {
-                    currentParagraphID = min(readingProgress?.txtParagraphIndex ?? 0, max(textParagraphs.count - 1, 0))
-                }
-                if format == .epub {
-                    epubSentenceAnchors = sentences.compactMap { sentence in
-                        guard let locator = try? Locator(jsonString: sentence.sourceLocator) else { return nil }
-                        return EPUBSentenceAnchor(
-                            id: sentence.id,
-                            href: locator.href,
-                            progression: locator.locations.progression ?? 0
-                        )
-                    }
-                }
-                speechPreparationTask = nil
-                isPreparingSpeechContent = false
-                speechAvailabilityMessage = nil
-
-                if !wasCached {
-                    Task.detached(priority: .utility) {
-                        try? cache.store(preparedDocument, sourceURL: url)
-                    }
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                speechPreparationTask = nil
-                isPreparingSpeechContent = false
-                speechAvailabilityMessage = error.localizedDescription
-            }
-        }
-    }
-
-    private func textLocation(at flattenedIndex: Int) -> (chapter: Chapter, paragraph: Paragraph)? {
-        var remainingIndex = flattenedIndex
-        for chapter in document?.chapters ?? [] {
-            if remainingIndex < chapter.paragraphs.count {
-                return (chapter, chapter.paragraphs[remainingIndex])
-            }
-            remainingIndex -= chapter.paragraphs.count
-        }
-        return nil
     }
 
     private func queueProgressSave(_ checkpoint: ProgressCheckpoint) {
@@ -645,10 +436,306 @@ struct BookReaderView: View {
         pendingProgressCheckpoint = nil
     }
 
-    private func pdfPageIndex(from locator: String) -> Int? {
-        guard locator.hasPrefix("pdf://page/") else { return nil }
-        return Int(locator.dropFirst("pdf://page/".count).prefix(while: \.isNumber))
+    // MARK: - 朗读联动
+
+    private func handleSentenceChange(_ sentence: Sentence) {
+        let location = index.location(of: sentence.id)
+        queueProgressSave(ProgressCheckpoint(
+            chapterID: location?.chapterID,
+            sentenceID: sentence.id,
+            sourceLocator: sentence.sourceLocator,
+            txtParagraphIndex: book.format == .txt ? location?.paragraphIndex : nil,
+            pdfPageIndex: book.format == .pdf ? SourceLocator.pdfPageNumber(from: sentence.sourceLocator) : nil
+        ))
+
+        switch book.format {
+        case .txt:
+            if let paragraphIndex = location?.paragraphIndex, paragraphIndex != currentParagraphID {
+                currentParagraphID = paragraphIndex
+            }
+        case .pdf:
+            guard let page = SourceLocator.pdfPageNumber(from: sentence.sourceLocator) else { return }
+            pdfHighlight = PDFHighlight(pageIndex: page, text: sentence.originalText)
+            if page != activePDFPageIndex {
+                activePDFPageIndex = page
+            }
+        case .epub:
+            guard let baseLocator = try? Locator(jsonString: sentence.sourceLocator) else { return }
+            let locator = Self.locator(withTextQuote: sentence.originalText, from: baseLocator)
+            applyEPUBHighlight(locator: locator)
+            if followsPlayback {
+                followEPUB(locator)
+            }
+        }
     }
+
+    /// 把句子文本作为 quote 写进 locator，Readium 才能画出精确的高亮范围。
+    private static func locator(withTextQuote text: String, from base: Locator) -> Locator {
+        guard !text.isEmpty else { return base }
+        return base.copy(text: { quote in
+            quote.highlight = text
+        })
+    }
+
+    private func applyEPUBHighlight(locator: Locator?) {
+        guard let epubNavigator else { return }
+        guard let locator else {
+            epubNavigator.apply(decorations: [], in: "tts")
+            return
+        }
+        let decoration = Decoration(
+            id: "current-sentence",
+            locator: locator,
+            style: .highlight(tint: theme.highlightUIColor)
+        )
+        epubNavigator.apply(decorations: [decoration], in: "tts")
+    }
+
+    /// 朗读跟随：只在目标句子不在可见区域时跳转，避免每句都拉动用户正在看的位置。
+    private func followEPUB(_ locator: Locator) {
+        guard let epubNavigator else { return }
+        if let viewport = epubNavigator.viewport,
+           let progression = locator.locations.progression,
+           viewport.progression.contains(progression) {
+            return
+        }
+        jumpEPUB(to: locator)
+    }
+
+    private func jumpEPUB(to locator: Locator, text: String? = nil) {
+        guard let epubNavigator else { return }
+        let target = text.map { Self.locator(withTextQuote: $0, from: locator) } ?? locator
+        pendingEPUBTarget = EPUBNavigationTarget(locator: target)
+        Task { @MainActor in
+            _ = await epubNavigator.go(to: target, options: .init(animated: false))
+        }
+    }
+
+    // MARK: - 加载
+
+    @MainActor
+    private func loadBook() async {
+        isLoading = true
+        errorMessage = nil
+        book.lastOpenedAt = .now
+        let url = bookFileURL
+        let bookID = book.id
+        let format = book.format
+        let cache = PublicationDocumentCacheService()
+
+        do {
+            switch format {
+            case .txt:
+                guard FileManager.default.fileExists(atPath: url.path) else {
+                    throw CocoaError(.fileNoSuchFile)
+                }
+                let cachedPrepared = await Task.detached(priority: .userInitiated) { () -> PreparedDocument? in
+                    guard let cached = try? cache.load(bookID: bookID, sourceURL: url) else { return nil }
+                    return PublicationPreparer.prepare(document: cached, format: .txt)
+                }.value
+                if let cachedPrepared {
+                    apply(cachedPrepared)
+                } else {
+                    textPreview = try await Task.detached(priority: .userInitiated) {
+                        try PlainTextDocumentService().preview(at: url, maximumCharacters: 32_000)
+                    }.value
+                    isLoading = false
+                    prepareSpeechDocument(cacheIsKnownMiss: true)
+                }
+
+            case .pdf:
+                guard FileManager.default.fileExists(atPath: url.path) else {
+                    throw CocoaError(.fileNoSuchFile)
+                }
+                if let sourceLocator = readingProgress?.sourceLocator,
+                   let page = SourceLocator.pdfPageNumber(from: sourceLocator) {
+                    activePDFPageIndex = page
+                } else {
+                    activePDFPageIndex = readingProgress?.pdfPageIndex ?? 0
+                }
+                isLoading = false
+                prepareSpeechDocument()
+
+            case .epub:
+                let session = try await readiumService.makeEPUBReader(
+                    for: url,
+                    savedLocation: readingProgress?.sourceLocator,
+                    fontSize: fontScale,
+                    theme: theme.readiumTheme
+                )
+                epubNavigator = session.navigator
+                let observer = ReadiumLocationObserver(
+                    onLocationChange: { locator in
+                        if let target = pendingEPUBTarget, target.matches(locator) {
+                            pendingEPUBTarget = nil
+                        } else if playbackController.isPlaying {
+                            followsPlayback = false
+                        }
+                        if let json = try? locator.jsonString() {
+                            queueProgressSave(ProgressCheckpoint(sourceLocator: json))
+                        }
+                    },
+                    onError: { message in
+                        errorMessage = message
+                    }
+                )
+                locationObserver = observer
+                epubNavigator?.delegate = observer
+                isLoading = false
+                prepareSpeechDocument()
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isLoading = false
+    }
+
+    private func apply(_ prepared: PreparedDocument) {
+        index = prepared.index
+        epubSentenceAnchors = prepared.epubAnchors
+        isLoading = false
+        textPreview = nil
+        if book.format == .txt {
+            currentParagraphID = min(
+                readingProgress?.txtParagraphIndex ?? 0,
+                max(index.paragraphs.count - 1, 0)
+            )
+        }
+    }
+
+    private func prepareSpeechDocument(cacheIsKnownMiss: Bool = false) {
+        speechPreparationTask?.cancel()
+        isPreparingSpeechContent = true
+        speechAvailabilityMessage = nil
+
+        let url = bookFileURL
+        let bookID = book.id
+        let title = book.title
+        let format = book.format
+        let cache = PublicationDocumentCacheService()
+        speechPreparationTask = Task { @MainActor in
+            do {
+                let result = try await Task.detached(priority: .userInitiated) { () -> (PreparedDocument, Bool) in
+                    if !cacheIsKnownMiss,
+                       let cached = try? cache.load(bookID: bookID, sourceURL: url) {
+                        return (PublicationPreparer.prepare(document: cached, format: format), true)
+                    }
+
+                    let parsedDocument: PublicationDocument
+                    switch format {
+                    case .txt:
+                        parsedDocument = try PlainTextDocumentService().document(at: url, bookID: bookID, title: title)
+                    case .pdf:
+                        parsedDocument = try PDFDocumentService().document(at: url, bookID: bookID, title: title)
+                    case .epub:
+                        parsedDocument = try await EPUBTextExtractionService().document(at: url, bookID: bookID, title: title)
+                    }
+                    return (PublicationPreparer.prepare(document: parsedDocument, format: format), false)
+                }.value
+
+                guard !Task.isCancelled else { return }
+                let (prepared, wasCached) = result
+                index = prepared.index
+                epubSentenceAnchors = prepared.epubAnchors
+                textPreview = nil
+                if format == .txt {
+                    currentParagraphID = min(
+                        readingProgress?.txtParagraphIndex ?? 0,
+                        max(index.paragraphs.count - 1, 0)
+                    )
+                }
+                speechPreparationTask = nil
+                isPreparingSpeechContent = false
+                speechAvailabilityMessage = nil
+
+                if !wasCached {
+                    Task.detached(priority: .utility) {
+                        try? cache.store(prepared.document, sourceURL: url)
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                speechPreparationTask = nil
+                isPreparingSpeechContent = false
+                speechAvailabilityMessage = error.localizedDescription
+            }
+        }
+    }
+
+    // MARK: - 书签
+
+    private func toggleBookmark() {
+        flushProgressSave()
+        if let existing = currentBookmark {
+            modelContext.delete(existing)
+            saveBookmarks()
+            return
+        }
+        guard let progress = readingProgress else { return }
+
+        let position: Int?
+        let locator: String?
+        var label: String
+        switch book.format {
+        case .txt:
+            let paragraphIndex = currentParagraphID ?? progress.txtParagraphIndex
+            position = paragraphIndex
+            locator = index.paragraphs.indices.contains(paragraphIndex)
+                ? index.paragraphs[paragraphIndex].sourceLocator
+                : nil
+            let excerpt = index.paragraphs.indices.contains(paragraphIndex)
+                ? index.paragraphs[paragraphIndex].originalText
+                : ""
+            label = String(excerpt.prefix(48)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if label.isEmpty { label = "段落 \(paragraphIndex + 1)" }
+        case .pdf:
+            position = activePDFPageIndex
+            locator = SourceLocator.pdfPage(activePDFPageIndex)
+            label = "第 \(activePDFPageIndex + 1) 页"
+        case .epub:
+            position = nil
+            locator = progress.sourceLocator
+            label = "阅读位置"
+        }
+
+        modelContext.insert(ReadingBookmark(
+            bookID: book.id,
+            title: label,
+            sourceLocator: locator,
+            positionIndex: position
+        ))
+        saveBookmarks()
+    }
+
+    private func saveBookmarks() {
+        do {
+            try modelContext.save()
+        } catch {
+            bookmarkError = error.localizedDescription
+        }
+    }
+
+    private func jump(to bookmark: ReadingBookmark) {
+        switch book.format {
+        case .txt:
+            guard let position = bookmark.positionIndex else { return }
+            currentParagraphID = min(max(position, 0), max(index.paragraphs.count - 1, 0))
+        case .pdf:
+            guard let position = bookmark.positionIndex else { return }
+            activePDFPageIndex = position
+        case .epub:
+            guard let json = bookmark.sourceLocator,
+                  let locator = try? Locator(jsonString: json) else { return }
+            jumpEPUB(to: locator)
+        }
+    }
+
+    private func jump(to chapter: Chapter) {
+        guard let firstParagraphIndex = index.firstParagraphIndex(ofChapter: chapter.id) else { return }
+        currentParagraphID = firstParagraphIndex
+    }
+
+    // MARK: - 正文高亮
 
     private func attributedText(for paragraph: Paragraph) -> AttributedString {
         var attributedText = AttributedString(paragraph.originalText)
@@ -661,111 +748,43 @@ struct BookReaderView: View {
               let attributedRange = Range(sourceRange, in: attributedText) else {
             return attributedText
         }
-        attributedText[attributedRange].backgroundColor = UIColor(red: 0.82, green: 0.87, blue: 0.76, alpha: 1)
+        attributedText[attributedRange].backgroundColor = theme.highlightUIColor
         return attributedText
     }
 }
 
+// MARK: - 辅助类型
+
 private struct ProgressCheckpoint {
-    var chapterID: UUID? = nil
-    var sentenceID: UUID? = nil
-    var sourceLocator: String? = nil
-    var txtParagraphIndex: Int? = nil
-    var pdfPageIndex: Int? = nil
+    var chapterID: UUID?
+    var sentenceID: UUID?
+    var sourceLocator: String?
+    var txtParagraphIndex: Int?
+    var pdfPageIndex: Int?
 }
 
-private struct EPUBSentenceAnchor: Sendable {
-    let id: UUID
+/// 等待 Readium 回传的跳转目标，用于区分「程序跳转」和「用户手动翻页」。
+private struct EPUBNavigationTarget: Sendable {
     let href: AnyURL
     let progression: Double
-}
 
-@MainActor
-private final class ReadiumLocationObserver: EPUBNavigatorDelegate {
-    private let onLocationChange: (String) -> Void
-    private let onError: (String) -> Void
-
-    init(onLocationChange: @escaping (String) -> Void, onError: @escaping (String) -> Void) {
-        self.onLocationChange = onLocationChange
-        self.onError = onError
+    init(locator: Locator) {
+        href = locator.href
+        progression = locator.locations.progression ?? 0
     }
 
-    func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
-        guard let locationJSON = try? locator.jsonString() else { return }
-        onLocationChange(locationJSON)
-    }
-
-    func navigator(_ navigator: Navigator, presentError error: NavigatorError) {
-        onError(String(describing: error))
+    func matches(_ locator: Locator) -> Bool {
+        guard locator.href.isEquivalentTo(href) else { return false }
+        return abs((locator.locations.progression ?? 0) - progression) < 0.03
     }
 }
 
-private struct EPUBNavigatorHost: UIViewControllerRepresentable {
-    let navigator: EPUBNavigatorViewController
-
-    func makeUIViewController(context: Context) -> EPUBNavigatorViewController {
-        navigator
-    }
-
-    func updateUIViewController(_ viewController: EPUBNavigatorViewController, context: Context) {}
-}
-
-private struct PDFKitReaderView: UIViewRepresentable {
-    let url: URL
-    @Binding var pageIndex: Int
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(pageIndex: $pageIndex)
-    }
-
-    func makeUIView(context: Context) -> PDFView {
-        let pdfView = PDFView()
-        pdfView.autoScales = true
-        pdfView.displayMode = .singlePageContinuous
-        pdfView.displayDirection = .vertical
-        pdfView.usePageViewController(true, withViewOptions: nil)
-        pdfView.document = PDFDocument(url: url)
-        if let document = pdfView.document,
-           let page = document.page(at: min(max(pageIndex, 0), max(document.pageCount - 1, 0))) {
-            pdfView.go(to: page)
-        }
-        context.coordinator.observe(pdfView)
-        return pdfView
-    }
-
-    func updateUIView(_ pdfView: PDFView, context: Context) {
-        if let document = pdfView.document,
-           let currentPage = pdfView.currentPage,
-           document.index(for: currentPage) != pageIndex,
-           let page = document.page(at: min(max(pageIndex, 0), max(document.pageCount - 1, 0))) {
-            pdfView.go(to: page)
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        private var pageIndex: Binding<Int>
-        private weak var pdfView: PDFView?
-
-        init(pageIndex: Binding<Int>) {
-            self.pageIndex = pageIndex
-            super.init()
-        }
-
-        func observe(_ pdfView: PDFView) {
-            self.pdfView = pdfView
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(pageDidChange(_:)),
-                name: .PDFViewPageChanged,
-                object: pdfView
-            )
-        }
-
-        @objc private func pageDidChange(_ notification: Notification) {
-            guard let pdfView, let page = pdfView.currentPage,
-                  let document = pdfView.document else { return }
-            pageIndex.wrappedValue = document.index(for: page)
+extension ReaderTheme {
+    var readiumTheme: ReadiumNavigator.Theme {
+        switch self {
+        case .night: .dark
+        case .sepia: .sepia
+        case .paper: .light
         }
     }
 }

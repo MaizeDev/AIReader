@@ -17,6 +17,9 @@ protocol TTSProvider: AnyObject {
     func speak(_ request: TTSRequest)
     func pause()
     func resume() -> Bool
+    /// 停止当前句但保持音频会话，用于连续朗读的上一句/下一句。
+    func cancel()
+    /// 停止朗读并释放音频会话。
     func stop()
 }
 
@@ -62,6 +65,10 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
 
     func resume() -> Bool {
         synthesizer.continueSpeaking()
+    }
+
+    func cancel() {
+        synthesizer.stopSpeaking(at: .immediate)
     }
 
     func stop() {

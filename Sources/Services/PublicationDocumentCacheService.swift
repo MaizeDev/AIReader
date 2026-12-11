@@ -1,7 +1,12 @@
 import Foundation
 
+/// 解析结果缓存。
+///
+/// - 存在 Caches 目录，不进 iCloud 备份。
+/// - 缓存版本与切句规则版本绑定，改了切句逻辑旧缓存自动失效。
 struct PublicationDocumentCacheService: Sendable {
-    private static let cacheVersion = 1
+    private static let formatVersion = 2
+    private static let cacheVersion = formatVersion &* 1_000 &+ Sentence.segmentationVersion
 
     func load(bookID: UUID, sourceURL: URL) throws -> PublicationDocument? {
         let cacheURL = try cacheFileURL(bookID: bookID)
@@ -40,7 +45,7 @@ struct PublicationDocumentCacheService: Sendable {
 
     private func cacheFileURL(bookID: UUID) throws -> URL {
         try FileManager.default.url(
-            for: .applicationSupportDirectory,
+            for: .cachesDirectory,
             in: .userDomainMask,
             appropriateFor: nil,
             create: true
