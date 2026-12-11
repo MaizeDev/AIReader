@@ -32,6 +32,7 @@ struct ReadingPlayerBar: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
+        .frame(maxWidth: .infinity)
         .padding(.top, Spacing.xs)
         .padding(.bottom, Spacing.playerBottom)
         // 减少动态效果时不展开/收起动画。

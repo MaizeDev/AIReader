@@ -153,6 +153,7 @@ struct BookReaderView: View {
             )
             .padding(.horizontal, Spacing.playerHorizontal)
             .padding(.top, Spacing.xxs)
+            .padding(.bottom, Spacing.playerBottom)
         } else if isPreparingSpeechContent {
             HStack(spacing: Spacing.xs) {
                 ProgressView()
@@ -287,7 +288,7 @@ struct BookReaderView: View {
                         .textSelection(.enabled)
                         .padding(.horizontal, Spacing.readerHorizontal)
                         .padding(.top, Spacing.readerTop)
-                        .padding(.bottom, Spacing.readerBottom)
+                        .padding(.bottom, textBottomPadding)
                 }
                 .background(theme.background)
                 .scrollEdgeEffectStyle(.soft, for: .top)
@@ -313,7 +314,7 @@ struct BookReaderView: View {
             .scrollTargetLayout()
             .padding(.horizontal, Spacing.readerHorizontal)
             .padding(.top, Spacing.readerTop)
-            .padding(.bottom, Spacing.readerBottom)
+            .padding(.bottom, textBottomPadding)
         }
         .background(theme.background)
         .scrollPosition(id: $currentParagraphID, anchor: .top)
@@ -371,6 +372,11 @@ struct BookReaderView: View {
             get: { bookmarkError != nil },
             set: { if !$0 { bookmarkError = nil } }
         )
+    }
+
+    /// 正文底部内边距。`safeAreaInset` 已经为播放条让出空间，这里只补一点视觉缓冲。
+    private var textBottomPadding: CGFloat {
+        Spacing.readerBottom + Spacing.sm
     }
 
     private var chapters: [Chapter] {
