@@ -3,7 +3,11 @@ import Foundation
 import NaturalLanguage
 
 struct SentenceSegmentationService: Sendable {
-    func makeDocument(bookID: UUID, chapters sourceChapters: [SourceChapter]) -> PublicationDocument {
+    func makeDocument(
+        bookID: UUID,
+        chapters sourceChapters: [SourceChapter],
+        sentenceLocator: (@Sendable (_ text: String, _ baseLocator: String, _ utf16Offset: Int, _ utf16Length: Int) -> String)? = nil
+    ) -> PublicationDocument {
         let chapters = sourceChapters.enumerated().map { chapterIndex, sourceChapter in
             let chapterID = stableID("\(bookID.uuidString)|chapter|\(chapterIndex)|\(sourceChapter.locator ?? "")")
             let paragraphs = sourceChapter.paragraphs.enumerated().map { paragraphIndex, block in
@@ -13,7 +17,8 @@ struct SentenceSegmentationService: Sendable {
                     bookID: bookID,
                     chapterID: chapterID,
                     paragraphIndex: paragraphIndex,
-                    locator: block.locator
+                    locator: block.locator,
+                    sentenceLocator: sentenceLocator
                 )
                 return Paragraph(
                     id: paragraphID,
@@ -39,7 +44,8 @@ struct SentenceSegmentationService: Sendable {
         bookID: UUID,
         chapterID: UUID,
         paragraphIndex: Int,
-        locator: String
+        locator: String,
+        sentenceLocator: (@Sendable (_ text: String, _ baseLocator: String, _ utf16Offset: Int, _ utf16Length: Int) -> String)?
     ) -> [Sentence] {
         let tokenizer = NLTokenizer(unit: .sentence)
         tokenizer.string = text
@@ -55,10 +61,11 @@ struct SentenceSegmentationService: Sendable {
             guard !originalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
             let utf16Offset = text[..<range.lowerBound].utf16.count
             let utf16Length = originalText.utf16.count
+            let location = sentenceLocator?(text, locator, utf16Offset, utf16Length) ?? locator
             let identity = [
                 bookID.uuidString,
                 chapterID.uuidString,
-                locator,
+                location,
                 String(paragraphIndex),
                 String(sentenceIndex),
                 normalizedIdentityText(originalText),
@@ -69,7 +76,7 @@ struct SentenceSegmentationService: Sendable {
                 orderIndex: sentenceIndex,
                 originalText: originalText,
                 languageCode: languageCode(for: originalText),
-                sourceLocator: locator,
+                sourceLocator: location,
                 sourceUTF16Offset: utf16Offset,
                 sourceUTF16Length: utf16Length,
                 segmentationVersion: Sentence.segmentationVersion

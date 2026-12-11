@@ -20,6 +20,8 @@ struct BookReaderView: View {
     @State private var isShowingContents = false
     @State private var bookmarkError: String?
     @State private var document: PublicationDocument?
+    @State private var speechAvailabilityMessage: String?
+    @State private var epubSentenceAnchors: [EPUBSentenceAnchor] = []
     @State private var currentParagraphID: Int?
     @State private var activePDFPageIndex = 0
     @State private var epubNavigator: EPUBNavigatorViewController?
@@ -42,6 +44,21 @@ struct BookReaderView: View {
 
     private var sentences: [Sentence] {
         textParagraphs.flatMap(\.sentences)
+    }
+
+    private var readerStartingSentenceID: UUID? {
+        if let savedSentenceID = readingProgress?.sentenceID,
+           sentences.contains(where: { $0.id == savedSentenceID }) {
+            return savedSentenceID
+        }
+        guard book.format == .epub,
+              let locatorJSON = readingProgress?.sourceLocator,
+              let currentLocator = try? Locator(jsonString: locatorJSON) else {
+            return book.format == .epub ? sentences.first?.id : nil
+        }
+        let candidates = epubSentenceAnchors.filter { $0.href.isEquivalentTo(currentLocator.href) }
+        let progression = currentLocator.locations.progression ?? 0
+        return candidates.first(where: { $0.progression >= progression })?.id ?? candidates.last?.id ?? sentences.first?.id
     }
 
     private var bookmarks: [ReadingBookmark] {
@@ -166,7 +183,7 @@ struct BookReaderView: View {
                 ReadingPlayerBar(
                     controller: playbackController,
                     sentences: sentences,
-                    startingSentenceID: readingProgress?.sentenceID
+                    startingSentenceID: readerStartingSentenceID
                 )
             }
         }
@@ -185,6 +202,13 @@ struct BookReaderView: View {
                         : nil,
                     pdfPageIndex: book.format == .pdf ? pdfPageIndex(from: sentence.sourceLocator) : nil
                 ))
+                if book.format == .epub,
+                   let epubNavigator,
+                   let locator = try? Locator(jsonString: sentence.sourceLocator) {
+                    Task { @MainActor in
+                        _ = await epubNavigator.go(to: locator)
+                    }
+                }
             }
             await loadBook()
         }
@@ -216,8 +240,18 @@ struct BookReaderView: View {
             .ignoresSafeArea(edges: .bottom)
         case .epub:
             if let epubNavigator {
-                EPUBNavigatorHost(navigator: epubNavigator)
-                    .ignoresSafeArea(edges: .bottom)
+                VStack(spacing: 0) {
+                    if let speechAvailabilityMessage {
+                        Label(speechAvailabilityMessage, systemImage: "speaker.slash")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                    }
+                    EPUBNavigatorHost(navigator: epubNavigator)
+                        .ignoresSafeArea(edges: .bottom)
+                }
             } else {
                 ContentUnavailableView("EPUB 阅读器不可用", systemImage: "book.closed")
             }
@@ -441,6 +475,25 @@ struct BookReaderView: View {
                     theme: epubTheme
                 )
                 epubNavigator = session.navigator
+                do {
+                    let url = bookFileURL
+                    let bookID = book.id
+                    let title = book.title
+                    document = try await Task.detached(priority: .userInitiated) {
+                        try await EPUBTextExtractionService().document(at: url, bookID: bookID, title: title)
+                    }.value
+                    epubSentenceAnchors = sentences.compactMap { sentence in
+                        guard let locator = try? Locator(jsonString: sentence.sourceLocator) else { return nil }
+                        return EPUBSentenceAnchor(
+                            id: sentence.id,
+                            href: locator.href,
+                            progression: locator.locations.progression ?? 0
+                        )
+                    }
+                    speechAvailabilityMessage = nil
+                } catch {
+                    speechAvailabilityMessage = error.localizedDescription
+                }
                 let observer = ReadiumLocationObserver(
                     onLocationChange: { locationJSON in
                         queueProgressSave(ProgressCheckpoint(sourceLocator: locationJSON))
@@ -520,6 +573,12 @@ private struct ProgressCheckpoint {
     var sourceLocator: String? = nil
     var txtParagraphIndex: Int? = nil
     var pdfPageIndex: Int? = nil
+}
+
+private struct EPUBSentenceAnchor: Sendable {
+    let id: UUID
+    let href: AnyURL
+    let progression: Double
 }
 
 @MainActor

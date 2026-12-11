@@ -114,3 +114,13 @@
 - 代码检查发现阅读页查询书签模型 `ReadingBookmark`，但应用 `ModelContainer` 仅注册 `Book` 与 `ReadingProgress`。将书签模型加入容器；阅读进度更新改为合并写入（最长 4 秒写一次），并在后台、页面退出和添加书签前刷新待保存状态。
 - PDF 当前页仍即时更新于视图状态，持久化节流期间不会把 PDF 页面跳回旧进度。修正两个无效 SF Symbol 名称，并移除无相应媒体遥控 entitlement 的 playbackState 写入。
 - `./scripts/verify.sh` 在最新代码上成功完成 iOS Simulator 构建；Xcode 已重新启动已连接的 iPhone 14 Pro 上的 AIReader 进程。上述问题原因是基于崩溃栈和代码不一致提出的强线索，需用户用已有 PDF 和系统 TTS 实机复测确认；未声称已通过稳定性验证。
+
+# 2026-12-11 — PDF 实机复测结果
+- 用户用修复版复测后确认 PDF 阅读和本地原生 TTS 已不再闪退或崩溃。
+
+# 2026-12-11 — EPUB 原文逐句朗读
+- Readium 3.11.1 EPUB Content API 提取文本元素，按阅读顺序资源构造内部章节/段落/句子模型，复用 Apple 系统 TTS 队列；为每句保存含选中文本上下文的 Readium Locator，朗读时请求 Navigator 跳转到句子位置。
+- 读取 Readium 非 Sendable 对象的过程留在独立任务中，只返回 Sendable 内部文档模型，避免用不安全并发标注规避 Swift 6 检查。
+- 提取失败或 EPUB 没有文本时仍显示原生阅读器，并提示朗读不可用。该 Content API 在 Readium 文档中标注为 experimental，实际 EPUB 的文本覆盖、句子跳转准确度和长书耗时仍需 iPhone 14 Pro 实机验收。
+- 验证：`./scripts/verify.sh` 成功完成 iOS Simulator 构建；Xcode 已将新构建安装并启动于已连接的 iPhone 14 Pro，设备进程可见。无真实 EPUB 样本的自动集成验收，也未声称 EPUB 朗读已实机验证。
+- 用户说明这是 Xcode 重装后首次启动 App 时，进入书架前黑屏约 3–5 秒；强退后再次启动立即进入书架。与 EPUB 抽取无关；安装后首次启动/SwiftData 初始化是可能原因但尚未用 Instruments 验证。
