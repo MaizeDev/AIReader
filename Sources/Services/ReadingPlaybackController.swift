@@ -35,6 +35,21 @@ final class ReadingPlaybackController: ObservableObject {
             self?.activeSentenceID = nil
             self?.errorMessage = message
         }
+        provider.onInterruptionBegan = { [weak self] in
+            guard let self, self.isPlaying else { return }
+            self.isPlaying = false
+            self.isPaused = true
+        }
+        provider.onInterruptionEnded = { [weak self] shouldResume in
+            guard let self, self.isPaused else { return }
+            guard shouldResume, self.provider.resume() else {
+                self.isPlaying = false
+                self.isPaused = true
+                return
+            }
+            self.isPaused = false
+            self.isPlaying = true
+        }
     }
 
     func togglePlayback(sentences: [Sentence], startingAt sentenceID: UUID?) {

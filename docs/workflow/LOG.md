@@ -97,4 +97,9 @@
 - 用户在 Xcode 中选择 Personal Team 并登录 Apple ID；通过 Wi‑Fi 连接的 iPhone 14 Pro 显示为在线。
 - Xcode 运行 AIReader 成功并报告 “Finished running AIReader”；用户确认已在 iPhone 上打开 App。
 - 这只验证了安装与启动，不代表书籍导入、界面质量或 TTS 已实机验收。下一步由用户检查书架，并用真实 TXT/PDF 验证朗读和后台行为。
-- Xcode 在项目文件写入了本机 DEVELOPMENT_TEAM 设置；该个人签名配置保留为本地未提交改动，不纳入共享提交。
+- Xcode 曾在生成的项目文件写入本机 DEVELOPMENT_TEAM；后续 XcodeGen 重建工程时已清除该机器专属值，没有提交个人团队 ID。
+
+# 2026-12-11 — 系统音频中断恢复
+- Apple 系统 TTS 收到 AVAudioSession 中断时暂停当前句并同步播放器状态；中断结束且系统允许恢复时继续朗读，否则保持暂停。
+- 系统通知只将原始数值传递到主线程处理，避免 Swift 6 并发隔离违规。
+- 验证：`./scripts/verify.sh` 成功构建 iOS Simulator。来电、Siri 与其他音频会话打断仍需 iPhone 实机触发验收。

@@ -12,6 +12,8 @@ struct TTSRequest: Sendable {
 protocol TTSProvider: AnyObject {
     var onDidFinish: (() -> Void)? { get set }
     var onFailure: ((String) -> Void)? { get set }
+    var onInterruptionBegan: (() -> Void)? { get set }
+    var onInterruptionEnded: ((Bool) -> Void)? { get set }
     func speak(_ request: TTSRequest)
     func pause()
     func resume() -> Bool
@@ -22,12 +24,21 @@ protocol TTSProvider: AnyObject {
 final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDelegate {
     var onDidFinish: (() -> Void)?
     var onFailure: ((String) -> Void)?
+    var onInterruptionBegan: (() -> Void)?
+    var onInterruptionEnded: ((Bool) -> Void)?
 
     private let synthesizer = AVSpeechSynthesizer()
+    private var awaitingInterruptionEnd = false
 
     override init() {
         super.init()
         synthesizer.delegate = self
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(receiveAudioInterruption(_:)),
+            name: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance()
+        )
     }
 
     func speak(_ request: TTSRequest) {
@@ -68,5 +79,34 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
         if languageCode.hasPrefix("zh") { return "zh-CN" }
         if languageCode.hasPrefix("en") { return "en-US" }
         return "zh-CN"
+    }
+
+    @objc nonisolated private func receiveAudioInterruption(_ notification: Notification) {
+        guard let userInfo = notification.userInfo,
+              let rawType = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
+              AVAudioSession.InterruptionType(rawValue: rawType) != nil else { return }
+        let rawOptions = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+
+        Task { @MainActor [weak self] in
+            self?.handleAudioInterruption(rawType: rawType, rawOptions: rawOptions)
+        }
+    }
+
+    private func handleAudioInterruption(rawType: UInt, rawOptions: UInt) {
+        guard let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+        switch type {
+        case .began:
+            guard synthesizer.isSpeaking else { return }
+            awaitingInterruptionEnd = true
+            synthesizer.pauseSpeaking(at: .word)
+            onInterruptionBegan?()
+        case .ended:
+            guard awaitingInterruptionEnd else { return }
+            awaitingInterruptionEnd = false
+            let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
+            onInterruptionEnded?(options.contains(.shouldResume))
+        @unknown default:
+            break
+        }
     }
 }
