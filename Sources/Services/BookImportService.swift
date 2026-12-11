@@ -60,6 +60,14 @@ struct BookImportService {
 
         let storedFileName = "\(UUID().uuidString).\(format.rawValue)"
         let destinationURL = booksDirectory.appending(path: storedFileName)
+        var coverURL: URL?
+        var importCompleted = false
+        defer {
+            if !importCompleted {
+                try? fileManager.removeItem(at: destinationURL)
+                if let coverURL { try? fileManager.removeItem(at: coverURL) }
+            }
+        }
         try fileManager.copyItem(at: sourceURL, to: destinationURL)
 
         if format == .epub {
@@ -72,12 +80,14 @@ struct BookImportService {
             if let image = try? await session.publication.cover().get(),
                let data = image.jpegData(compressionQuality: 0.85) {
                 let filename = "\(UUID().uuidString).jpg"
-                try data.write(to: booksDirectory.appending(path: filename), options: .atomic)
+                let destinationCoverURL = booksDirectory.appending(path: filename)
+                try data.write(to: destinationCoverURL, options: .atomic)
+                coverURL = destinationCoverURL
                 coverFileName = filename
             }
         }
 
-        return ImportedBookMetadata(
+        let importedBook = ImportedBookMetadata(
             title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? sourceURL.deletingPathExtension().lastPathComponent
                 : title,
@@ -87,5 +97,7 @@ struct BookImportService {
             coverFileName: coverFileName,
             pageCount: pageCount
         )
+        importCompleted = true
+        return importedBook
     }
 }
