@@ -40,6 +40,8 @@ struct ReadingPlayerBar: View {
     }
 
     private var transportRow: some View {
+        // 倍速芯片必须和播放键并排参与布局，不能用 overlay 叠上去，
+        // 否则两者的点击区域会重叠，点「下一句」会误触倍速。
         GlassEffectContainer(spacing: Spacing.sm) {
             HStack(spacing: Spacing.sm) {
                 Spacer(minLength: 0)
@@ -75,10 +77,10 @@ struct ReadingPlayerBar: View {
                 .controlSize(.large)
                 .accessibilityLabel("下一句")
 
-                Spacer(minLength: 0)
-            }
-            .overlay(alignment: .trailing) {
                 rateChip
+                    .padding(.leading, Spacing.xxs)
+
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, Spacing.playerHorizontal)
         }

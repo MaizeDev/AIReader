@@ -15,14 +15,21 @@ struct BookCoverArtwork: View {
     }
 
     var body: some View {
-        Color.clear
+        Rectangle()
+            .fill(.clear)
             .aspectRatio(Spacing.coverAspectRatio, contentMode: .fit)
             .overlay {
                 ZStack(alignment: .bottomTrailing) {
                     if let coverImage {
-                        Image(uiImage: coverImage)
-                            .resizable()
-                            .scaledToFill()
+                        // 用 GeometryReader 把图片严格约束在卡片内再裁切，
+                        // 否则 scaledToFill 会按自身比例超出，露出空白边。
+                        GeometryReader { proxy in
+                            Image(uiImage: coverImage)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: proxy.size.width, height: proxy.size.height)
+                                .clipped()
+                        }
                     } else {
                         placeholderArtwork
                     }
