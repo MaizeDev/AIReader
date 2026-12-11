@@ -8,6 +8,10 @@ import UIKit
 struct BookReaderView: View {
     @Environment(\.modelContext) private var modelContext
     @Bindable var book: Book
+    @AppStorage("reader.fontScale") private var fontScale = 1.0
+    @AppStorage("reader.lineSpacing") private var readerLineSpacing = 9.0
+    @AppStorage("reader.theme") private var readerTheme = "paper"
+    @ScaledMetric(relativeTo: .body) private var baseFontSize = 20.0
     @Query private var allReadingProgress: [ReadingProgress]
     @State private var activeProgress: ReadingProgress?
     @State private var document: PublicationDocument?
@@ -49,6 +53,33 @@ struct BookReaderView: View {
         .background(Color(uiColor: .systemBackground))
         .navigationTitle(book.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if book.format == .txt {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Section("文字大小") {
+                            Slider(value: $fontScale, in: 0.8...1.6, step: 0.1)
+                                .accessibilityLabel("文字大小")
+                            Text("\(Int(baseFontSize * fontScale)) 点")
+                                .font(.caption)
+                        }
+                        Section("行距") {
+                            Slider(value: $readerLineSpacing, in: 4...20, step: 1)
+                                .accessibilityLabel("行距")
+                        }
+                        Section("阅读底色") {
+                            Picker("阅读底色", selection: $readerTheme) {
+                                Text("纸白").tag("paper")
+                                Text("暖黄").tag("sepia")
+                                Text("夜间").tag("night")
+                            }
+                        }
+                    } label: {
+                        Label("阅读设置", systemImage: "textformat.size")
+                    }
+                }
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !sentences.isEmpty {
                 ReadingPlayerBar(
@@ -112,9 +143,9 @@ struct BookReaderView: View {
             LazyVStack(alignment: .leading, spacing: 20) {
                 ForEach(textParagraphs.indices, id: \.self) { index in
                     Text(attributedText(for: textParagraphs[index]))
-                        .font(.system(.body, design: .serif))
-                        .foregroundStyle(.primary)
-                        .lineSpacing(9)
+                        .font(.system(size: baseFontSize * fontScale, design: .serif))
+                        .foregroundStyle(readerForeground)
+                        .lineSpacing(readerLineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                         .id(index)
@@ -124,6 +155,7 @@ struct BookReaderView: View {
             .padding(.top, 28)
             .padding(.bottom, 70)
         }
+        .background(readerBackground)
         .scrollPosition(id: $currentParagraphID, anchor: .top)
         .onChange(of: currentParagraphID) { _, newValue in
             guard let newValue else { return }
@@ -142,6 +174,18 @@ struct BookReaderView: View {
                   let paragraphIndex = textParagraphs.firstIndex(where: { $0.sentences.contains(where: { $0.id == sentenceID }) }) else { return }
             currentParagraphID = paragraphIndex
         }
+    }
+
+    private var readerBackground: SwiftUI.Color {
+        switch readerTheme {
+        case "sepia": Color(red: 0.96, green: 0.92, blue: 0.83)
+        case "night": Color(red: 0.10, green: 0.11, blue: 0.10)
+        default: Color(red: 0.98, green: 0.97, blue: 0.94)
+        }
+    }
+
+    private var readerForeground: SwiftUI.Color {
+        readerTheme == "night" ? Color(red: 0.88, green: 0.87, blue: 0.82) : Color(red: 0.15, green: 0.17, blue: 0.15)
     }
 
     private var bookFileURL: URL {
