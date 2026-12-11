@@ -104,6 +104,26 @@ struct BookReaderView: View {
                         Label("阅读设置", systemImage: "textformat.size")
                     }
                 }
+            } else if book.format == .epub {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Section("文字大小") {
+                            Slider(value: epubFontSizeBinding, in: 0.8...1.6, step: 0.1)
+                                .accessibilityLabel("文字大小")
+                            Text("\(Int(baseFontSize * fontScale)) 点")
+                                .font(.caption)
+                        }
+                        Section("阅读底色") {
+                            Picker("阅读底色", selection: epubThemeBinding) {
+                                Text("纸白").tag("paper")
+                                Text("暖黄").tag("sepia")
+                                Text("夜间").tag("night")
+                            }
+                        }
+                    } label: {
+                        Label("阅读设置", systemImage: "textformat.size")
+                    }
+                }
             }
         }
         .sheet(isPresented: $isShowingBookmarks) {
@@ -222,6 +242,38 @@ struct BookReaderView: View {
         readerTheme == "night" ? Color(red: 0.88, green: 0.87, blue: 0.82) : Color(red: 0.15, green: 0.17, blue: 0.15)
     }
 
+    private var epubFontSizeBinding: Binding<Double> {
+        Binding(
+            get: { fontScale },
+            set: {
+                fontScale = $0
+                updateEPUBPreferences()
+            }
+        )
+    }
+
+    private var epubThemeBinding: Binding<String> {
+        Binding(
+            get: { readerTheme },
+            set: {
+                readerTheme = $0
+                updateEPUBPreferences()
+            }
+        )
+    }
+
+    private var epubTheme: ReadiumNavigator.Theme {
+        switch readerTheme {
+        case "night": .dark
+        case "sepia": .sepia
+        default: .light
+        }
+    }
+
+    private func updateEPUBPreferences() {
+        epubNavigator?.submitPreferences(EPUBPreferences(fontSize: fontScale, theme: epubTheme))
+    }
+
     private var bookmarkErrorPresented: Binding<Bool> {
         Binding(
             get: { bookmarkError != nil },
@@ -335,7 +387,9 @@ struct BookReaderView: View {
             case .epub:
                 let session = try await readiumService.makeEPUBReader(
                     for: bookFileURL,
-                    savedLocation: readingProgress?.sourceLocator
+                    savedLocation: readingProgress?.sourceLocator,
+                    fontSize: fontScale,
+                    theme: epubTheme
                 )
                 epubNavigator = session.navigator
                 let observer = ReadiumLocationObserver(

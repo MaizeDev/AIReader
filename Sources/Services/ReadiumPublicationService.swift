@@ -7,7 +7,9 @@ import ReadiumStreamer
 struct ReadiumPublicationService {
     func makeEPUBReader(
         for fileURL: URL,
-        savedLocation: String?
+        savedLocation: String?,
+        fontSize: Double = 1.0,
+        theme: ReadiumNavigator.Theme = .light
     ) async throws -> EPUBReaderSession {
         let httpClient = DefaultHTTPClient()
         let assetRetriever = AssetRetriever(httpClient: httpClient)
@@ -36,7 +38,8 @@ struct ReadiumPublicationService {
         }
         let navigator = try EPUBNavigatorViewController(
             publication: publication,
-            initialLocation: initialLocation
+            initialLocation: initialLocation,
+            config: .init(preferences: EPUBPreferences(fontSize: fontSize, theme: theme))
         )
         return EPUBReaderSession(navigator: navigator, publication: publication)
     }
