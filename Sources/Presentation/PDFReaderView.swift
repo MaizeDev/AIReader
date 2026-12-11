@@ -13,6 +13,35 @@ struct PDFHighlight: Equatable, Sendable {
 /// - 页面左右留白、页间留白，避免页面贴满屏幕。
 /// - 背景跟随阅读主题，不再是系统灰。
 /// - 朗读时跟随当前句翻页，并尽力高亮该句（PDFKit 无法精确定位时至少保证页码跟随）。
+/// 承载 PDFView 的容器，在尺寸变化后回调重新计算页面缩放。
+final class PDFContainerView: UIView {
+    let pdfView = PDFView()
+    var onLayout: (() -> Void)?
+    private var lastLayoutSize: CGSize = .zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        pdfView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(pdfView)
+        NSLayoutConstraint.activate([
+            pdfView.topAnchor.constraint(equalTo: topAnchor),
+            pdfView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            pdfView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            pdfView.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.size != lastLayoutSize, bounds.width > 1 else { return }
+        lastLayoutSize = bounds.size
+        onLayout?()
+    }
+}
+
 struct PDFReaderView: UIViewRepresentable {
     let url: URL
     @Binding var pageIndex: Int
@@ -23,16 +52,21 @@ struct PDFReaderView: UIViewRepresentable {
         Coordinator(pageIndex: $pageIndex)
     }
 
-    func makeUIView(context: Context) -> PDFView {
-        let pdfView = PDFView()
-        pdfView.autoScales = true
+    func makeUIView(context: Context) -> PDFContainerView {
+        let container = PDFContainerView()
+        let pdfView = container.pdfView
+        container.backgroundColor = theme.backgroundUIColor
+        pdfView.autoScales = false
+        // 不用 autoScales：它会把页面横向撑满，正文贴住屏幕两侧。
+        // 改用手动 scale + 内容内边距，让页面顶部靠近导航栏、左右留边。
+        pdfView.autoScales = false
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
         pdfView.displaysPageBreaks = true
         pdfView.pageBreakMargins = UIEdgeInsets(
-            top: Spacing.sm,
+            top: Spacing.xs,
             left: 0,
-            bottom: Spacing.sm,
+            bottom: Spacing.xs,
             right: 0
         )
         pdfView.backgroundColor = theme.backgroundUIColor
@@ -40,17 +74,23 @@ struct PDFReaderView: UIViewRepresentable {
 
         let coordinator = context.coordinator
         coordinator.attach(pdfView)
+        container.onLayout = {
+            context.coordinator.applyLayout(fontSize: nil)
+        }
         coordinator.go(to: pageIndex)
         coordinator.applyHighlight(highlight, color: theme.highlightUIColor)
-        return pdfView
+        return container
     }
 
-    func updateUIView(_ pdfView: PDFView, context: Context) {
+    func updateUIView(_ container: PDFContainerView, context: Context) {
+        let pdfView = container.pdfView
         let coordinator = context.coordinator
         coordinator.pageIndex = $pageIndex
-        if pdfView.backgroundColor != theme.backgroundUIColor {
+        if container.backgroundColor != theme.backgroundUIColor {
+            container.backgroundColor = theme.backgroundUIColor
             pdfView.backgroundColor = theme.backgroundUIColor
         }
+        coordinator.applyLayout(fontSize: nil)
         coordinator.go(to: pageIndex)
         coordinator.applyHighlight(highlight, color: theme.highlightUIColor)
     }
@@ -78,6 +118,42 @@ struct PDFReaderView: UIViewRepresentable {
                 Task { @MainActor [weak self] in
                     self?.syncPageIndex()
                 }
+            }
+        }
+
+        /// 内容内边距：左右留出阅读边距，上下留一点页间距。
+        private static let contentInsets = UIEdgeInsets(
+            top: Spacing.xs,
+            left: Spacing.md,
+            bottom: Spacing.xs,
+            right: Spacing.md
+        )
+
+        /// 按当前视图尺寸把页面缩放到「刚好放进内容区域」。
+        ///
+        /// 只用 `pageBreakMargins` 控制左右留白，不再叠加 `contentInset`，
+        /// 否则可用宽度会被扣两次，页面右侧被裁掉。
+        func applyLayout(fontSize: CGFloat?) {
+            guard let pdfView, let document = pdfView.document, document.pageCount > 0 else { return }
+            let insets = Self.contentInsets
+            if pdfView.pageBreakMargins != insets {
+                pdfView.pageBreakMargins = insets
+            }
+
+            guard let page = document.page(at: 0), pdfView.bounds.width > 1 else { return }
+            let pageBounds = page.bounds(for: .cropBox)
+            guard pageBounds.width > 0, pageBounds.height > 0 else { return }
+
+            let availableWidth = pdfView.bounds.width - insets.left - insets.right
+            let availableHeight = pdfView.bounds.height - insets.top - insets.bottom
+            guard availableWidth > 1, availableHeight > 1 else { return }
+
+            let scale = min(availableWidth / pageBounds.width, availableHeight / pageBounds.height)
+            if abs(pdfView.scaleFactor - scale) > 0.002 {
+                pdfView.autoScales = false
+                pdfView.minScaleFactor = scale * 0.5
+                pdfView.maxScaleFactor = scale * 4
+                pdfView.scaleFactor = scale
             }
         }
 
