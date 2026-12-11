@@ -37,3 +37,33 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         IPHONEOS_DEPLOYMENT_TARGET: "26.0"
         SWIFT_STRICT_CONCURRENCY: complete
+
+  AIReaderTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: AIReader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.maizedev.aireader.tests
+        SWIFT_VERSION: "6.0"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/AIReader.app/AIReader
+        BUNDLE_LOADER: $(BUILT_PRODUCTS_DIR)/AIReader.app/AIReader
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_STRICT_CONCURRENCY: complete
+
+schemes:
+  AIReader:
+    build:
+      targets:
+        AIReader: all
+        AIReaderTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - AIReaderTests

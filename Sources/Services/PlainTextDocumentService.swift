@@ -54,7 +54,9 @@ struct PlainTextDocumentService: Sendable {
         guard !nonEmpty.isEmpty else { return [] }
 
         let blankLineCount = lines.count - nonEmpty.count
-        let usesBlankLineSeparators = blankLineCount >= max(2, lines.count / 12)
+        // 空行占比达到约 1/10 且至少有一行空行时，按「空行分段 + 段内合并」处理。
+        // 占比太低时按「一行一段」处理，避免把中文一行一段的书合并成巨型段落。
+        let usesBlankLineSeparators = blankLineCount > 0 && blankLineCount * 10 >= lines.count
 
         guard usesBlankLineSeparators else {
             return nonEmpty
