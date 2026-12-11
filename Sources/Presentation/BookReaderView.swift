@@ -13,7 +13,10 @@ struct BookReaderView: View {
     @AppStorage("reader.theme") private var readerTheme = "paper"
     @ScaledMetric(relativeTo: .body) private var baseFontSize = 20.0
     @Query private var allReadingProgress: [ReadingProgress]
+    @Query private var allBookmarks: [ReadingBookmark]
     @State private var activeProgress: ReadingProgress?
+    @State private var isShowingBookmarks = false
+    @State private var bookmarkError: String?
     @State private var document: PublicationDocument?
     @State private var currentParagraphID: Int?
     @State private var epubNavigator: EPUBNavigatorViewController?
@@ -36,6 +39,15 @@ struct BookReaderView: View {
         textParagraphs.flatMap(\.sentences)
     }
 
+    private var bookmarks: [ReadingBookmark] {
+        allBookmarks.filter { $0.bookID == book.id }.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private var canAddBookmark: Bool {
+        guard let readingProgress else { return false }
+        return book.format != .epub || readingProgress.sourceLocator != nil
+    }
+
     var body: some View {
         Group {
             if let errorMessage {
@@ -54,6 +66,20 @@ struct BookReaderView: View {
         .navigationTitle(book.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: addBookmark) {
+                    Label("添加书签", systemImage: "bookmark")
+                }
+                .disabled(!canAddBookmark)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isShowingBookmarks = true
+                } label: {
+                    Label("书签列表", systemImage: "bookmarks")
+                }
+                .disabled(bookmarks.isEmpty)
+            }
             if book.format == .txt {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -79,6 +105,14 @@ struct BookReaderView: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $isShowingBookmarks) {
+            ReadingBookmarksSheet(bookmarks: bookmarks, onSelect: jump(to:))
+        }
+        .alert("书签保存失败", isPresented: bookmarkErrorPresented) {
+            Button("好", role: .cancel) { bookmarkError = nil }
+        } message: {
+            Text(bookmarkError ?? "请稍后重试。")
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !sentences.isEmpty {
@@ -186,6 +220,69 @@ struct BookReaderView: View {
 
     private var readerForeground: SwiftUI.Color {
         readerTheme == "night" ? Color(red: 0.88, green: 0.87, blue: 0.82) : Color(red: 0.15, green: 0.17, blue: 0.15)
+    }
+
+    private var bookmarkErrorPresented: Binding<Bool> {
+        Binding(
+            get: { bookmarkError != nil },
+            set: { if !$0 { bookmarkError = nil } }
+        )
+    }
+
+    private func addBookmark() {
+        guard let progress = readingProgress else { return }
+        let position: Int?
+        let locator: String?
+        var label: String
+        switch book.format {
+        case .txt:
+            let index = currentParagraphID ?? progress.txtParagraphIndex
+            position = index
+            locator = textParagraphs.indices.contains(index) ? textParagraphs[index].sourceLocator : nil
+            let excerpt = textParagraphs.indices.contains(index) ? textParagraphs[index].originalText : ""
+            label = String(excerpt.prefix(48)).trimmingCharacters(in: .whitespacesAndNewlines)
+            if label.isEmpty { label = "段落 \(index + 1)" }
+        case .pdf:
+            position = progress.pdfPageIndex
+            locator = "pdf://page/\(progress.pdfPageIndex)"
+            label = "第 \(progress.pdfPageIndex + 1) 页"
+        case .epub:
+            position = nil
+            locator = progress.sourceLocator
+            label = "阅读位置 \(bookmarks.count + 1)"
+        }
+
+        modelContext.insert(ReadingBookmark(
+            bookID: book.id,
+            title: label,
+            sourceLocator: locator,
+            positionIndex: position
+        ))
+        do {
+            try modelContext.save()
+        } catch {
+            bookmarkError = error.localizedDescription
+        }
+    }
+
+    private func jump(to bookmark: ReadingBookmark) {
+        switch book.format {
+        case .txt:
+            guard let index = bookmark.positionIndex else { return }
+            currentParagraphID = min(max(index, 0), max(textParagraphs.count - 1, 0))
+        case .pdf:
+            guard let index = bookmark.positionIndex else { return }
+            readingProgress?.pdfPageIndex = index
+            readingProgress?.sourceLocator = "pdf://page/\(index)"
+            readingProgress?.updatedAt = .now
+        case .epub:
+            guard let json = bookmark.sourceLocator,
+                  let locator = try? Locator(jsonString: json),
+                  let epubNavigator else { return }
+            Task { @MainActor in
+                _ = await epubNavigator.go(to: locator)
+            }
+        }
     }
 
     private var bookFileURL: URL {

@@ -23,6 +23,7 @@
 		AF58AEA3D49B0CD4F35CC6ED /* BookReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8576C007305A8DF19ADF188A /* BookReaderView.swift */; };
 		BFA7E76B052154CA6CA995B6 /* PublicationDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8D6671449F17C0CC070A3B9 /* PublicationDocument.swift */; };
 		D8D51E98297AE88552AFC14E /* Book.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44A4BFB22C10C882CADEEA2B /* Book.swift */; };
+		DB70C0C14BC4B122B926EEAE /* ReadingBookmarksSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7913C488A5D93F6FFFCE60B8 /* ReadingBookmarksSheet.swift */; };
 		E105C25EF3CAFBB8AA7B1190 /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = 93BDE7520AEAF02AB9270CA6 /* ReadiumShared */; };
 		EA62D25748D6B74EFEBE59D1 /* ReadiumPublicationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 584F9D5A4AE6CC0169E07D01 /* ReadiumPublicationService.swift */; };
 /* End PBXBuildFile section */
@@ -36,6 +37,7 @@
 		6B4D236A3EDEF577E0A2FB3E /* BookImportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookImportService.swift; sourceTree = "<group>"; };
 		6BACA478D30140250AC2C815 /* SentenceSegmentationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentenceSegmentationService.swift; sourceTree = "<group>"; };
 		76513510CA6A5136E00CCABD /* AIReader.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AIReader.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7913C488A5D93F6FFFCE60B8 /* ReadingBookmarksSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingBookmarksSheet.swift; sourceTree = "<group>"; };
 		8576C007305A8DF19ADF188A /* BookReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookReaderView.swift; sourceTree = "<group>"; };
 		875127F43C5FD29BE3382C68 /* BookCoverArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookCoverArtwork.swift; sourceTree = "<group>"; };
 		886E38F4E00BA27B8E23EE6D /* BookDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookDetailView.swift; sourceTree = "<group>"; };
@@ -111,6 +113,7 @@
 				886E38F4E00BA27B8E23EE6D /* BookDetailView.swift */,
 				8576C007305A8DF19ADF188A /* BookReaderView.swift */,
 				226AE44FD4FE775DB4B688F8 /* LibraryView.swift */,
+				7913C488A5D93F6FFFCE60B8 /* ReadingBookmarksSheet.swift */,
 				DC846BAD2B02FDC70A32FABF /* ReadingPlayerBar.swift */,
 			);
 			path = Presentation;
@@ -196,6 +199,7 @@
 				2FAC9C664EBA90C5402FE1E1 /* PDFDocumentService.swift in Sources */,
 				1FD682F5FE9F73C41E77B9BE /* PlainTextDocumentService.swift in Sources */,
 				BFA7E76B052154CA6CA995B6 /* PublicationDocument.swift in Sources */,
+				DB70C0C14BC4B122B926EEAE /* ReadingBookmarksSheet.swift in Sources */,
 				192F9F79066333446D5944B6 /* ReadingPlaybackController.swift in Sources */,
 				3A7920112D9075D739351CD1 /* ReadingPlayerBar.swift in Sources */,
 				EA62D25748D6B74EFEBE59D1 /* ReadiumPublicationService.swift in Sources */,

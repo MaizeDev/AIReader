@@ -82,3 +82,29 @@ final class ReadingProgress {
         self.updatedAt = updatedAt
     }
 }
+
+@Model
+final class ReadingBookmark {
+    @Attribute(.unique) var id: UUID
+    var bookID: UUID
+    var title: String
+    var sourceLocator: String?
+    var positionIndex: Int?
+    var createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        bookID: UUID,
+        title: String,
+        sourceLocator: String? = nil,
+        positionIndex: Int? = nil,
+        createdAt: Date = .now
+    ) {
+        self.id = id
+        self.bookID = bookID
+        self.title = title
+        self.sourceLocator = sourceLocator
+        self.positionIndex = positionIndex
+        self.createdAt = createdAt
+    }
+}
