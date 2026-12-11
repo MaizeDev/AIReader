@@ -28,3 +28,9 @@
 - 增加统一出版物/章节/段落/句子值模型；TXT 与 PDF 文本解析生成稳定句子 UUID、语言代码和 UTF-16 文本范围。
 - EPUB 当前保存和恢复 Readium Locator；内容提取仍未实现。Readium 3.11.1 的 Content API 被标注为实验性，且其非 Sendable 内容对象无法安全跨 Swift 6 隔离边界调用，故不通过不安全并发标注强行接入。
 - 验证：`./scripts/verify.sh` 构建 iOS Simulator 成功；安装并启动后再次检查书架首屏。没有测试文件导入、内容排版、进度恢复或实机表现。
+
+## 2026-12-11 — 离线逐句朗读基础
+- 新增 `TTSProvider` 协议与 Apple `AVSpeechSynthesizer` 系统 fallback；TXT/PDF 有可连续播放的句子队列、暂停/继续、上一句/下一句和语速滑块。
+- 当前句子在 TXT 阅读正文中高亮，朗读句子和进度模型共用稳定 Sentence ID。
+- 配置 `.spokenAudio` AVAudioSession 与 XcodeGen Info.plist 中的 `UIBackgroundModes = [audio]`，为后台朗读提供系统配置。
+- 验证：`./scripts/verify.sh` 构建通过；检查构建产物 Info.plist 确认 UIBackgroundModes 包含 audio。尚未实测语音输出、锁屏、耳机、音频中断或真实设备音质。

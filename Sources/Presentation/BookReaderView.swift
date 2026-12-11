@@ -3,6 +3,7 @@ import ReadiumNavigator
 import ReadiumShared
 import SwiftData
 import SwiftUI
+import UIKit
 
 struct BookReaderView: View {
     @Environment(\.modelContext) private var modelContext
@@ -15,6 +16,7 @@ struct BookReaderView: View {
     @State private var locationObserver: ReadiumLocationObserver?
     @State private var errorMessage: String?
     @State private var isLoading = true
+    @StateObject private var playbackController = ReadingPlaybackController()
 
     private let readiumService = ReadiumPublicationService()
 
@@ -24,6 +26,10 @@ struct BookReaderView: View {
 
     private var textParagraphs: [Paragraph] {
         document?.chapters.flatMap(\.paragraphs) ?? []
+    }
+
+    private var sentences: [Sentence] {
+        textParagraphs.flatMap(\.sentences)
     }
 
     var body: some View {
@@ -43,8 +49,26 @@ struct BookReaderView: View {
         .background(Color(uiColor: .systemBackground))
         .navigationTitle(book.title)
         .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !sentences.isEmpty {
+                ReadingPlayerBar(
+                    controller: playbackController,
+                    sentences: sentences,
+                    startingSentenceID: readingProgress?.sentenceID
+                )
+            }
+        }
         .task(id: book.id) {
             prepareProgress()
+            playbackController.onSentenceChange = { sentence in
+                readingProgress?.sentenceID = sentence.id
+                readingProgress?.sourceLocator = sentence.sourceLocator
+                readingProgress?.chapterID = document?.chapters.first(where: { chapter in
+                    chapter.paragraphs.contains(where: { $0.sentences.contains(where: { $0.id == sentence.id }) })
+                })?.id
+                readingProgress?.updatedAt = .now
+                book.lastOpenedAt = .now
+            }
             await loadBook()
         }
     }
@@ -65,6 +89,7 @@ struct BookReaderView: View {
                         readingProgress?.sourceLocator = pageLocator
                         if let chapter = document?.chapters.first(where: { $0.sourceLocator == pageLocator }) {
                             readingProgress?.chapterID = chapter.id
+                            readingProgress?.sentenceID = chapter.paragraphs.first?.sentences.first?.id
                         }
                         readingProgress?.updatedAt = .now
                         book.lastOpenedAt = .now
@@ -86,7 +111,7 @@ struct BookReaderView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 ForEach(textParagraphs.indices, id: \.self) { index in
-                    Text(textParagraphs[index].originalText)
+                    Text(attributedText(for: textParagraphs[index]))
                         .font(.system(.body, design: .serif))
                         .foregroundStyle(.primary)
                         .lineSpacing(9)
@@ -105,11 +130,17 @@ struct BookReaderView: View {
             readingProgress?.txtParagraphIndex = newValue
             if let location = textLocation(at: newValue) {
                 readingProgress?.chapterID = location.chapter.id
-                readingProgress?.sentenceID = location.paragraph.sentences.first?.id
-                readingProgress?.sourceLocator = location.paragraph.sourceLocator
+                let activeSentence = location.paragraph.sentences.first(where: { $0.id == playbackController.activeSentenceID })
+                readingProgress?.sentenceID = activeSentence?.id ?? location.paragraph.sentences.first?.id
+                readingProgress?.sourceLocator = activeSentence?.sourceLocator ?? location.paragraph.sourceLocator
             }
             readingProgress?.updatedAt = .now
             book.lastOpenedAt = .now
+        }
+        .onChange(of: playbackController.activeSentenceID) { _, sentenceID in
+            guard let sentenceID,
+                  let paragraphIndex = textParagraphs.firstIndex(where: { $0.sentences.contains(where: { $0.id == sentenceID }) }) else { return }
+            currentParagraphID = paragraphIndex
         }
     }
 
@@ -194,6 +225,21 @@ struct BookReaderView: View {
             remainingIndex -= chapter.paragraphs.count
         }
         return nil
+    }
+
+    private func attributedText(for paragraph: Paragraph) -> AttributedString {
+        var attributedText = AttributedString(paragraph.originalText)
+        guard let activeSentenceID = playbackController.activeSentenceID,
+              let sentence = paragraph.sentences.first(where: { $0.id == activeSentenceID }),
+              let sourceRange = Range(
+                NSRange(location: sentence.sourceUTF16Offset, length: sentence.sourceUTF16Length),
+                in: paragraph.originalText
+              ),
+              let attributedRange = Range(sourceRange, in: attributedText) else {
+            return attributedText
+        }
+        attributedText[attributedRange].backgroundColor = UIColor(red: 0.82, green: 0.87, blue: 0.76, alpha: 1)
+        return attributedText
     }
 }
 

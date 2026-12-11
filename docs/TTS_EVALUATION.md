@@ -39,3 +39,9 @@
 
 ## 决策门槛
 只有满足音质、速度、内存、热量和许可证要求的模型，才能成为默认引擎。否则保留 Provider 接口并换模型，不要为某个模型重写业务层。
+
+## 当前工程状态（2026-12-11）
+- 已实现 `TTSProvider` 抽象和 Apple `AVSpeechSynthesizer` fallback；TXT/PDF 句子可连续播放、暂停/继续、跳句、调速并显示当前句。
+- 工程启用 iOS audio background mode，AVAudioSession 使用 spoken audio/playback 类别；尚未实测锁屏、耳机控制、音频中断恢复或真机后台续播。
+- 尚未集成 sherpa-onnx 模型，也未评估 Apple fallback 的中英文音质、电量、速度和稳定性。代码接入不等于设备验收。
+- EPUB 当前只有 Readium 阅读和定位能力，尚无统一句子提取，因此暂不显示逐句播放器。

@@ -4,7 +4,7 @@
 - 阶段：Phase 0 — 技术验证准备
 - 产品决策：已确认
 - 仓库：文档基线与首个工程检查点
-- iOS App：原生书架、三种格式导入入口和基础阅读导航已搭建；模拟器构建通过
+- iOS App：原生书架、三种格式阅读入口、TXT/PDF 系统逐句朗读已搭建；模拟器构建通过
 - Mac Server：未创建
 - 模型：未冻结、未部署
 
@@ -17,8 +17,8 @@
 - 目标设备：iPhone 14 Pro；MacBook Pro M1 Pro 16GB。
 
 ## 下一步
-1. 验证 EPUB/PDF/TXT 文本提取、稳定句子 ID 与位置映射；目前仅 TXT/PDF 有统一句子模型，EPUB 阅读位置可恢复。
-2. 在真实 iPhone 上测试 sherpa-onnx 候选模型的中英文音质与性能。
+1. 验证真实文件导入、句子提取与进度恢复；目前 EPUB 阅读位置可恢复，EPUB 句子提取未接入。
+2. 在真实 iPhone 上验证 Apple 系统 TTS，并测试 sherpa-onnx 候选模型的中英文音质与性能。
 3. 在 M1 Pro 16GB 上测试 Qwen3-TTS 可用运行路径。
 4. 记录数据后再冻结默认 TTS Provider。
 5. 完成 Phase 0 验收后开始 Phase 1。
@@ -32,6 +32,7 @@
 - `origin` 未公布任何 `main` 分支；当前本地 `main` 也没有提交历史，暂时不能安全推送。需要先恢复/核实远端分支后再按项目规则推送。
 - Readium 内容提取 API 在 3.11.1 文档中标注为实验性且实现不完整，句子映射必须谨慎验证。
 - EPUB 内容提取 API 在 Swift 6 strict concurrency 下存在隔离边界错误；目前保留 EPUB 阅读和定位，未将其强行包装成生产文本解析器。
+- 开源 TTS 模型尚未集成或在目标设备验证；当前 `AVSpeechSynthesizer` 仅是系统 fallback。锁屏/耳机控制尚未实现。
 - iPhone 本地中文开源 TTS 的音质/速度尚未验证。
 - Mac Qwen3-TTS 的 M1 Pro 16GB 内存占用尚未验证。
 - PDF 复杂版面和扫描件需要单独评估。

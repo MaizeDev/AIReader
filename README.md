@@ -20,6 +20,6 @@ xcodegen generate
 ./scripts/verify.sh
 ```
 
-工程目前处于技术验证期。书架可导入并离线保存 EPUB、PDF、TXT；TXT/PDF 阅读、PDF 页码恢复和 EPUB Readium 阅读导航已接入。句子提取、EPUB 句子映射、朗读、书签和真实设备体验仍在开发中。
+工程目前处于技术验证期。书架可导入并离线保存 EPUB、PDF、TXT；TXT/PDF 阅读、PDF 页码恢复、EPUB Readium 阅读导航，以及 TXT/PDF 逐句系统朗读已接入。EPUB 句子映射、开源本地 TTS、书签、锁屏控制和真实设备体验仍在开发中。
 
 第一项工程任务是技术验证，不是直接生成完整 App。必须在真实 iPhone 14 Pro 和 MacBook Pro M1 Pro 16GB 上测试候选模型，再冻结技术选型。
