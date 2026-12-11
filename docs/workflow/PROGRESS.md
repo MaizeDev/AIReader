@@ -1,12 +1,26 @@
 # 项目进度
 
 ## 当前状态
-- 阶段：Phase 0 — 技术验证准备
-- 产品决策：已确认
-- 仓库：`main` 跟踪 `origin/main`；本地有待推送检查点
-- iOS App：原生书架搜索/最近阅读排序/书籍移除、三种格式阅读入口和书签、TXT 章节目录/常见中文编码/阅读设置、EPUB 阅读外观/书目信息/封面导入、TXT/PDF/EPUB 系统逐句朗读、音频中断恢复及锁屏媒体控制已搭建；SwiftData 书签容器遗漏已修复，阅读进度改为节流保存；`./scripts/verify.sh` 通过，EPUB 朗读版已在 2026-12-11 启动于用户 iPhone 14 Pro，等待现有 EPUB 的实机朗读验收
-- Mac Server：未创建
-- 模型：iOS 开源模型未评估；M1 Pro 已跑通 Qwen3-TTS 0.6B 8-bit 短句生成，尚未听评/稳定性评估
+- 阶段：Phase 1（阅读器 MVP）主体完成，Phase 2（本地 TTS 与播放器）已接入系统 TTS，等待 iPhone 14 Pro 实机验收。
+- 产品决策：已确认。
+- 仓库：`main` 跟踪 `origin/main`；本地有 9 个待推送检查点。
+- iOS App：原生书架搜索/最近阅读排序/书籍移除、三种格式阅读入口和书签、TXT 章节目录/常见中文编码/阅读设置、EPUB 阅读外观/书目信息/封面导入、PDF 首页缩略封面、TXT/PDF/EPUB 系统逐句朗读、音频中断恢复及锁屏媒体控制已搭建。
+- 验证基线：`./scripts/verify.sh` 构建 iOS Simulator 目标并运行 41 个单元测试，全部通过。
+- Mac Server：未创建。
+- 模型：iOS 开源模型未评估；M1 Pro 已跑通 Qwen3-TTS 0.6B 8-bit 短句生成，尚未听评/稳定性评估。
+
+## 2026-12-11 审查修复（本轮）
+按用户列出的问题清单完成，按优先级顺序提交：
+
+1. **设计 tokens**（`22638bd`）：新增 `Sources/Presentation/DesignSystem/{Palette,Spacing,Radius,Typography}.swift`，全部源码不再有 `Color(red:` 硬编码和 `AIReaderPalette`。
+2. **性能与分段**（`7703e5d`）：新增 `DocumentIndex` 一次性建立句子/段落/章节索引，去掉 O(N²) `flatMap`；TXT/PDF 分段按排版自适应；编码识别改为打分；EPUB 抽取预建 href 下标、locator 不再内嵌上下文；缓存迁到 Caches 并与切句版本绑定。
+3. **单元测试**（`f7c814e`）：新增 `Tests/`，`project.yml` 增加测试目标，`verify.sh` 改为「构建 → 测试」。
+4. **阅读页与封面**（`4762aeb`）：封面有图时只留格式角标、无图占位不重复标题；播放条改为悬浮玻璃胶囊；阅读页顶部/底部 `scrollEdgeEffectStyle`；PDF 留边距并跟随主题；PDF 朗读跟随翻页并高亮；EPUB 只在句子不可见时才跳转。
+5. **工具栏图标**（`38b0ba2`）：书签列表用 `bookmark.square`，与添加书签 `bookmark`/`bookmark.fill` 区分，中间插入 `ToolbarSpacer`。
+6. **PDF 页面布局**（`281f1ed`）：用 `PDFContainerView` 在布局完成后计算缩放，只通过 `pageBreakMargins` 控制留白。
+7. **EPUB 锚点与倍速测试**（`fc74207`）。
+
+模拟器（iPhone 17 Pro Max / iOS 26.5）截图已确认：书架不重复标题、格式角标正常、TXT 分段正确、播放条单行悬浮、PDF/EPUB 顶部无大片空白。
 
 ## 已确认产品决策
 - EPUB / PDF / TXT。
@@ -17,26 +31,25 @@
 - 目标设备：iPhone 14 Pro；MacBook Pro M1 Pro 16GB。
 
 ## 下一步
-1. 用真实 EPUB/PDF/TXT 样本验证导入、封面、句子提取与进度恢复；EPUB 逐句朗读代码已接入，等待 iPhone 14 Pro 真实 EPUB 样本验收。
-2. 用户复测 EPUB 首次/再次打开及 Apple 系统 TTS 连续朗读，确认句子跳转/进度恢复；随后检查启动黑屏时长、暂停/继续和后台播放；测试 sherpa-onnx 候选模型的中英文音质与性能。
-3. 对 M1 Pro Qwen3-TTS 生成样本做人耳听评，并测长文持续运行、内存/热量。
-4. 记录数据后再冻结默认 TTS Provider。
-5. 完成 Phase 0 验收后开始 Phase 1。
+1. 用户在 iPhone 14 Pro 上用真实 EPUB/PDF/TXT 复测：导入、封面、逐句朗读、PDF 高亮与翻页跟随、字体/主题/播放条在四种外观下的对比度。
+2. 检查 EPUB 高亮的定位精度。Readium decoration 依赖 locator 的 quote 文本，若 PDF/EPUB 原文与提取文本有出入，需要退化为页码/章节跟随。
+3. 检查启动黑屏时长、暂停/继续、后台播放、锁屏与耳机控制。
+4. 对 M1 Pro Qwen3-TTS 生成样本做人耳听评，测长文持续运行、内存/热量。
+5. 记录数据后冻结默认 TTS Provider，再进入 Phase 2 的模型管理与离线缓存。
 
 ## 已完成的规格核查
 - 2026-12-11：Readium Swift Toolkit 仓库/官方指南初步核查。稳定版 3.11.1、BSD-3-Clause、最低 iOS 15.0；存在出版物打开、内容提取/搜索与 Navigator API。集成和稳定句子定位仍未验证，详见 `docs/TECH_DECISIONS.md` ADR-005。
 - 本机有 Xcode 27.2、Swift 6.4.2 与 XcodeGen 2.49.1。`./scripts/verify.sh` 已成功构建 iOS Simulator 目标；iOS 27.2 iPhone 18 Pro 模拟器已启动并显示书架空状态。
-- 模拟器首屏已做视觉检查；Xcode 已成功运行到 iPhone 14 Pro，待用户截图反馈界面。文件选择及阅读进度恢复还未用真实样本验收。
+- 已在 iOS 26.5 iPhone 17 Pro Max 模拟器上跑通导入 → 书架 → 详情 → 阅读页的完整路径（含 TXT/PDF/EPUB 三种格式），并截图检查布局。
 
 ## 阻塞与风险
-- Readium 内容提取 API 在 3.11.1 文档中标注为实验性且实现不完整，句子映射必须谨慎验证。
-- Readium 3.11.1 EPUB Content API 仍标记为 experimental 且实现不完整。已在独立任务内打开出版物并提取 HTML 正文，只把 Sendable 句子模型交回 UI；这是候选集成，真实 EPUB 的提取完整性和性能仍待验收。
+- Readium 3.11.1 EPUB Content API 仍标记为 experimental 且实现不完整。已在独立任务内打开出版物并提取 HTML 正文，只把 Sendable 句子模型交回 UI；真实 EPUB 的提取完整性和性能仍待验收。
 - EPUB 提取不到正文时保留 Readium 阅读器，并在页面提示不能朗读；扫描图片版和固定版 EPUB 的抽取能力不作承诺。
 - 开源 TTS 模型尚未集成或在目标设备验证；当前 `AVSpeechSynthesizer` 仅是系统 fallback。锁屏/耳机命令已接入，但没有单独实机验证。
-- 用户报告导入第二本 PDF 后 App 闪退，首次打开内容空白；再次打开后可显示，但原生 TTS 播放数秒又闪退。采集到的两份 iPhone 崩溃报告均为 SwiftData/CoreData 查询在 `NSSQLGenerator` 中触发 `SIGABRT`；数据库完整性检查通过，存有两本书和一条进度。代码检查发现 `BookReaderView` 查询 `ReadingBookmark`，但应用 ModelContainer 未注册该模型。已注册模型，并将朗读进度写入合并为每 4 秒至多一次；用户实机确认修复后 PDF 阅读/朗读不再崩溃。
-- 用户确认 Xcode 重装后首次启动黑屏约 3–5 秒，强退后再次启动可立即进入书架；这缩小为安装后冷启动表现，具体耗时来源尚未用 Instruments 定位。EPUB 文本抽取仅在打开 EPUB 阅读页时发生，不会在书架启动时运行。
-- 修复版已由 Xcode 启动到已连接的 iPhone 14 Pro；设备进程可见。当前没有实时 iPhone 镜像可供检查，需用户复测 EPUB 朗读并提供结果。
+- 用户报告导入第二本 PDF 后 App 闪退的问题已修复并实机确认。
+- 用户确认 Xcode 重装后首次启动黑屏约 3–5 秒，强退后再次启动可立即进入书架；具体耗时来源尚未用 Instruments 定位。
 - iPhone 本地中文开源 TTS 的音质/速度尚未验证。
 - Mac Qwen3-TTS 0.6B 8-bit 在 M1 Pro 16GB 的短句生成已测，MLX 峰值 5.662 GiB；长文稳定性、热量和听感未验证。
-- PDF 复杂版面和扫描件需要单独评估。
+- PDF 复杂版面和扫描件需要单独评估；朗读高亮依赖文本匹配，扫描件无文本层时只能跟随页码。
 - 第三方模型与模型权重许可证需逐项确认。
+- 书架封面解码缓存（`CoverImageCache`）与导入去重尚未实现；重复导入同一本书仍会产生两条记录。

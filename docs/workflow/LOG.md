@@ -124,3 +124,51 @@
 - 提取失败或 EPUB 没有文本时仍显示原生阅读器，并提示朗读不可用。该 Content API 在 Readium 文档中标注为 experimental，实际 EPUB 的文本覆盖、句子跳转准确度和长书耗时仍需 iPhone 14 Pro 实机验收。
 - 验证：`./scripts/verify.sh` 成功完成 iOS Simulator 构建；Xcode 已将新构建安装并启动于已连接的 iPhone 14 Pro，设备进程可见。无真实 EPUB 样本的自动集成验收，也未声称 EPUB 朗读已实机验证。
 - 用户说明这是 Xcode 重装后首次启动 App 时，进入书架前黑屏约 3–5 秒；强退后再次启动立即进入书架。与 EPUB 抽取无关；安装后首次启动/SwiftData 初始化是可能原因但尚未用 Instruments 验证。
+
+# 2026-12-11 — UI 与性能审查修复（第一轮）
+
+按用户给出的问题清单，优先修「改动小、观感提升最大」的项，并按主题拆成独立 commit。
+
+## 设计 tokens 与硬编码清理（22638bd）
+- 新增 `Sources/Presentation/DesignSystem/`：`Palette`（含 `ReaderTheme`）、`Spacing`、`Radius`、`Typography`。
+- 删除 `AIReaderPalette`，全项目不再有 `Color(red:` 硬编码；强调色统一走 `Palette.accent` / `ReaderTheme.accent`，并由外层 `.tint` 下发。
+- 新增 `BookStorage`、`BookDisplayMetadata`、`BookCoverService` 三个小服务。
+- 详情页改为读真实 `ReadingProgress`：有进度显示「继续阅读 · 第 X / N 页」，否则「开始阅读」。
+
+## 性能与分段（7703e5d）
+- 新增 `DocumentIndex`：解析完成后一次建立 `[sentenceID: (chapter, paragraph)]`、扁平段落数组、PDF 首页句索引、章节段落区间，阅读页不再在 `ForEach` 里 `flatMap` 整本书。
+- TXT 分段按排版自适应：正文行普遍以句末标点收尾时视为「一行一段」，空行只作视觉间隔；否则按空行分段、段内合并。中文之间不再插空格。
+- PDF 先把视觉行合并成段落（含英文断词连字符处理），再切句，朗读不再在行尾断破。
+- 编码识别改为多候选打分，GB18030 不再抢在 Big5/Shift-JIS 前面吞掉正确结果。
+- EPUB 抽取预建 `href → 阅读顺序下标` 字典；句子 locator 不再内嵌前后各 50 字上下文。
+- 解析缓存迁到 `Caches`（不进 iCloud 备份），缓存版本号与 `Sentence.segmentationVersion` 绑定。
+
+## 单元测试与 verify.sh（f7c814e）
+- 新增 `Tests/`：TXT 分段、PDF 分段、编码识别、书名/作者清理、`DocumentIndex`、`TextLineJoiner`、`SourceLocator`。
+- `project.yml` 增加 `AIReaderTests` 目标与 scheme 的 test action；`scripts/verify.sh` 改为先构建、再跑测试。
+- 修正空行分段启发式：短文本下绝对条数阈值失效，改用正文行句末标点占比。
+
+## 阅读页、播放条与封面（4762aeb）
+- 封面：有图时只显示封面和右下角格式角标；无图占位卡不再写书名，标题在卡片外只出现一次。
+- 播放条：改为悬浮玻璃胶囊（`GlassEffectContainer` + `.glassEffect` + `.glass`/`.glassProminent`），左右留边距，默认单行，倍速芯片点开才展开滑块，滑块两端有慢/快图标，数值显示 `1.0x`。
+- 阅读页：顶部/底部 `scrollEdgeEffectStyle`；PDF 页面留边距并跟随阅读主题底色。
+- PDF 朗读：`onSentenceChange` 里翻页跟随并用 `PDFAnnotation` 高亮当前句。
+- EPUB 朗读：只在目标句不在可见区域时才跳转，用户手动翻页不再被每句拉回；并用 Readium `Decoration` 高亮当前句。
+- 提示条不再是常驻 `regularMaterial` 矩形。
+
+## 工具栏图标（38b0ba2）
+- 书签列表改用 `bookmark.square`，添加书签保持 `bookmark` / `bookmark.fill` 状态切换，两者之间插入 `ToolbarSpacer` 分组。
+
+## PDF 页面布局（281f1ed）
+- 新增 `PDFContainerView` 在 `layoutSubviews` 后回调重算缩放，解决 `makeUIView` 时 `bounds` 为 0 导致的比例错误。
+- 只通过 `pageBreakMargins` 控制留白，不再叠加 `contentInset`（叠加会让页面右侧被裁切）。
+- PDF 导入时渲染第一页作为缩略封面。
+
+## 补充测试（fc74207）
+- EPUB 锚点按 href 排序、跳过不可解析 locator、越界位置回落最后一句、非 EPUB 格式不建锚点。
+- 播放器速率换算为 `1.0x` / `1.2x`，并夹在 0.4–0.7 系统速率区间。
+
+## 验证
+- `./scripts/verify.sh`：构建 iOS Simulator 成功，41 个单元测试全部通过。
+- 在 iPhone 17 Pro Max / iOS 26.5 模拟器上用 DEBUG 启动参数（`-AIReaderImportSample` / `-AIReaderOpenReader` / `-AIReaderEnterBook`）跑通 TXT、PDF、EPUB 三种格式的导入与阅读页，并截图确认：书架标题只出现一次、格式角标正常、TXT 分段正确、播放条单行悬浮、EPUB 与 PDF 顶部无大片空白、PDF 页面有左右边距。
+- 未在 iPhone 14 Pro 实机验收；模拟器截图不能替代真机视觉与朗读检查。EPUB 高亮精度、PDF 扫描件与复杂版面仍未验证。
