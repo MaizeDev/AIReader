@@ -36,6 +36,7 @@ struct BookReaderView: View {
     @State private var locationObserver: ReadiumLocationObserver?
     @State private var pendingEPUBTarget: EPUBNavigationTarget?
     @State private var followsPlayback = true
+    @State private var progressError: String?
     @State private var errorMessage: String?
     @State private var isLoading = true
     @State private var pendingProgressCheckpoint: ProgressCheckpoint?
@@ -120,7 +121,10 @@ struct BookReaderView: View {
             playbackController.deactivateRemoteControls()
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { flushProgressSave() }
+            // .inactive 也要保存：来电、下拉控制中心或系统直接挂起时可能不会先经过 .background。
+            if phase == .background || phase == .inactive {
+                flushProgressSave()
+            }
         }
         .onChange(of: playbackController.isPlaying) { _, isPlaying in
             if isPlaying { followsPlayback = true }
@@ -158,6 +162,11 @@ struct BookReaderView: View {
             .padding(.vertical, Spacing.sm)
         } else if let speechAvailabilityMessage {
             Label(speechAvailabilityMessage, systemImage: "speaker.slash")
+                .font(Typography.playerLabel)
+                .foregroundStyle(theme.secondaryForeground)
+                .padding(.vertical, Spacing.sm)
+        } else if progressError != nil {
+            Label("阅读进度暂时无法保存", systemImage: "exclamationmark.triangle")
                 .font(Typography.playerLabel)
                 .foregroundStyle(theme.secondaryForeground)
                 .padding(.vertical, Spacing.sm)
@@ -430,6 +439,13 @@ struct BookReaderView: View {
         if let pdfPageIndex = checkpoint.pdfPageIndex { progress.pdfPageIndex = pdfPageIndex }
         progress.updatedAt = .now
         pendingProgressCheckpoint = nil
+        // 必须显式保存：SwiftData 的自动保存有延迟，4 秒节流内退出会丢掉最后的位置。
+        do {
+            try modelContext.save()
+        } catch {
+            // 保存失败不打断阅读，下一次滚动会再次尝试。
+            progressError = error.localizedDescription
+        }
     }
 
     // MARK: - 朗读联动
