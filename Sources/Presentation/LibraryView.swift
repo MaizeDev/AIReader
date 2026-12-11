@@ -5,8 +5,11 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Book.importedAt, order: .reverse) private var books: [Book]
+    @Query private var allProgress: [ReadingProgress]
+    @Query private var allBookmarks: [ReadingBookmark]
     @State private var isImporting = false
     @State private var importError: String?
+    @State private var pendingBookRemoval: Book?
     @State private var selectedBook: Book?
     @State private var searchText = ""
 
@@ -42,10 +45,18 @@ struct LibraryView: View {
                 allowsMultipleSelection: true,
                 onCompletion: handleImport
             )
-            .alert("导入失败", isPresented: importErrorPresented) {
+            .alert("操作失败", isPresented: importErrorPresented) {
                 Button("好", role: .cancel) { importError = nil }
             } message: {
                 Text(importError ?? "请稍后重试。")
+            }
+            .confirmationDialog("移除这本书？", isPresented: removalConfirmationPresented, titleVisibility: .visible) {
+                Button("移除书籍及其阅读数据", role: .destructive) {
+                    if let pendingBookRemoval { removeBook(pendingBookRemoval) }
+                }
+                Button("取消", role: .cancel) { pendingBookRemoval = nil }
+            } message: {
+                Text("书籍文件、阅读进度和书签都会从此设备移除。")
             }
             .navigationDestination(item: $selectedBook) { book in
                 BookDetailView(book: book)
@@ -103,6 +114,11 @@ struct LibraryView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("\(book.title)，\(book.format.displayName)")
+                            .contextMenu {
+                                Button("移除书籍", systemImage: "trash", role: .destructive) {
+                                    pendingBookRemoval = book
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal, 24)
@@ -129,6 +145,40 @@ struct LibraryView: View {
             get: { importError != nil },
             set: { if !$0 { importError = nil } }
         )
+    }
+
+    private var removalConfirmationPresented: Binding<Bool> {
+        Binding(
+            get: { pendingBookRemoval != nil },
+            set: { if !$0 { pendingBookRemoval = nil } }
+        )
+    }
+
+    private func removeBook(_ book: Book) {
+        let bookFiles = [book.storedFileName, book.coverFileName].compactMap { $0 }
+        do {
+            let booksDirectory = try FileManager.default.url(
+                for: .applicationSupportDirectory,
+                in: .userDomainMask,
+                appropriateFor: nil,
+                create: false
+            ).appending(path: "Books", directoryHint: .isDirectory)
+            for progress in allProgress where progress.bookID == book.id {
+                modelContext.delete(progress)
+            }
+            for bookmark in allBookmarks where bookmark.bookID == book.id {
+                modelContext.delete(bookmark)
+            }
+            modelContext.delete(book)
+            try modelContext.save()
+            for fileName in bookFiles {
+                try? FileManager.default.removeItem(at: booksDirectory.appending(path: fileName))
+            }
+            pendingBookRemoval = nil
+        } catch {
+            modelContext.rollback()
+            importError = error.localizedDescription
+        }
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {
