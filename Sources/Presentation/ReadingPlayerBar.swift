@@ -77,10 +77,9 @@ struct ReadingPlayerBar: View {
                 .controlSize(.large)
                 .accessibilityLabel("下一句")
 
-                rateChip
-                    .padding(.leading, Spacing.xxs)
+                Spacer(minLength: Spacing.md)
 
-                Spacer(minLength: 0)
+                rateChip
             }
             .padding(.horizontal, Spacing.playerHorizontal)
         }
