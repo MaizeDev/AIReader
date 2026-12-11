@@ -146,6 +146,8 @@ struct BookReaderView: View {
                 sentences: index.sentences,
                 startingSentenceID: startingSentenceID
             )
+            .padding(.horizontal, Spacing.playerHorizontal)
+            .padding(.top, Spacing.xxs)
         } else if isPreparingSpeechContent {
             HStack(spacing: Spacing.xs) {
                 ProgressView()
@@ -241,8 +243,6 @@ struct BookReaderView: View {
                 highlight: pdfHighlight,
                 theme: theme
             )
-            .padding(.horizontal, Spacing.xs)
-            .background(theme.background)
             .scrollEdgeEffectStyle(.soft, for: .top)
             .onChange(of: activePDFPageIndex) { _, newValue in
                 let sentenceID = index.firstSentenceIDByPDFPage[newValue]
@@ -364,11 +364,7 @@ struct BookReaderView: View {
     }
 
     private var chapters: [Chapter] {
-        document?.chapters ?? []
-    }
-
-    private var document: PublicationDocument? {
-        index.document
+        index.document?.chapters ?? []
     }
 
     private var bookFileURL: URL {

@@ -53,10 +53,15 @@ struct PlainTextDocumentService: Sendable {
         let nonEmpty = lines.filter { !$0.isEmpty }
         guard !nonEmpty.isEmpty else { return [] }
 
+        // 判断排版类型：中文小说常见的「一行一段」里，绝大多数正文行本身就以句末标点收尾。
+        // 若是这样，空行只是视觉间隔，不能当作段落边界去合并；否则按空行分段、段内合并。
+        // 章节标题行不在正文之列，判断时先排除。
+        let bodyLines = nonEmpty.filter { !Self.isChapterHeadingText($0) }
+        let sentenceEndedLines = bodyLines.filter { TextLineJoiner.endsParagraph($0) }.count
+        let looksLikeOneLinePerParagraph = bodyLines.count > 1
+            && sentenceEndedLines * 10 >= bodyLines.count * 6
         let blankLineCount = lines.count - nonEmpty.count
-        // 空行占比达到约 1/10 且至少有一行空行时，按「空行分段 + 段内合并」处理。
-        // 占比太低时按「一行一段」处理，避免把中文一行一段的书合并成巨型段落。
-        let usesBlankLineSeparators = blankLineCount > 0 && blankLineCount * 10 >= lines.count
+        let usesBlankLineSeparators = blankLineCount > 0 && !looksLikeOneLinePerParagraph
 
         guard usesBlankLineSeparators else {
             return nonEmpty
@@ -117,6 +122,10 @@ struct PlainTextDocumentService: Sendable {
     }
 
     private func isChapterHeading(_ text: String) -> Bool {
+        Self.isChapterHeadingText(text)
+    }
+
+    static func isChapterHeadingText(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 60 else { return false }
         let chinesePattern = #"^第[零〇一二三四五六七八九十百千万0-9]+[章节回卷部篇].{0,40}$"#

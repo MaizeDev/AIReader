@@ -9,6 +9,8 @@ struct BookDetailView: View {
     @Query private var allProgress: [ReadingProgress]
     let book: Book
 
+    @State private var isReading = false
+
     private var progress: ReadingProgress? {
         allProgress.first { $0.bookID == book.id }
     }
@@ -93,6 +95,23 @@ struct BookDetailView: View {
         .background(Palette.canvas.ignoresSafeArea())
         .navigationTitle(book.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $isReading) {
+            BookReaderView(book: book)
+        }
+        .task {
+            openDebugReaderIfRequested()
+        }
+    }
+
+    /// 仅用于调试验证：`-AIReaderEnterBook` 直接从详情页进入阅读页，方便截图检查布局。
+    private func openDebugReaderIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-AIReaderEnterBook"), !isReading else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            isReading = true
+        }
+        #endif
     }
 
     private var detailDescription: String {

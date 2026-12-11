@@ -24,27 +24,56 @@ final class PlainTextDocumentServiceTests: XCTestCase {
         这一行写到一半
         在下一行继续，中间不该出现空格。
 
-        第二段。
+        第二段若干
+        也是硬换行
         """
 
         let paragraphs = PlainTextDocumentService.paragraphs(from: text)
 
-        XCTAssertEqual(paragraphs, ["这一行写到一半在下一行继续，中间不该出现空格。", "第二段。"])
+        XCTAssertEqual(paragraphs, [
+            "这一行写到一半在下一行继续，中间不该出现空格。",
+            "第二段若干也是硬换行",
+        ])
     }
 
     func testBlankLineSeparatedParagraphsAreMerged() {
+        // 段内硬换行不会以句末标点收尾，因此判定为「空行分段、段内合并」。
         let text = """
         第一段的开头
+        第一段的中间
         第一段的结尾。
 
-        第二段只有一行。
+        第二段的开头
+        第二段的结尾。
+
+        第三段只有一行。
         """
 
         let paragraphs = PlainTextDocumentService.paragraphs(from: text)
 
-        XCTAssertEqual(paragraphs.count, 2)
-        XCTAssertEqual(paragraphs[0], "第一段的开头第一段的结尾。")
-        XCTAssertEqual(paragraphs[1], "第二段只有一行。")
+        XCTAssertEqual(paragraphs.count, 3)
+        XCTAssertEqual(paragraphs[0], "第一段的开头第一段的中间第一段的结尾。")
+        XCTAssertEqual(paragraphs[1], "第二段的开头第二段的结尾。")
+        XCTAssertEqual(paragraphs[2], "第三段只有一行。")
+    }
+
+    func testChapterHeadingStaysWithItsParagraphWhenOneLinePerParagraph() {
+        let text = """
+        第一章 觉醒
+        他在门口停了很久。
+
+        第二章 初见
+        第二天清早，他沿着河堤往东走。
+        """
+
+        let paragraphs = PlainTextDocumentService.paragraphs(from: text)
+
+        XCTAssertEqual(paragraphs, [
+            "第一章 觉醒",
+            "他在门口停了很久。",
+            "第二章 初见",
+            "第二天清早，他沿着河堤往东走。",
+        ])
     }
 
     func testEmptyTextProducesNoParagraphs() {

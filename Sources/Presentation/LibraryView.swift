@@ -67,6 +67,9 @@ struct LibraryView: View {
             .navigationDestination(item: $selectedBook) { book in
                 BookDetailView(book: book)
             }
+            .task {
+                openDebugReaderIfRequested()
+            }
         }
         .tint(Palette.accent)
     }
@@ -184,6 +187,20 @@ struct LibraryView: View {
             modelContext.rollback()
             importError = error.localizedDescription
         }
+    }
+
+    /// 仅用于调试验证：`-AIReaderOpenReader` 直接进入第一本书的阅读页，
+    /// 方便在没有 XCUITest 的情况下截图检查阅读页真实布局。
+    private func openDebugReaderIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenReader"),
+              selectedBook == nil,
+              let firstBook = visibleBooks.first else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            selectedBook = firstBook
+        }
+        #endif
     }
 
     private func handleImport(_ result: Result<[URL], Error>) {

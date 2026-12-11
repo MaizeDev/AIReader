@@ -27,9 +27,7 @@ struct BookCoverArtwork: View {
                         placeholderArtwork
                     }
 
-                    if coverImage != nil {
-                        formatBadge
-                    }
+                    formatBadge
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: compact ? Radius.cover : Radius.coverLarge, style: .continuous))
@@ -40,37 +38,21 @@ struct BookCoverArtwork: View {
             )
     }
 
-    /// 没有封面图时的占位卡：纯色底 + 书名。
+    /// 没有封面图时的占位卡。
+    ///
+    /// 书名一律显示在卡片外，占位封面只提供一块稳定底色，
+    /// 避免同一屏出现两到三次标题。
     private var placeholderArtwork: some View {
-        ZStack(alignment: .bottomLeading) {
+        ZStack {
             Palette.cover(forTitle: book.title)
 
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.55)],
-                startPoint: .center,
-                endPoint: .bottom
-            )
-
-            VStack(alignment: .leading, spacing: compact ? Spacing.xxs + 2 : Spacing.xs) {
-                Spacer(minLength: Spacing.xs)
-                Text(book.displayTitle)
-                    .font(compact
-                          ? .system(.headline, design: .serif, weight: .semibold)
-                          : .system(.title2, design: .serif, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(compact ? 3 : 5)
-                    .multilineTextAlignment(.leading)
-                if !book.displayAuthor.isEmpty {
-                    Text(book.displayAuthor)
-                        .font(compact ? Typography.shelfAuthor : Typography.detailBody)
-                        .foregroundStyle(.white.opacity(0.84))
-                        .lineLimit(1)
-                }
-            }
-            .padding(compact ? Spacing.md - 2 : Spacing.lg)
+            Image(systemName: "book.closed")
+                .font(.system(size: compact ? 30 : 44, weight: .light))
+                .foregroundStyle(.white.opacity(0.34))
         }
     }
 
+    /// 右下角格式角标。有封面和占位封面都显示，方便区分 PDF / EPUB / TXT。
     private var formatBadge: some View {
         Text(book.format.displayName)
             .font(.caption2.weight(.semibold))
