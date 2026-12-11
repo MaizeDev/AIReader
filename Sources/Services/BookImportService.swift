@@ -16,7 +16,7 @@ enum BookImportError: LocalizedError {
     }
 }
 
-struct ImportedBookMetadata {
+struct ImportedBookMetadata: Sendable {
     let title: String
     let author: String
     let format: BookFormat
@@ -27,6 +27,8 @@ struct ImportedBookMetadata {
 
 @MainActor
 struct BookImportService {
+    private let coverService = BookCoverService()
+
     func importBook(from sourceURL: URL) async throws -> ImportedBookMetadata {
         guard let format = BookFormat(rawValue: sourceURL.pathExtension.lowercased()) else {
             throw BookImportError.unsupportedFormat
@@ -38,39 +40,51 @@ struct BookImportService {
         }
 
         let fileManager = FileManager.default
-        let booksDirectory = try fileManager.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        ).appending(path: "Books", directoryHint: .isDirectory)
-        try fileManager.createDirectory(at: booksDirectory, withIntermediateDirectories: true)
+        let booksDirectory = try BookStorage.directory(createIfNeeded: true)
 
         var title = sourceURL.deletingPathExtension().lastPathComponent
         var author = ""
         var pageCount: Int?
         var coverFileName: String?
 
-        if format == .pdf {
-            guard let document = PDFDocument(url: sourceURL) else { throw BookImportError.unableToReadPDF }
-            title = document.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String ?? title
-            author = document.documentAttributes?[PDFDocumentAttribute.authorAttribute] as? String ?? ""
-            pageCount = document.pageCount
-        }
-
         let storedFileName = "\(UUID().uuidString).\(format.rawValue)"
         let destinationURL = booksDirectory.appending(path: storedFileName)
-        var coverURL: URL?
+        var generatedCoverURL: URL?
         var importCompleted = false
         defer {
             if !importCompleted {
                 try? fileManager.removeItem(at: destinationURL)
-                if let coverURL { try? fileManager.removeItem(at: coverURL) }
+                if let generatedCoverURL { try? fileManager.removeItem(at: generatedCoverURL) }
             }
         }
-        try fileManager.copyItem(at: sourceURL, to: destinationURL)
 
-        if format == .epub {
+        // 大文件复制放到后台，避免导入时卡住界面。
+        try await Task.detached(priority: .userInitiated) {
+            try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+        }.value
+
+        switch format {
+        case .pdf:
+            let pdfMetadata = try await Task.detached(priority: .userInitiated) { () throws -> (String?, String, Int) in
+                guard let document = PDFDocument(url: destinationURL) else {
+                    throw BookImportError.unableToReadPDF
+                }
+                let title = document.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String
+                let author = document.documentAttributes?[PDFDocumentAttribute.authorAttribute] as? String
+                return (title, author ?? "", document.pageCount)
+            }.value
+            if let pdfTitle = pdfMetadata.0, !pdfTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                title = pdfTitle
+            }
+            author = pdfMetadata.1
+            pageCount = pdfMetadata.2
+            // 渲染第一页作为缩略封面，取代灰蓝占位卡。
+            if let name = try? coverService.makePDFCover(for: destinationURL) {
+                coverFileName = name
+                generatedCoverURL = try? BookStorage.fileURL(named: name)
+            }
+
+        case .epub:
             let session = try await ReadiumPublicationService().makeEPUBReader(for: destinationURL, savedLocation: nil)
             let metadata = session.publication.metadata
             if let epubTitle = metadata.title, !epubTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -82,9 +96,12 @@ struct BookImportService {
                 let filename = "\(UUID().uuidString).jpg"
                 let destinationCoverURL = booksDirectory.appending(path: filename)
                 try data.write(to: destinationCoverURL, options: .atomic)
-                coverURL = destinationCoverURL
+                generatedCoverURL = destinationCoverURL
                 coverFileName = filename
             }
+
+        case .txt:
+            break
         }
 
         let importedBook = ImportedBookMetadata(
@@ -99,5 +116,13 @@ struct BookImportService {
         )
         importCompleted = true
         return importedBook
+    }
+
+    /// 为已导入但还没有封面的 PDF 补一张缩略封面。返回封面文件名。
+    func backfillCover(for book: Book) async -> String? {
+        guard book.format == .pdf, book.coverFileName == nil,
+              let url = try? BookStorage.fileURL(named: book.storedFileName),
+              FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return try? coverService.makePDFCover(for: url)
     }
 }

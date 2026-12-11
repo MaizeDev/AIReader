@@ -31,6 +31,16 @@ final class Book {
         BookFormat(rawValue: formatRawValue) ?? .txt
     }
 
+    /// 展示用书名：去掉末尾丛书名括号。原始 `title` 不变。
+    var displayTitle: String {
+        BookDisplayMetadata.title(from: title)
+    }
+
+    /// 展示用作者：只取第一作者，去掉国籍括号与“著/译”后缀。原始 `author` 不变。
+    var displayAuthor: String {
+        BookDisplayMetadata.author(from: author)
+    }
+
     init(
         id: UUID = UUID(),
         title: String,

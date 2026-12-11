@@ -14,7 +14,13 @@ struct LibraryView: View {
     @State private var searchText = ""
 
     private let importService = BookImportService()
-    private let columns = [GridItem(.adaptive(minimum: 148), spacing: 22, alignment: .top)]
+    private let columns = [
+        GridItem(
+            .adaptive(minimum: Spacing.gridMinimumItemWidth, maximum: 220),
+            spacing: Spacing.gridColumn,
+            alignment: .top
+        ),
+    ]
 
     var body: some View {
         NavigationStack {
@@ -25,7 +31,7 @@ struct LibraryView: View {
                     bookshelf
                 }
             }
-            .background(AIReaderPalette.paper.ignoresSafeArea())
+            .background(Palette.canvas.ignoresSafeArea())
             .navigationTitle("书架")
             .searchable(text: $searchText, prompt: "搜索书名或作者")
             .toolbar {
@@ -35,7 +41,7 @@ struct LibraryView: View {
                     } label: {
                         Label("导入书籍", systemImage: "plus")
                     }
-                    .tint(AIReaderPalette.moss)
+                    .tint(Palette.accent)
                     .accessibilityHint("从文件中选择 EPUB、PDF 或 TXT")
                 }
             }
@@ -62,7 +68,7 @@ struct LibraryView: View {
                 BookDetailView(book: book)
             }
         }
-        .tint(AIReaderPalette.moss)
+        .tint(Palette.accent)
     }
 
     private var emptyLibrary: some View {
@@ -70,15 +76,15 @@ struct LibraryView: View {
             Spacer()
             Image(systemName: "book.closed")
                 .font(.system(size: 44, weight: .light))
-                .foregroundStyle(AIReaderPalette.moss)
+                .foregroundStyle(Palette.accent)
                 .padding(.bottom, 24)
             Text("给自己留一页安静")
                 .font(.system(.title2, design: .serif, weight: .medium))
-                .foregroundStyle(AIReaderPalette.ink)
+                .foregroundStyle(Palette.ink)
                 .padding(.bottom, 9)
             Text("导入 EPUB、PDF 或 TXT，\n从上次停下的地方继续读。")
                 .font(.body)
-                .foregroundStyle(AIReaderPalette.secondaryInk)
+                .foregroundStyle(Palette.secondaryInk)
                 .multilineTextAlignment(.center)
                 .lineSpacing(5)
                 .padding(.bottom, 28)
@@ -91,7 +97,7 @@ struct LibraryView: View {
                     .padding(.vertical, 13)
             }
             .buttonStyle(.borderedProminent)
-            .tint(AIReaderPalette.moss)
+            .tint(Palette.accent)
             Spacer()
         }
         .padding(.horizontal, 28)
@@ -105,15 +111,19 @@ struct LibraryView: View {
                 ContentUnavailableView.search(text: searchText)
             } else {
                 ScrollView {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 30) {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.gridRow) {
                         ForEach(visibleBooks) { book in
                             Button {
                                 selectedBook = book
                             } label: {
                                 BookShelfItem(book: book)
+                                    .frame(maxWidth: .infinity, alignment: .topLeading)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("\(book.title)，\(book.format.displayName)")
+                            .accessibilityLabel(
+                                "\(book.displayTitle)，\(book.format.displayName)"
+                                    + (book.displayAuthor.isEmpty ? "" : "，\(book.displayAuthor)")
+                            )
                             .contextMenu {
                                 Button("移除书籍", systemImage: "trash", role: .destructive) {
                                     pendingBookRemoval = book
@@ -121,9 +131,9 @@ struct LibraryView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 24)
-                    .padding(.bottom, 40)
+                    .padding(.horizontal, Spacing.screenMargin)
+                    .padding(.top, Spacing.lg)
+                    .padding(.bottom, Spacing.xl + Spacing.xs)
                 }
             }
         }
@@ -157,12 +167,6 @@ struct LibraryView: View {
     private func removeBook(_ book: Book) {
         let bookFiles = [book.storedFileName, book.coverFileName].compactMap { $0 }
         do {
-            let booksDirectory = try FileManager.default.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: false
-            ).appending(path: "Books", directoryHint: .isDirectory)
             for progress in allProgress where progress.bookID == book.id {
                 modelContext.delete(progress)
             }
@@ -172,7 +176,7 @@ struct LibraryView: View {
             modelContext.delete(book)
             try modelContext.save()
             for fileName in bookFiles {
-                try? FileManager.default.removeItem(at: booksDirectory.appending(path: fileName))
+                BookStorage.deleteFile(named: fileName)
             }
             PublicationDocumentCacheService().remove(bookID: book.id)
             pendingBookRemoval = nil
@@ -208,23 +212,27 @@ private struct BookShelfItem: View {
     let book: Book
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
             BookCoverArtwork(book: book, compact: true)
-            .aspectRatio(0.7, contentMode: .fit)
-            .shadow(color: .black.opacity(0.09), radius: 8, x: 2, y: 4)
+                .shadow(color: .black.opacity(0.09), radius: 8, x: 2, y: 4)
 
-            Text(book.title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(AIReaderPalette.ink)
+            Text(book.displayTitle)
+                .font(Typography.shelfTitle)
+                .foregroundStyle(Palette.ink)
                 .lineLimit(2)
-            if !book.author.isEmpty {
-                Text(book.author)
-                    .font(.caption)
-                    .foregroundStyle(AIReaderPalette.secondaryInk)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if !book.displayAuthor.isEmpty {
+                Text(book.displayAuthor)
+                    .font(Typography.shelfAuthor)
+                    .foregroundStyle(Palette.secondaryInk)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
     }
 }
@@ -233,31 +241,3 @@ private extension UTType {
     static let epub = UTType(filenameExtension: "epub") ?? .data
 }
 
-enum AIReaderPalette {
-    static let paper = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.09, green: 0.105, blue: 0.095, alpha: 1)
-            : UIColor(red: 0.965, green: 0.957, blue: 0.925, alpha: 1)
-    })
-    static let ink = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.91, green: 0.91, blue: 0.86, alpha: 1)
-            : UIColor(red: 0.16, green: 0.19, blue: 0.16, alpha: 1)
-    })
-    static let secondaryInk = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.39, green: 0.42, blue: 0.38, alpha: 1)
-    })
-    static let moss = Color(red: 0.25, green: 0.39, blue: 0.30)
-
-    static func cover(for title: String) -> Color {
-        let palette: [Color] = [
-            Color(red: 0.25, green: 0.36, blue: 0.31),
-            Color(red: 0.42, green: 0.31, blue: 0.25),
-            Color(red: 0.30, green: 0.35, blue: 0.45),
-            Color(red: 0.48, green: 0.38, blue: 0.26),
-            Color(red: 0.35, green: 0.34, blue: 0.40)
-        ]
-        let index = abs(title.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }) % palette.count
-        return palette[index]
-    }
-}
