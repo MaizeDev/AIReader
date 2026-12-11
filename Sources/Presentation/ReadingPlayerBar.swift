@@ -11,6 +11,8 @@ struct ReadingPlayerBar: View {
     let sentences: [Sentence]
     let startingSentenceID: UUID?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var isExpanded = false
 
     var body: some View {
@@ -32,7 +34,8 @@ struct ReadingPlayerBar: View {
         }
         .padding(.top, Spacing.xs)
         .padding(.bottom, Spacing.playerBottom)
-        .animation(.snappy(duration: 0.24), value: isExpanded)
+        // 减少动态效果时不展开/收起动画。
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: isExpanded)
     }
 
     private var transportRow: some View {
@@ -125,8 +128,22 @@ struct ReadingPlayerBar: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, Spacing.playerContent + Spacing.xxs)
         .padding(.vertical, Spacing.xs)
-        .glassEffect(.regular, in: .capsule)
+        .modifier(PlayerSurface(reduceTransparency: reduceTransparency))
         .padding(.horizontal, Spacing.playerHorizontal)
+    }
+
+    /// 降低透明度开启时用实色胶囊代替玻璃，保证对比度。
+    private struct PlayerSurface: ViewModifier {
+        let reduceTransparency: Bool
+
+        func body(content: Content) -> some View {
+            if reduceTransparency {
+                content
+                    .background(.bar, in: Capsule())
+            } else {
+                content.glassEffect(.regular, in: .capsule)
+            }
+        }
     }
 
     private var playSymbol: String {

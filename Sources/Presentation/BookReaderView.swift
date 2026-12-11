@@ -133,6 +133,7 @@ struct BookReaderView: View {
             bottomInset
         }
         .task(id: book.id) {
+            applyDebugThemeIfRequested()
             prepareProgress()
             playbackController.onSentenceChange = handleSentenceChange
             await loadBook()
@@ -405,6 +406,18 @@ struct BookReaderView: View {
     }
 
     // MARK: - 进度
+
+    /// 仅用于调试验证：`-AIReaderTheme night` 强制切换阅读底色，方便截图检查四种外观。
+    private func applyDebugThemeIfRequested() {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flagIndex = arguments.firstIndex(of: "-AIReaderTheme"),
+              arguments.index(after: flagIndex) < arguments.endIndex else { return }
+        let rawValue = arguments[arguments.index(after: flagIndex)]
+        guard let theme = ReaderTheme(rawValue: rawValue) else { return }
+        readerThemeRaw = theme.rawValue
+        #endif
+    }
 
     @MainActor
     private func prepareProgress() {
