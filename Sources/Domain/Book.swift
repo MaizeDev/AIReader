@@ -26,6 +26,8 @@ final class Book {
     var importedAt: Date
     var lastOpenedAt: Date?
     var pageCount: Int?
+    /// 源文件内容指纹，用于重复导入去重。旧记录可能为 nil。
+    var contentFingerprint: String?
 
     var format: BookFormat {
         BookFormat(rawValue: formatRawValue) ?? .txt
@@ -50,7 +52,8 @@ final class Book {
         coverFileName: String? = nil,
         importedAt: Date = .now,
         lastOpenedAt: Date? = nil,
-        pageCount: Int? = nil
+        pageCount: Int? = nil,
+        contentFingerprint: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -61,6 +64,7 @@ final class Book {
         self.importedAt = importedAt
         self.lastOpenedAt = lastOpenedAt
         self.pageCount = pageCount
+        self.contentFingerprint = contentFingerprint
     }
 }
 

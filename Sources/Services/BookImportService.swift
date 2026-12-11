@@ -23,6 +23,7 @@ struct ImportedBookMetadata: Sendable {
     let storedFileName: String
     let coverFileName: String?
     let pageCount: Int?
+    let contentFingerprint: String?
 }
 
 @MainActor
@@ -41,6 +42,11 @@ struct BookImportService {
 
         let fileManager = FileManager.default
         let booksDirectory = try BookStorage.directory(createIfNeeded: true)
+
+        // 导入前先算内容指纹，书架用它做重复导入判断。
+        let fingerprint = try? await Task.detached(priority: .userInitiated) {
+            try BookFingerprint.make(for: sourceURL)
+        }.value
 
         var title = sourceURL.deletingPathExtension().lastPathComponent
         var author = ""
@@ -112,7 +118,8 @@ struct BookImportService {
             format: format,
             storedFileName: storedFileName,
             coverFileName: coverFileName,
-            pageCount: pageCount
+            pageCount: pageCount,
+            contentFingerprint: fingerprint
         )
         importCompleted = true
         return importedBook

@@ -12,6 +12,7 @@ struct LibraryView: View {
     @State private var pendingBookRemoval: Book?
     @State private var selectedBook: Book?
     @State private var searchText = ""
+    @State private var duplicateMessage: String?
 
     private let importService = BookImportService()
     private let columns = [
@@ -55,6 +56,11 @@ struct LibraryView: View {
                 Button("好", role: .cancel) { importError = nil }
             } message: {
                 Text(importError ?? "请稍后重试。")
+            }
+            .alert("这本书已经在书架上了", isPresented: duplicateMessagePresented) {
+                Button("好", role: .cancel) { duplicateMessage = nil }
+            } message: {
+                Text(duplicateMessage ?? "")
             }
             .confirmationDialog("移除这本书？", isPresented: removalConfirmationPresented, titleVisibility: .visible) {
                 Button("移除书籍及其阅读数据", role: .destructive) {
@@ -203,22 +209,48 @@ struct LibraryView: View {
         #endif
     }
 
+    private var duplicateMessagePresented: Binding<Bool> {
+        Binding(
+            get: { duplicateMessage != nil },
+            set: { if !$0 { duplicateMessage = nil } }
+        )
+    }
+
     private func handleImport(_ result: Result<[URL], Error>) {
         Task { @MainActor in
+            var importedCount = 0
+            var duplicates: [String] = []
             do {
                 for sourceURL in try result.get() {
                     let metadata = try await importService.importBook(from: sourceURL)
+                    if let fingerprint = metadata.contentFingerprint,
+                       books.contains(where: { $0.contentFingerprint == fingerprint }) {
+                        // 内容完全相同：清理这次刚复制的文件，不再插入第二条记录。
+                        for fileName in [metadata.storedFileName, metadata.coverFileName].compactMap({ $0 }) {
+                            BookStorage.deleteFile(named: fileName)
+                        }
+                        duplicates.append(metadata.title)
+                        continue
+                    }
                     modelContext.insert(Book(
                         title: metadata.title,
                         author: metadata.author,
                         format: metadata.format,
                         storedFileName: metadata.storedFileName,
                         coverFileName: metadata.coverFileName,
-                        pageCount: metadata.pageCount
+                        pageCount: metadata.pageCount,
+                        contentFingerprint: metadata.contentFingerprint
                     ))
+                    importedCount += 1
                 }
                 try modelContext.save()
+                if !duplicates.isEmpty, importedCount == 0 {
+                    duplicateMessage = duplicates.count == 1
+                        ? "《\(duplicates[0])》已经在书架上，没有重复导入。"
+                        : "这 \(duplicates.count) 本书已经在书架上，没有重复导入。"
+                }
             } catch {
+                modelContext.rollback()
                 importError = error.localizedDescription
             }
         }
