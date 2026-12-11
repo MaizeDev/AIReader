@@ -3,9 +3,9 @@
 ## 当前状态
 - 阶段：Phase 1（阅读器 MVP）主体完成，Phase 2（本地 TTS 与播放器）已接入系统 TTS，等待 iPhone 14 Pro 实机验收。
 - 产品决策：已确认。
-- 仓库：`main` 跟踪 `origin/main`；本地有 9 个待推送检查点。
+- 仓库：`main` 跟踪 `origin/main`；本地有 14 个待推送检查点。
 - iOS App：原生书架搜索/最近阅读排序/书籍移除、三种格式阅读入口和书签、TXT 章节目录/常见中文编码/阅读设置、EPUB 阅读外观/书目信息/封面导入、PDF 首页缩略封面、TXT/PDF/EPUB 系统逐句朗读、音频中断恢复及锁屏媒体控制已搭建。
-- 验证基线：`./scripts/verify.sh` 构建 iOS Simulator 目标并运行 41 个单元测试，全部通过。
+- 验证基线：`./scripts/verify.sh` 构建 iOS Simulator 目标并运行 45 个单元测试，全部通过。
 - Mac Server：未创建。
 - 模型：iOS 开源模型未评估；M1 Pro 已跑通 Qwen3-TTS 0.6B 8-bit 短句生成，尚未听评/稳定性评估。
 
@@ -19,8 +19,13 @@
 5. **工具栏图标**（`38b0ba2`）：书签列表用 `bookmark.square`，与添加书签 `bookmark`/`bookmark.fill` 区分，中间插入 `ToolbarSpacer`。
 6. **PDF 页面布局**（`281f1ed`）：用 `PDFContainerView` 在布局完成后计算缩放，只通过 `pageBreakMargins` 控制留白。
 7. **EPUB 锚点与倍速测试**（`fc74207`）。
+8. **导入去重**（`2cdaa4`）：`BookFingerprint` 用 SHA-256 分块计算内容指纹，`Book` 增加 `contentFingerprint`；同一份文件重复导入不再生成第二条记录，并清理刚复制的文件。
+9. **进度持久化**（`13ddb4c`）：`flushProgressSave` 显式 `modelContext.save()`；`scenePhase` 在 `.inactive` 时也保存。
+10. **无障碍**（`225257b`）：减少动态效果时关闭播放条动画；降低透明度时用实色胶囊代替玻璃。
+11. **底部避让**（`ef04b08`）：播放条撑满宽度并补底部内边距，正文底部加视觉缓冲。
+12. **行距统一**（`1634184`）：EPUB 菜单补上行距滑块，与 TXT 共享同一设置。
 
-模拟器（iPhone 17 Pro Max / iOS 26.5）截图已确认：书架不重复标题、格式角标正常、TXT 分段正确、播放条单行悬浮、PDF/EPUB 顶部无大片空白。
+模拟器（iPhone 17 Pro Max / iOS 26.5）截图已确认：书架标题不重复、格式角标正常、TXT 分段正确、播放条单行悬浮、PDF/EPUB 顶部无大片空白、暖黄与夜间主题对比度正常、长 TXT 滚到末尾时末段不被播放条遮挡、同一 EPUB 重复导入只有一条记录。
 
 ## 已确认产品决策
 - EPUB / PDF / TXT。

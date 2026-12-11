@@ -172,3 +172,41 @@
 - `./scripts/verify.sh`：构建 iOS Simulator 成功，41 个单元测试全部通过。
 - 在 iPhone 17 Pro Max / iOS 26.5 模拟器上用 DEBUG 启动参数（`-AIReaderImportSample` / `-AIReaderOpenReader` / `-AIReaderEnterBook`）跑通 TXT、PDF、EPUB 三种格式的导入与阅读页，并截图确认：书架标题只出现一次、格式角标正常、TXT 分段正确、播放条单行悬浮、EPUB 与 PDF 顶部无大片空白、PDF 页面有左右边距。
 - 未在 iPhone 14 Pro 实机验收；模拟器截图不能替代真机视觉与朗读检查。EPUB 高亮精度、PDF 扫描件与复杂版面仍未验证。
+
+# 2026-12-12 — 审查修复第二轮（去重、进度持久化、无障碍、行距）
+
+## 导入去重（2cdaa4）
+- 新增 `BookFingerprint`：SHA-256 分块读取，1 MiB 一块，大文件不会整块进内存。
+- `Book` 增加可选 `contentFingerprint`，旧记录为 nil 不受影响。
+- 导入前先算指纹；命中原有记录时删除本次刚复制的书籍/封面文件，不插入新记录。
+- 只有全部被跳过时才提示，正常导入保持安静。
+- 新增 4 个指纹测试（同内容同指纹、异内容异指纹、64 位十六进制、2 MiB 大文件分块）。
+- 模拟器实测：同一 EPUB 连续导入两次，书架只有一条记录。
+
+## 进度持久化（13ddb4c）
+- `flushProgressSave` 改为显式 `modelContext.save()`。此前只改内存属性、依赖 SwiftData 自动保存，4 秒节流内退出会丢掉最后位置。
+- `scenePhase` 在 `.inactive` 时也保存，覆盖来电、控制中心、系统直接挂起。
+- 保存失败时底部提示一次，不打断阅读。
+- 模拟器实测：`default.store` 中进度行 `Z_OPT=1`，确认已落盘。
+
+## 无障碍（225257b）
+- 减少动态效果时播放条展开/收起不加动画。
+- 降低透明度开启时，速度行用实色胶囊代替 `glassEffect`。
+- 新增 DEBUG 参数 `-AIReaderTheme`，用于截图检查纸白/暖黄/夜间。
+- 模拟器已检查暖黄与夜间：工具栏、正文、播放条对比度正常，播放条不再是固定浅灰。
+
+## 底部避让（ef04b08）
+- 播放条撑满宽度并补上底部内边距，使 `safeAreaInset` 高度与实际渲染一致。
+- 正文底部再加 12pt 缓冲。
+- 模拟器实测：长 TXT（10 章 × 20 段）滚到末尾，最后一段完整显示在播放条上方。
+- 附带确认：`LazyVStack` 加了 `.scrollTargetLayout()` 后，`scrollPosition(id:)` 的跳转确实生效（滚到末尾段成功）。
+
+## 行距统一（1634184）
+- EPUB 阅读设置菜单补上行距滑块，与 TXT 共用 `reader.lineSpacing`。
+- TXT 的 4…20pt 线性映射到 Readium 的 1.1…2.0 倍行高。
+- 打开 EPUB 时把行高随字号、主题一起提交给 Navigator。
+
+## 验证
+- `./scripts/verify.sh`：构建成功，45 个单元测试全部通过。
+- 模拟器（iPhone 17 Pro Max / iOS 26.5）逐项截图确认书架、详情、TXT/PDF/EPUB 阅读页、暖黄/夜间主题。
+- 仍未在 iPhone 14 Pro 实机验收；EPUB 高亮精度、PDF 扫描件、锁屏与耳机控制仍需真机确认。
