@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import MediaPlayer
 
 @MainActor
 final class ReadingPlaybackController: ObservableObject {
@@ -23,6 +24,9 @@ final class ReadingPlaybackController: ObservableObject {
     private let provider: any TTSProvider
     private var sentences: [Sentence] = []
     private var currentIndex = 0
+    private var remoteCommandTargets: [(MPRemoteCommand, Any)] = []
+    private var nowPlayingTitle = ""
+    private var nowPlayingAuthor = ""
 
     init(provider: any TTSProvider = AppleSystemTTSProvider()) {
         self.provider = provider
@@ -76,6 +80,7 @@ final class ReadingPlaybackController: ObservableObject {
         provider.pause()
         isPlaying = false
         isPaused = true
+        updateNowPlayingInfo()
     }
 
     func resume() {
@@ -83,6 +88,7 @@ final class ReadingPlaybackController: ObservableObject {
         if provider.resume() {
             isPaused = false
             isPlaying = true
+            updateNowPlayingInfo()
         }
     }
 
@@ -92,10 +98,72 @@ final class ReadingPlaybackController: ObservableObject {
         isPaused = false
         activeSentenceID = nil
         errorMessage = nil
+        updateNowPlayingInfo()
     }
 
     func setRate(_ value: Float) {
         rate = min(max(value, 0.4), 0.7)
+    }
+
+    func activateRemoteControls(title: String, author: String) {
+        nowPlayingTitle = title
+        nowPlayingAuthor = author
+        guard remoteCommandTargets.isEmpty else {
+            updateNowPlayingInfo()
+            return
+        }
+
+        let center = MPRemoteCommandCenter.shared()
+        let playTarget = center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, !self.sentences.isEmpty else { return }
+                self.play(sentences: self.sentences, startingAt: self.activeSentenceID)
+            }
+            return .success
+        }
+        center.playCommand.isEnabled = true
+        remoteCommandTargets.append((center.playCommand, playTarget))
+
+        let pauseTarget = center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.pause() }
+            return .success
+        }
+        center.pauseCommand.isEnabled = true
+        remoteCommandTargets.append((center.pauseCommand, pauseTarget))
+
+        let toggleTarget = center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.togglePlayback(sentences: self.sentences, startingAt: self.activeSentenceID)
+            }
+            return .success
+        }
+        center.togglePlayPauseCommand.isEnabled = true
+        remoteCommandTargets.append((center.togglePlayPauseCommand, toggleTarget))
+
+        let nextTarget = center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.next() }
+            return .success
+        }
+        center.nextTrackCommand.isEnabled = true
+        remoteCommandTargets.append((center.nextTrackCommand, nextTarget))
+
+        let previousTarget = center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.previous() }
+            return .success
+        }
+        center.previousTrackCommand.isEnabled = true
+        remoteCommandTargets.append((center.previousTrackCommand, previousTarget))
+        updateNowPlayingInfo()
+    }
+
+    func deactivateRemoteControls() {
+        for (command, target) in remoteCommandTargets {
+            command.removeTarget(target)
+            command.isEnabled = false
+        }
+        remoteCommandTargets.removeAll()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     func next() {
@@ -123,6 +191,7 @@ final class ReadingPlaybackController: ObservableObject {
         activeSentenceID = sentence.id
         isPaused = false
         isPlaying = true
+        updateNowPlayingInfo()
         onSentenceChange?(sentence)
         provider.speak(TTSRequest(
             sentenceID: sentence.id,
@@ -139,9 +208,22 @@ final class ReadingPlaybackController: ObservableObject {
             isPlaying = false
             isPaused = false
             activeSentenceID = nil
+            updateNowPlayingInfo()
             return
         }
         currentIndex += 1
         speakCurrentSentence()
+    }
+
+    private func updateNowPlayingInfo() {
+        guard !remoteCommandTargets.isEmpty else { return }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+            MPMediaItemPropertyTitle: nowPlayingTitle,
+            MPMediaItemPropertyArtist: nowPlayingAuthor.isEmpty ? "AI Reader" : nowPlayingAuthor,
+            MPMediaItemPropertyAlbumTitle: "正在朗读",
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue
+        ]
     }
 }

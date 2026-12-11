@@ -103,3 +103,14 @@
 - Apple 系统 TTS 收到 AVAudioSession 中断时暂停当前句并同步播放器状态；中断结束且系统允许恢复时继续朗读，否则保持暂停。
 - 系统通知只将原始数值传递到主线程处理，避免 Swift 6 并发隔离违规。
 - 验证：`./scripts/verify.sh` 成功构建 iOS Simulator。来电、Siri 与其他音频会话打断仍需 iPhone 实机触发验收。
+
+# 2026-12-11 — 锁屏和耳机朗读控制
+- 接入系统 Now Playing 信息，锁屏显示书名/作者；添加播放、暂停、上一句、下一句媒体命令。
+- 离开阅读页时停止朗读、撤销命令并清理 Now Playing 状态，避免残留控制目标。
+- 验证：`./scripts/verify.sh` 成功构建 iOS Simulator；锁屏、耳机按键和控制中心操作仍需在 iPhone 14 Pro 实测。
+
+# 2026-12-11 — PDF 阅读与原生 TTS 闪退诊断
+- 用户报告第二本 PDF 导入后退出；首次打开空白，之后可加载，但原生系统 TTS 播放数秒后退出。通过 `devicectl` 从 iPhone 14 Pro 取得两份崩溃报告，均为 `SIGABRT`，栈包含 SwiftData/CoreData 查询路径（`NSSQLGenerator`）；SQLite 完整性检查通过，未见内存耗尽证据。
+- 代码检查发现阅读页查询书签模型 `ReadingBookmark`，但应用 `ModelContainer` 仅注册 `Book` 与 `ReadingProgress`。将书签模型加入容器；阅读进度更新改为合并写入（最长 4 秒写一次），并在后台、页面退出和添加书签前刷新待保存状态。
+- PDF 当前页仍即时更新于视图状态，持久化节流期间不会把 PDF 页面跳回旧进度。修正两个无效 SF Symbol 名称，并移除无相应媒体遥控 entitlement 的 playbackState 写入。
+- `./scripts/verify.sh` 在最新代码上成功完成 iOS Simulator 构建；Xcode 已重新启动已连接的 iPhone 14 Pro 上的 AIReader 进程。上述问题原因是基于崩溃栈和代码不一致提出的强线索，需用户用已有 PDF 和系统 TTS 实机复测确认；未声称已通过稳定性验证。

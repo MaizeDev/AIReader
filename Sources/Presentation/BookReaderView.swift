@@ -7,6 +7,7 @@ import UIKit
 
 struct BookReaderView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var book: Book
     @AppStorage("reader.fontScale") private var fontScale = 1.0
     @AppStorage("reader.lineSpacing") private var readerLineSpacing = 9.0
@@ -20,10 +21,13 @@ struct BookReaderView: View {
     @State private var bookmarkError: String?
     @State private var document: PublicationDocument?
     @State private var currentParagraphID: Int?
+    @State private var activePDFPageIndex = 0
     @State private var epubNavigator: EPUBNavigatorViewController?
     @State private var locationObserver: ReadiumLocationObserver?
     @State private var errorMessage: String?
     @State private var isLoading = true
+    @State private var pendingProgressCheckpoint: ProgressCheckpoint?
+    @State private var progressSaveTask: Task<Void, Never>?
     @StateObject private var playbackController = ReadingPlaybackController()
 
     private let readiumService = ReadiumPublicationService()
@@ -77,7 +81,7 @@ struct BookReaderView: View {
                 Button {
                     isShowingBookmarks = true
                 } label: {
-                    Label("书签列表", systemImage: "bookmarks")
+                    Label("书签列表", systemImage: "bookmark")
                 }
                 .disabled(bookmarks.isEmpty)
             }
@@ -146,6 +150,17 @@ struct BookReaderView: View {
         } message: {
             Text(bookmarkError ?? "请稍后重试。")
         }
+        .onAppear {
+            playbackController.activateRemoteControls(title: book.title, author: book.author)
+        }
+        .onDisappear {
+            flushProgressSave()
+            playbackController.stop()
+            playbackController.deactivateRemoteControls()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { flushProgressSave() }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !sentences.isEmpty {
                 ReadingPlayerBar(
@@ -158,13 +173,18 @@ struct BookReaderView: View {
         .task(id: book.id) {
             prepareProgress()
             playbackController.onSentenceChange = { sentence in
-                readingProgress?.sentenceID = sentence.id
-                readingProgress?.sourceLocator = sentence.sourceLocator
-                readingProgress?.chapterID = document?.chapters.first(where: { chapter in
+                let chapterID = document?.chapters.first(where: { chapter in
                     chapter.paragraphs.contains(where: { $0.sentences.contains(where: { $0.id == sentence.id }) })
                 })?.id
-                readingProgress?.updatedAt = .now
-                book.lastOpenedAt = .now
+                queueProgressSave(ProgressCheckpoint(
+                    chapterID: chapterID,
+                    sentenceID: sentence.id,
+                    sourceLocator: sentence.sourceLocator,
+                    txtParagraphIndex: book.format == .txt
+                        ? textParagraphs.firstIndex(where: { $0.sentences.contains(where: { $0.id == sentence.id }) })
+                        : nil,
+                    pdfPageIndex: book.format == .pdf ? pdfPageIndex(from: sentence.sourceLocator) : nil
+                ))
             }
             await loadBook()
         }
@@ -179,17 +199,17 @@ struct BookReaderView: View {
             PDFKitReaderView(
                 url: bookFileURL,
                 pageIndex: Binding(
-                    get: { readingProgress?.pdfPageIndex ?? 0 },
+                    get: { activePDFPageIndex },
                     set: { newPageIndex in
-                        readingProgress?.pdfPageIndex = newPageIndex
+                        activePDFPageIndex = newPageIndex
                         let pageLocator = "pdf://page/\(newPageIndex)"
-                        readingProgress?.sourceLocator = pageLocator
-                        if let chapter = document?.chapters.first(where: { $0.sourceLocator == pageLocator }) {
-                            readingProgress?.chapterID = chapter.id
-                            readingProgress?.sentenceID = chapter.paragraphs.first?.sentences.first?.id
-                        }
-                        readingProgress?.updatedAt = .now
-                        book.lastOpenedAt = .now
+                        let chapter = document?.chapters.first(where: { $0.sourceLocator == pageLocator })
+                        queueProgressSave(ProgressCheckpoint(
+                            chapterID: chapter?.id,
+                            sentenceID: chapter?.paragraphs.first?.sentences.first?.id,
+                            sourceLocator: pageLocator,
+                            pdfPageIndex: newPageIndex
+                        ))
                     }
                 )
             )
@@ -225,15 +245,16 @@ struct BookReaderView: View {
         .scrollPosition(id: $currentParagraphID, anchor: .top)
         .onChange(of: currentParagraphID) { _, newValue in
             guard let newValue else { return }
-            readingProgress?.txtParagraphIndex = newValue
             if let location = textLocation(at: newValue) {
-                readingProgress?.chapterID = location.chapter.id
                 let activeSentence = location.paragraph.sentences.first(where: { $0.id == playbackController.activeSentenceID })
-                readingProgress?.sentenceID = activeSentence?.id ?? location.paragraph.sentences.first?.id
-                readingProgress?.sourceLocator = activeSentence?.sourceLocator ?? location.paragraph.sourceLocator
+                let sentence = activeSentence ?? location.paragraph.sentences.first
+                queueProgressSave(ProgressCheckpoint(
+                    chapterID: location.chapter.id,
+                    sentenceID: sentence?.id,
+                    sourceLocator: sentence?.sourceLocator ?? location.paragraph.sourceLocator,
+                    txtParagraphIndex: newValue
+                ))
             }
-            readingProgress?.updatedAt = .now
-            book.lastOpenedAt = .now
         }
         .onChange(of: playbackController.activeSentenceID) { _, sentenceID in
             guard let sentenceID,
@@ -294,6 +315,7 @@ struct BookReaderView: View {
     }
 
     private func addBookmark() {
+        flushProgressSave()
         guard let progress = readingProgress else { return }
         let position: Int?
         let locator: String?
@@ -336,9 +358,11 @@ struct BookReaderView: View {
             currentParagraphID = min(max(index, 0), max(textParagraphs.count - 1, 0))
         case .pdf:
             guard let index = bookmark.positionIndex else { return }
-            readingProgress?.pdfPageIndex = index
-            readingProgress?.sourceLocator = "pdf://page/\(index)"
-            readingProgress?.updatedAt = .now
+            activePDFPageIndex = index
+            queueProgressSave(ProgressCheckpoint(
+                sourceLocator: "pdf://page/\(index)",
+                pdfPageIndex: index
+            ))
         case .epub:
             guard let json = bookmark.sourceLocator,
                   let locator = try? Locator(jsonString: json),
@@ -405,7 +429,9 @@ struct BookReaderView: View {
                 if let sourceLocator = readingProgress?.sourceLocator,
                    sourceLocator.hasPrefix("pdf://page/"),
                    let page = Int(sourceLocator.dropFirst("pdf://page/".count).prefix(while: \.isNumber)) {
-                    readingProgress?.pdfPageIndex = page
+                    activePDFPageIndex = page
+                } else {
+                    activePDFPageIndex = readingProgress?.pdfPageIndex ?? 0
                 }
             case .epub:
                 let session = try await readiumService.makeEPUBReader(
@@ -417,9 +443,7 @@ struct BookReaderView: View {
                 epubNavigator = session.navigator
                 let observer = ReadiumLocationObserver(
                     onLocationChange: { locationJSON in
-                        readingProgress?.sourceLocator = locationJSON
-                        readingProgress?.updatedAt = .now
-                        book.lastOpenedAt = .now
+                        queueProgressSave(ProgressCheckpoint(sourceLocator: locationJSON))
                     },
                     onError: { message in
                         errorMessage = message
@@ -445,6 +469,35 @@ struct BookReaderView: View {
         return nil
     }
 
+    private func queueProgressSave(_ checkpoint: ProgressCheckpoint) {
+        pendingProgressCheckpoint = checkpoint
+        guard progressSaveTask == nil else { return }
+        progressSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            flushProgressSave()
+        }
+    }
+
+    private func flushProgressSave() {
+        progressSaveTask?.cancel()
+        progressSaveTask = nil
+        guard let checkpoint = pendingProgressCheckpoint,
+              let progress = readingProgress else { return }
+        if let chapterID = checkpoint.chapterID { progress.chapterID = chapterID }
+        if let sentenceID = checkpoint.sentenceID { progress.sentenceID = sentenceID }
+        if let sourceLocator = checkpoint.sourceLocator { progress.sourceLocator = sourceLocator }
+        if let txtParagraphIndex = checkpoint.txtParagraphIndex { progress.txtParagraphIndex = txtParagraphIndex }
+        if let pdfPageIndex = checkpoint.pdfPageIndex { progress.pdfPageIndex = pdfPageIndex }
+        progress.updatedAt = .now
+        pendingProgressCheckpoint = nil
+    }
+
+    private func pdfPageIndex(from locator: String) -> Int? {
+        guard locator.hasPrefix("pdf://page/") else { return nil }
+        return Int(locator.dropFirst("pdf://page/".count).prefix(while: \.isNumber))
+    }
+
     private func attributedText(for paragraph: Paragraph) -> AttributedString {
         var attributedText = AttributedString(paragraph.originalText)
         guard let activeSentenceID = playbackController.activeSentenceID,
@@ -459,6 +512,14 @@ struct BookReaderView: View {
         attributedText[attributedRange].backgroundColor = UIColor(red: 0.82, green: 0.87, blue: 0.76, alpha: 1)
         return attributedText
     }
+}
+
+private struct ProgressCheckpoint {
+    var chapterID: UUID? = nil
+    var sentenceID: UUID? = nil
+    var sourceLocator: String? = nil
+    var txtParagraphIndex: Int? = nil
+    var pdfPageIndex: Int? = nil
 }
 
 @MainActor

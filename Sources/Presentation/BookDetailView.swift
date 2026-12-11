@@ -24,7 +24,7 @@ struct BookDetailView: View {
                 NavigationLink {
                     BookReaderView(book: book)
                 } label: {
-                    Label("开始阅读", systemImage: "book.open")
+                    Label("开始阅读", systemImage: "book")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 15)
