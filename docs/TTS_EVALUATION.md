@@ -45,3 +45,12 @@
 - 工程启用 iOS audio background mode，AVAudioSession 使用 spoken audio/playback 类别；尚未实测锁屏、耳机控制、音频中断恢复或真机后台续播。
 - 尚未集成 sherpa-onnx 模型，也未评估 Apple fallback 的中英文音质、电量、速度和稳定性。代码接入不等于设备验收。
 - EPUB 当前只有 Readium 阅读和定位能力，尚无统一句子提取，因此暂不显示逐句播放器。
+
+## M1 Pro 初步运行记录（2026-12-11）
+- 本机确认：MacBook Pro 18,3，Apple M1 Pro，16 GB RAM，macOS 27.2.1。
+- 运行时：隔离环境 Python 3.14.5、MLX 0.32.5、MLX-Audio 0.6.10；Metal GPU 可用。安装目录和模型缓存都在 Git 忽略的 `build/` 下。
+- 模型：`mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit`。模型卡标注 Apache-2.0，仓库代码 MLX-Audio 标注 MIT；该量化模型仓库也声明 Apache-2.0。没有将模型权重加入 Git。来源：[Qwen3-TTS 官方仓库](https://github.com/QwenLM/Qwen3-TTS)、[MLX-Audio](https://github.com/Blaizzy/mlx-audio)、[0.6B 8-bit 模型卡](https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit)。
+- 设备运行：已成功输出中文叙述、中文对白、中英混排和英文 WAV，均为 24 kHz。暖缓存加载时间 5.231 秒；本次 MLX 峰值分配 5.662 GiB，进程峰值 RSS 0.829 GiB。
+- 单句合成数据：中文叙述 3.235 秒生成/4.320 秒音频（RTF 0.749）；中文对白 2.787/4.960 秒（0.562）；中英混排 5.432/8.880 秒（0.612）；英文叙述 3.565/6.080 秒（0.586）。四段均快于实时播放。
+- 可重复脚本：`HF_HOME=build/hf-cache build/qwen-tts-venv/bin/python scripts/evaluate_mac_tts.py`。脚本生成的 WAV 位于 `build/mac-tts-evaluation/`。
+- 状态区分：框架在此 Mac 可安装并使用 Metal；该 0.6B 量化权重已下载；目标机器短句生成已成功；人工听评、文本准确率、长文连贯性、30 分钟稳定性、热量和电池影响尚未完成。因此模型尚不能判定音质达标或冻结为默认 Provider。

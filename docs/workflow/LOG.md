@@ -86,3 +86,9 @@
 - 书架长按书籍可发起移除，必须经过系统确认；确认后删除书籍记录、阅读进度、书签及应用沙盒中的书籍/封面文件。
 - 先保存 SwiftData 变更，再清理沙盒文件；数据保存失败时回滚模型上下文。
 - 验证：`./scripts/verify.sh` 构建通过；移除确认、SwiftData 级联清理与文件清理尚需设备交互验收。
+
+## 2026-12-11 — M1 Pro Qwen3-TTS 初步实测
+- 在目标 MacBook Pro M1 Pro / 16 GB 上安装 MLX 0.32.5 + MLX-Audio 0.6.10，并使用 Qwen3-TTS 0.6B CustomVoice 8-bit 生成中、英、对白和混排 WAV。
+- 四段音频均为 24 kHz，RTF 0.562–0.749；暖缓存加载 5.231 秒，MLX 峰值内存 5.662 GiB。完整记录和限制见 `docs/TTS_EVALUATION.md`。
+- 新增 `scripts/evaluate_mac_tts.py` 以复现实验；环境、缓存、权重和音频均在被忽略的 `build/` 内，未加入版本控制。
+- 尚未人工听评音质、长文稳定性、热量或电池影响，不冻结默认引擎。
