@@ -11,7 +11,7 @@ struct PlainTextDocumentService: Sendable {
             throw CocoaError(.fileReadInapplicableStringEncoding)
         }
 
-        let paragraphs = text
+        let paragraphBlocks = text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .components(separatedBy: "\n")
@@ -31,10 +31,56 @@ struct PlainTextDocumentService: Sendable {
                 SourceTextBlock(text: value, locator: "txt://paragraph/\(index)")
             }
 
+        let chapters = splitIntoChapters(paragraphBlocks, fallbackTitle: title)
+
         return segmentationService.makeDocument(
             bookID: bookID,
-            chapters: [SourceChapter(title: title, locator: "txt://document", paragraphs: paragraphs)]
+            chapters: chapters
         )
+    }
+
+    private func splitIntoChapters(_ paragraphs: [SourceTextBlock], fallbackTitle: String) -> [SourceChapter] {
+        var chapters: [SourceChapter] = []
+        var currentTitle = fallbackTitle
+        var currentParagraphs: [SourceTextBlock] = []
+
+        for paragraph in paragraphs {
+            if isChapterHeading(paragraph.text), !currentParagraphs.isEmpty {
+                chapters.append(SourceChapter(
+                    title: currentTitle,
+                    locator: "txt://chapter/\(chapters.count)",
+                    paragraphs: currentParagraphs
+                ))
+                currentTitle = paragraph.text
+                currentParagraphs = [paragraph]
+            } else {
+                if currentParagraphs.isEmpty, isChapterHeading(paragraph.text) {
+                    currentTitle = paragraph.text
+                }
+                currentParagraphs.append(paragraph)
+            }
+        }
+
+        if !currentParagraphs.isEmpty {
+            chapters.append(SourceChapter(
+                title: currentTitle,
+                locator: "txt://chapter/\(chapters.count)",
+                paragraphs: currentParagraphs
+            ))
+        }
+        return chapters.isEmpty
+            ? [SourceChapter(title: fallbackTitle, locator: "txt://document", paragraphs: [])]
+            : chapters
+    }
+
+    private func isChapterHeading(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chinesePattern = #"^第[零〇一二三四五六七八九十百千万0-9]+[章节回卷部篇].{0,40}$"#
+        let englishPattern = #"^(chapter|part|book)\s+([0-9]+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b.{0,50}$"#
+        let standalonePattern = #"^(序章|楔子|前言|序言|后记|尾声|番外|附录)$"#
+        return trimmed.range(of: chinesePattern, options: .regularExpression) != nil
+            || trimmed.range(of: englishPattern, options: [.regularExpression, .caseInsensitive]) != nil
+            || trimmed.range(of: standalonePattern, options: .regularExpression) != nil
     }
 
     private func decodeText(_ data: Data) -> String? {

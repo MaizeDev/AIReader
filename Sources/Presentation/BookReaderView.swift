@@ -16,6 +16,7 @@ struct BookReaderView: View {
     @Query private var allBookmarks: [ReadingBookmark]
     @State private var activeProgress: ReadingProgress?
     @State private var isShowingBookmarks = false
+    @State private var isShowingContents = false
     @State private var bookmarkError: String?
     @State private var document: PublicationDocument?
     @State private var currentParagraphID: Int?
@@ -81,6 +82,14 @@ struct BookReaderView: View {
                 .disabled(bookmarks.isEmpty)
             }
             if book.format == .txt {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        isShowingContents = true
+                    } label: {
+                        Label("目录", systemImage: "list.bullet")
+                    }
+                    .disabled(document?.chapters.isEmpty ?? true)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Section("文字大小") {
@@ -128,6 +137,9 @@ struct BookReaderView: View {
         }
         .sheet(isPresented: $isShowingBookmarks) {
             ReadingBookmarksSheet(bookmarks: bookmarks, onSelect: jump(to:))
+        }
+        .sheet(isPresented: $isShowingContents) {
+            ReadingContentsSheet(chapters: document?.chapters ?? [], onSelect: jump(to:))
         }
         .alert("书签保存失败", isPresented: bookmarkErrorPresented) {
             Button("好", role: .cancel) { bookmarkError = nil }
@@ -334,6 +346,17 @@ struct BookReaderView: View {
             Task { @MainActor in
                 _ = await epubNavigator.go(to: locator)
             }
+        }
+    }
+
+    private func jump(to chapter: Chapter) {
+        var firstParagraphIndex = 0
+        for currentChapter in document?.chapters ?? [] {
+            if currentChapter.id == chapter.id {
+                currentParagraphID = firstParagraphIndex
+                return
+            }
+            firstParagraphIndex += currentChapter.paragraphs.count
         }
     }
 
