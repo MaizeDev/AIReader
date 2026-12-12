@@ -35,7 +35,7 @@ protocol TTSProvider: AnyObject {
 @MainActor
 final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     /// 引擎标识与版本进入音频缓存键；系统声音行为随 iOS 版本变化，故版本号带系统主版本。
-    static let providerID = "apple.system"
+    static let providerID = SpeechEngine.appleSystem.providerID
     static var providerVersion: String {
         let version = ProcessInfo.processInfo.operatingSystemVersion
         return "iOS\(version.majorVersion).\(version.minorVersion)"

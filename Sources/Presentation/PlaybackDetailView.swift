@@ -359,15 +359,15 @@ struct PlaybackDetailView: View {
                         controller.selectVoice(identifier: voice.id, for: language)
                     } label: {
                         if controller.isVoiceSelected(voice) {
-                            Label(voice.name, systemImage: "checkmark")
+                            Label(voice.menuTitle, systemImage: "checkmark")
                         } else {
-                            Text(voice.name)
+                            Text(voice.menuTitle)
                         }
                     }
                 }
             } label: {
                 HStack(spacing: Spacing.xxs) {
-                    Text(controller.selectedVoice(for: language)?.name ?? "系统默认")
+                    Text(controller.selectedVoice(for: language)?.menuTitle ?? "系统默认")
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Image(systemName: "chevron.up.chevron.down")
@@ -378,7 +378,7 @@ struct PlaybackDetailView: View {
                 .frame(maxWidth: 190, alignment: .trailing)
             }
             .accessibilityLabel("\(SpeechLanguage.displayName(for: language))朗读声音")
-            .accessibilityValue(controller.selectedVoice(for: language)?.name ?? "系统默认")
+            .accessibilityValue(controller.selectedVoice(for: language)?.menuTitle ?? "系统默认")
         }
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.sm)

@@ -292,3 +292,10 @@
 - `ShelfGroupRules` 纯函数：名称去空白并在换行处替换为空格、上限 20 字、重名自动加「 2」「 3」、空名回落「未命名分组」、分组排序（序号 → 创建时间 → 名称）、下一个序号、分组内书数。
 - `LibraryView`：书架顶部加横向分组胶囊条（全部 / 未分类 / 各分组 / 新建），长按分组可删除；长按书通过「移入分组」子菜单归组；新建与删除都有确认弹窗，删除分组只把书退回未分类，不删书、进度或书签。
 - 验证：`./scripts/verify.sh` 构建成功，119 项单元测试全部通过（新增 `ShelfGroupTests` 13 项）。模拟器安装新构建后书架分组筛选条显示正常；新建/归组/删除交互没有用 UI 自动化点击验证，实机也未验证。
+
+## 2026-12-13 — 声音模型区分引擎（为接入开源 TTS 铺路）
+- Phase 2 的「模型管理」还没开始，但声音选择现在是「按语言一个 identifier」，前提是所有声音都来自系统 TTS。接 sherpa-onnx 或 Mac TTS 时 identifier 会重名，缓存键也会撞。
+- 新增 `SpeechEngine`（`appleSystem` / `sherpaONNX` / `remoteServer`），带稳定的 `providerID` 与中文引擎名；`SpeechVoice` 增加 `engine` 字段，默认系统声音，旧调用点不用改。
+- `SpeechVoiceCatalog` 增加按引擎筛选（`voices(for:matching:in:)`）与「有声音的引擎列表」（`engines(in:)`）；`SpeechVoice.menuTitle` 给非系统声音补上引擎后缀，避免同名混淆。
+- `AppleSystemTTSProvider.providerID` 改为引用 `SpeechEngine.appleSystem.providerID`，播放详情页声音菜单改用 `menuTitle`。
+- 验证：`./scripts/verify.sh` 构建成功，125 项单元测试全部通过（新增 `SpeechEngineTests` 6 项，含「providerID 与缓存键常量一致」）。模拟器打开播放详情页，声音仍显示 "Meijia"，菜单未因改造出现回归；还没有第二个引擎可测。

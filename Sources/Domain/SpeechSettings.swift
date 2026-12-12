@@ -35,6 +35,32 @@ enum SpeechVoiceQuality: Int, Comparable, Sendable {
     }
 }
 
+/// 一个 TTS 引擎。声音目录与音频缓存键都需要知道「这是哪个引擎的产物」。
+///
+/// 目前只有系统 TTS 一个实现；sherpa-onnx / Mac TTS 接入时新增 case 与对应的
+/// 版本串，其余上层逻辑（偏好、缓存键、声音菜单）都不需要改。
+enum SpeechEngine: String, CaseIterable, Sendable {
+    case appleSystem
+    case sherpaONNX
+    case remoteServer
+
+    var providerID: String {
+        switch self {
+        case .appleSystem: "apple.system"
+        case .sherpaONNX: "sherpa.onnx"
+        case .remoteServer: "ai.reader.server"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .appleSystem: "系统声音"
+        case .sherpaONNX: "本地开源模型"
+        case .remoteServer: "Mac 高质量音频"
+        }
+    }
+}
+
 /// 声音目录中的一条记录。
 ///
 /// 不直接持有 `AVSpeechSynthesisVoice`：该类不是 `Sendable`，跨任务传递会破坏 Swift 6 隔离。
@@ -43,9 +69,17 @@ struct SpeechVoice: Identifiable, Equatable, Sendable {
     let name: String
     let languageCode: String
     let quality: SpeechVoiceQuality
+    /// 这个声音由哪个引擎提供。默认系统声音，便于旧调用点不受影响。
+    var engine: SpeechEngine = .appleSystem
 
     var languagePrefix: String {
         SpeechLanguage.prefix(of: languageCode)
+    }
+
+    /// 菜单里显示的名字。系统声音直接用系统名；开源模型的声音没有本地化名，
+    /// 就地标出引擎，避免和同名系统声音混在一起。
+    var menuTitle: String {
+        engine == .appleSystem ? name : "\(name) · \(engine.displayName)"
     }
 }
 
@@ -102,6 +136,19 @@ enum SpeechVoiceCatalog {
             let order = lhs.name.localizedStandardCompare(rhs.name)
             if order != .orderedSame { return order == .orderedAscending }
             return lhs.id < rhs.id
+        }
+    }
+
+    /// 某个引擎下可用的声音。引擎未就绪（例如开源模型还没下载）时返回空数组，
+    /// 调用方据此把这一组从菜单里隐藏，而不是显示成"没有声音"。
+    static func voices(for engine: SpeechEngine, matching languagePrefix: String, in voices: [SpeechVoice]) -> [SpeechVoice] {
+        Self.voices(matching: languagePrefix, in: voices.filter { $0.engine == engine })
+    }
+
+    /// 按引擎分组，保持引擎枚举顺序，只返回确实有声音的引擎。
+    static func engines(in voices: [SpeechVoice]) -> [SpeechEngine] {
+        SpeechEngine.allCases.filter { engine in
+            voices.contains { $0.engine == engine }
         }
     }
 

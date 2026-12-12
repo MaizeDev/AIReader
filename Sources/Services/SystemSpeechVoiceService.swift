@@ -12,7 +12,8 @@ enum SystemSpeechVoiceService {
                 id: voice.identifier,
                 name: voice.name,
                 languageCode: voice.language,
-                quality: quality(for: voice.quality)
+                quality: quality(for: voice.quality),
+                engine: .appleSystem
             )
         }
     }
