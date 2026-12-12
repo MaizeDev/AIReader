@@ -35,6 +35,8 @@ final class ReadingPlaybackController: ObservableObject {
 
     private let provider: any TTSProvider
     private let preferencesStore: SpeechPreferencesStore
+    /// 句子音频缓存。命中则直接播放已合成文件，离线也能复播。
+    private let audioCache: AudioCache
     @Published private var preferences: SpeechPreferences
     private(set) var sentences: [Sentence] = []
     @Published private(set) var currentIndex = 0
@@ -47,10 +49,12 @@ final class ReadingPlaybackController: ObservableObject {
     init(
         provider: any TTSProvider = AppleSystemTTSProvider(),
         preferencesStore: SpeechPreferencesStore = SpeechPreferencesStore(),
-        voices: [SpeechVoice] = []
+        voices: [SpeechVoice] = [],
+        audioCache: AudioCache = AudioCache()
     ) {
         self.provider = provider
         self.preferencesStore = preferencesStore
+        self.audioCache = audioCache
         let preferences = preferencesStore.load()
         self.preferences = preferences
         self.rate = preferences.rate
@@ -268,13 +272,39 @@ final class ReadingPlaybackController: ObservableObject {
         updateNowPlayingInfo()
         onSentenceChange?(sentence)
         onPlaybackStateChange?()
-        provider.speak(TTSRequest(
+        var request = TTSRequest(
             sentenceID: sentence.id,
             text: sentence.originalText,
             languageCode: sentence.languageCode,
             rate: rate,
             voiceIdentifier: voiceIdentifier(for: sentence.languageCode)
-        ))
+        )
+        request.cachedAudioURL = audioCache.existingAudioURL(for: cacheKey(for: request))
+        provider.speak(request)
+    }
+
+    /// 一句的音频缓存键。与「实际送进引擎的文本、引擎版本、声音、语言、语速」严格对应。
+    func cacheKey(for request: TTSRequest) -> AudioCacheKey {
+        AudioCacheKey(
+            request: request,
+            providerID: AppleSystemTTSProvider.providerID,
+            providerVersion: AppleSystemTTSProvider.providerVersion,
+            resolvedVoiceIdentifier: request.voiceIdentifier
+        )
+    }
+
+    /// 当前句是否已经有缓存音频，供界面提示离线可用状态。
+    func isCurrentSentenceCached() -> Bool {
+        guard sentences.indices.contains(currentIndex) else { return false }
+        let sentence = sentences[currentIndex]
+        let request = TTSRequest(
+            sentenceID: sentence.id,
+            text: sentence.originalText,
+            languageCode: sentence.languageCode,
+            rate: rate,
+            voiceIdentifier: voiceIdentifier(for: sentence.languageCode)
+        )
+        return audioCache.existingAudioURL(for: cacheKey(for: request)) != nil
     }
 
     /// 句子的朗读声音：用户为这门语言选的声音；声音列表还没扫描时直接交给系统按 identifier 解析。

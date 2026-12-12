@@ -267,3 +267,13 @@
 - `PDFReaderView`：`pageBreakMargins` 左右值改为由 `horizontalMargin` 传入，缩放重算跟着留白走，保证页面仍「刚好放进内容区域」。
 - 首次尝试把留白同步给 Readium 的 `EPUBPreferences.pageMargins`，需要在 `EPUBPreferences` 里新增构造参数并重新构建工程；模拟器验证时 EPUB 正文整体消失（该 build 里 EPUB 也走了 TXT 分支）。为避免在没有实机验收的情况下改动已验收过的 EPUB 阅读路径，已撤回该改动，EPUB 仍由发布者样式控制版式，菜单里注明「作用于 TXT 与 PDF」。
 - 验证：`./scripts/verify.sh` 构建成功，86 项单元测试全部通过（新增 `ReaderTypographyRulesTests` 6 项）。模拟器（iPhone 17 Pro Max / iOS 26.5）安装新构建后，用 `-AIReaderMargin` 截取窄 / 标准 / 宽三档，正文左右留白按 16 / 24 / 36 点变化，播放条与工具栏不受影响；PDF 留白未截图验证（书架上没有 PDF 样本）。EPUB 与实机观感仍未验证。
+
+## 2026-12-13 — 句子朗读音频缓存层
+- 实现 ADR-007 规定的缓存键：文本 + 引擎标识 + 引擎版本 + 声音 + 语言 + 语速一起 SHA-256，固定 64 位十六进制文件名（`.caf`），语速先收敛到档位再进哈希。
+- 新增 `AudioCache`：Caches/SentenceAudio 目录、`.json` 元数据（文本哈希、时长、创建与访问时间）、命中即刷新访问时间、LRU 淘汰回预算（默认 300 MB），支持单条删除与整目录清空。
+- `TTSRequest` 增加 `cachedAudioURL` 与 `speakableText`（去首尾空白，保证键与真正送进引擎的文本一致）。
+- `AppleSystemTTSProvider` 增加 `AVAudioPlayer` 播放路径：命中缓存直接播放，暂停/继续/取消/中断与合成器路径行为一致；没命中仍走 `AVSpeechSynthesizer`。
+- `ReadingPlaybackController` 在每句朗读前查缓存并填 `cachedAudioURL`，新增 `cacheKey(for:)` 与 `isCurrentSentenceCached()`。
+- 缓存写入目前还没有生产者：`AVSpeechSynthesizer` 不能导出音频，系统 TTS 无法回填缓存；该层先就位，供后续 sherpa-onnx / Mac TTS 引擎直接复用同一套键与淘汰规则。
+- 踩坑记录：iOS 上 `FileManager.attributesOfItem` 对不存在的路径会返回「文件存在时的属性」——删除成功后立刻检查 `fileExists` 仍可能为真。缓存命中判断因此依赖真实 `fileExists`，淘汰循环改为每轮重新枚举；`totalBytes == 0` 时写入前直接放弃，避免留下孤儿文件。
+- 验证：`./scripts/verify.sh` 构建成功，101 项单元测试全部通过（新增 `AudioCacheTests` 15 项，覆盖键稳定性、各字段区分、语速收敛、读写删除、容量统计、LRU 淘汰与零预算行为）。未做设备上听音频缓存复播，因为没有引擎会产出缓存文件。
