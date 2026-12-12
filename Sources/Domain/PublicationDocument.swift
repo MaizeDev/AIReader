@@ -22,7 +22,7 @@ struct Paragraph: Codable, Identifiable, Sendable {
 }
 
 struct Sentence: Codable, Identifiable, Sendable {
-    static let segmentationVersion = 1
+    static let segmentationVersion = 2
 
     let id: UUID
     let orderIndex: Int
