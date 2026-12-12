@@ -3,9 +3,9 @@
 ## 当前状态
 - 阶段：Phase 1（阅读器 MVP）主体完成，Phase 2（本地 TTS 与播放器）已接入系统 TTS，等待 iPhone 14 Pro 实机验收。
 - 产品决策：已确认。
-- 仓库：`main` 跟踪 `origin/main`；检查时本地有 18 个待推送提交。
+- 仓库：`main` 跟踪 `origin/main`；检查时工作区干净，分支与远端同步。
 - iOS App：原生书架搜索、格式筛选与四种排序、书籍移除、三种格式阅读入口和书签、TXT 章节目录/常见中文编码/阅读设置、EPUB 阅读外观/书目信息/封面导入、PDF 首页缩略封面、TXT/PDF/EPUB 系统逐句朗读、音频中断恢复及锁屏媒体控制已搭建。
-- 最近记录的验证基线：最新功能提交记录 `./scripts/verify.sh` 运行 54 个单元测试通过。本轮复跑因沙箱无法访问用户 SwiftPM/Clang 缓存且 CoreSimulator 服务连接失败，未能复验。
+- 最近记录的验证基线：书架筛选排序提交记录 `./scripts/verify.sh` 构建成功、54 个单元测试通过。上轮复跑因沙箱无法访问用户 SwiftPM/Clang 缓存且 CoreSimulator 服务连接失败，未能复验。
 - Mac Server：未创建。
 - 模型：iOS 开源模型未评估；M1 Pro 已跑通 Qwen3-TTS 0.6B 8-bit 短句生成，尚未听评/稳定性评估。
 
