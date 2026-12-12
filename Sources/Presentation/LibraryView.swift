@@ -13,6 +13,8 @@ struct LibraryView: View {
     @State private var selectedBook: Book?
     @State private var searchText = ""
     @State private var duplicateMessage: String?
+    /// 当前有拖拽悬停在其上的书，用于给出轻量的放置反馈。
+    @State private var reorderDropTarget: UUID?
     @AppStorage("library.sortOrder") private var sortOrderRaw = LibrarySortOrder.recentlyRead.rawValue
     @AppStorage("library.formatFilter") private var formatFilterRaw = LibraryFormatFilter.all.rawValue
 
@@ -157,6 +159,17 @@ struct LibraryView: View {
                                     pendingBookRemoval = book
                                 }
                             }
+                            // 只有手动排序允许拖动；其它排序下顺序由规则决定，拖了也会被覆盖。
+                            .draggable(book.id.uuidString) {
+                                BookCoverArtwork(book: book, compact: true)
+                                    .frame(width: 96)
+                            }
+                            .dropDestination(for: String.self) { items, _ in
+                                handleReorder(draggedID: items.first, before: book)
+                            } isTargeted: { isTargeted in
+                                reorderDropTarget = isTargeted ? book.id : nil
+                            }
+                            .scaleEffect(reorderDropTarget == book.id ? 1.04 : 1)
                         }
                     }
                     .padding(.horizontal, Spacing.screenMargin)
@@ -197,6 +210,32 @@ struct LibraryView: View {
             Label("排序与筛选", systemImage: "line.3.horizontal.decrease.circle")
         }
         .accessibilityHint("调整书架排序方式，或只显示某种格式")
+    }
+
+    /// 仅在手动排序下接受拖拽，其它情况返回 false 让系统不显示放置提示。
+    private var canReorderBooks: Bool {
+        sortOrder == .manual && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func handleReorder(draggedID: String?, before target: Book) -> Bool {
+        guard canReorderBooks,
+              let draggedID,
+              let draggedUUID = UUID(uuidString: draggedID),
+              draggedUUID != target.id else { return false }
+        var ids = visibleBooks.map(\.id)
+        guard let fromIndex = ids.firstIndex(of: draggedUUID),
+              let toIndex = ids.firstIndex(of: target.id) else { return false }
+        ids.remove(at: fromIndex)
+        ids.insert(draggedUUID, at: toIndex)
+        LibraryFiltering.applyingManualOrder(books, orderedIDs: ids)
+        do {
+            try modelContext.save()
+            return true
+        } catch {
+            modelContext.rollback()
+            importError = error.localizedDescription
+            return false
+        }
     }
 
     private var visibleBooks: [Book] {

@@ -2,6 +2,7 @@ import Foundation
 
 /// 书架排序方式。
 enum LibrarySortOrder: String, CaseIterable, Identifiable {
+    case manual
     case recentlyRead
     case recentlyImported
     case title
@@ -11,6 +12,7 @@ enum LibrarySortOrder: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .manual: "手动排序"
         case .recentlyRead: "最近阅读"
         case .recentlyImported: "最近导入"
         case .title: "书名"
@@ -20,6 +22,7 @@ enum LibrarySortOrder: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
+        case .manual: "hand.draw"
         case .recentlyRead: "clock"
         case .recentlyImported: "arrow.down.circle"
         case .title: "textformat.abc"
@@ -81,6 +84,15 @@ enum LibraryFiltering {
         }
 
         switch sortOrder {
+        case .manual:
+            // 手动顺序在前；没排过的书按导入时间接在后面，保证新书总能看到。
+            let ordered = filtered
+                .filter { $0.manualOrder != nil }
+                .sorted { ($0.manualOrder ?? 0) < ($1.manualOrder ?? 0) }
+            let unordered = filtered
+                .filter { $0.manualOrder == nil }
+                .sorted { $0.importedAt > $1.importedAt }
+            return ordered + unordered
         case .recentlyRead:
             // 读过的书按最近打开时间排在前面；从未打开的书整体靠后，内部按导入时间排。
             let read = filtered
@@ -106,5 +118,17 @@ enum LibraryFiltering {
                 return lhsAuthor.localizedStandardCompare(rhsAuthor) == .orderedAscending
             }
         }
+    }
+
+    /// 拖拽结束后给整张书架重新编号。
+    ///
+    /// 只在「手动排序」下允许拖动，且拖动后所有书都拿到连续的手动序号，
+    /// 避免新旧序号交叉导致顺序跳变。
+    static func applyingManualOrder(_ books: [Book], orderedIDs: [UUID]) -> [Book] {
+        let positions = Dictionary(uniqueKeysWithValues: orderedIDs.enumerated().map { ($0.element, $0.offset) })
+        for book in books {
+            book.manualOrder = positions[book.id]
+        }
+        return books
     }
 }

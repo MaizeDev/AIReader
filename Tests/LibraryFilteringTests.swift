@@ -21,6 +21,15 @@ final class LibraryFilteringTests: XCTestCase {
         )
     }
 
+    private func makeBook(
+        title: String,
+        manualOrder: Int?
+    ) -> Book {
+        let book = makeBook(title: title)
+        book.manualOrder = manualOrder
+        return book
+    }
+
     private func daysAgo(_ days: Int) -> Date {
         Calendar.current.date(byAdding: .day, value: -days, to: .now) ?? .now
     }
@@ -153,5 +162,92 @@ final class LibraryFilteringTests: XCTestCase {
         )
 
         XCTAssertEqual(sorted.map(\.title), ["甲", "乙", "丙"])
+    }
+
+    // MARK: - 手动排序
+
+    func testManualOrderSortsByStoredPosition() {
+        let first = makeBook(title: "甲", manualOrder: 2)
+        let second = makeBook(title: "乙", manualOrder: 0)
+        let third = makeBook(title: "丙", manualOrder: 1)
+
+        let sorted = LibraryFiltering.apply(
+            books: [first, second, third],
+            searchText: "",
+            formatFilter: .all,
+            sortOrder: .manual
+        )
+
+        XCTAssertEqual(sorted.map(\.displayTitle), ["乙", "丙", "甲"])
+    }
+
+    func testManualOrderPutsUnorderedBooksLastByImportDate() {
+        let ordered = makeBook(title: "已排", manualOrder: 5)
+        let older = makeBook(
+            title: "旧书",
+            format: .txt,
+            importedAt: daysAgo(30)
+        )
+        let newer = makeBook(
+            title: "新书",
+            format: .txt,
+            importedAt: daysAgo(1)
+        )
+
+        let sorted = LibraryFiltering.apply(
+            books: [older, ordered, newer],
+            searchText: "",
+            formatFilter: .all,
+            sortOrder: .manual
+        )
+
+        XCTAssertEqual(sorted.map(\.displayTitle), ["已排", "新书", "旧书"])
+    }
+
+    func testManualOrderKeepsFilterAndSearchApplied() {
+        let epub = makeBook(title: "甲", format: .epub, importedAt: daysAgo(2))
+        epub.manualOrder = 1
+        let pdf = makeBook(title: "乙", format: .pdf, importedAt: daysAgo(1))
+        pdf.manualOrder = 0
+
+        let pdfOnly = LibraryFiltering.apply(
+            books: [epub, pdf],
+            searchText: "",
+            formatFilter: .pdf,
+            sortOrder: .manual
+        )
+
+        XCTAssertEqual(pdfOnly.map(\.displayTitle), ["乙"])
+    }
+
+    func testApplyingManualOrderRenumbersEveryBook() {
+        let first = makeBook(title: "甲")
+        let second = makeBook(title: "乙", manualOrder: 0)
+        let third = makeBook(title: "丙", manualOrder: 9)
+
+        LibraryFiltering.applyingManualOrder(
+            [first, second, third],
+            orderedIDs: [third.id, first.id, second.id]
+        )
+
+        XCTAssertEqual(third.manualOrder, 0)
+        XCTAssertEqual(first.manualOrder, 1)
+        XCTAssertEqual(second.manualOrder, 2)
+    }
+
+    func testApplyingManualOrderIsStableAfterResort() {
+        let first = makeBook(title: "甲")
+        let second = makeBook(title: "乙")
+        let books = [first, second]
+        LibraryFiltering.applyingManualOrder(books, orderedIDs: [second.id, first.id])
+
+        let sorted = LibraryFiltering.apply(
+            books: books,
+            searchText: "",
+            formatFilter: .all,
+            sortOrder: .manual
+        )
+
+        XCTAssertEqual(sorted.map(\.displayTitle), ["乙", "甲"])
     }
 }

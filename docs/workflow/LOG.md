@@ -277,3 +277,11 @@
 - 缓存写入目前还没有生产者：`AVSpeechSynthesizer` 不能导出音频，系统 TTS 无法回填缓存；该层先就位，供后续 sherpa-onnx / Mac TTS 引擎直接复用同一套键与淘汰规则。
 - 踩坑记录：iOS 上 `FileManager.attributesOfItem` 对不存在的路径会返回「文件存在时的属性」——删除成功后立刻检查 `fileExists` 仍可能为真。缓存命中判断因此依赖真实 `fileExists`，淘汰循环改为每轮重新枚举；`totalBytes == 0` 时写入前直接放弃，避免留下孤儿文件。
 - 验证：`./scripts/verify.sh` 构建成功，101 项单元测试全部通过（新增 `AudioCacheTests` 15 项，覆盖键稳定性、各字段区分、语速收敛、读写删除、容量统计、LRU 淘汰与零预算行为）。未做设备上听音频缓存复播，因为没有引擎会产出缓存文件。
+
+## 2026-12-13 — 书架手动排序（拖动）
+- 规格里书架只剩「用户自定义分类和拖动手动排序」两项未做，本轮先补拖动排序。
+- `Book` 增加 `manualOrder: Int?`（旧记录为 nil，不需要迁移）；`LibrarySortOrder` 增加 `manual`（标题「手动排序」，图标 `hand.draw`）。
+- `LibraryFiltering.apply` 的 manual 分支：有手动序号的书按序号升序在前，没排过的按导入时间接在后面，新书不会消失。
+- 新增 `LibraryFiltering.applyingManualOrder(_:orderedIDs:)`：拖拽结束后给整张书架重新编号成连续序号，避免新旧序号交叉导致顺序跳变。
+- `LibraryView`：每个书架项 `.draggable(book.id.uuidString)` + `.dropDestination`，悬停目标有 1.04 倍缩放反馈；只在「手动排序」且没有搜索关键词时接受放下（其它排序下顺序由规则决定，拖了也会被覆盖），保存失败回滚并提示。
+- 验证：`./scripts/verify.sh` 构建成功，106 项单元测试全部通过（新增 5 项手动排序测试）。模拟器安装新构建后书架显示正常；本机没有 idb，拖动交互本身没有在模拟器里真实操作过，实机也未验证。

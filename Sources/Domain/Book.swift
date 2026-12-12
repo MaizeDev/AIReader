@@ -28,6 +28,8 @@ final class Book {
     var pageCount: Int?
     /// 源文件内容指纹，用于重复导入去重。旧记录可能为 nil。
     var contentFingerprint: String?
+    /// 手动排序位置。`LibrarySortOrder.manual` 按它升序排列；nil 表示还没被手动排过。
+    var manualOrder: Int?
 
     var format: BookFormat {
         BookFormat(rawValue: formatRawValue) ?? .txt
@@ -53,7 +55,8 @@ final class Book {
         importedAt: Date = .now,
         lastOpenedAt: Date? = nil,
         pageCount: Int? = nil,
-        contentFingerprint: String? = nil
+        contentFingerprint: String? = nil,
+        manualOrder: Int? = nil
     ) {
         self.id = id
         self.title = title
@@ -65,6 +68,7 @@ final class Book {
         self.lastOpenedAt = lastOpenedAt
         self.pageCount = pageCount
         self.contentFingerprint = contentFingerprint
+        self.manualOrder = manualOrder
     }
 }
 
