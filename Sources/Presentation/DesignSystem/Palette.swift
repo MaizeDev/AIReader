@@ -97,6 +97,15 @@ enum ReaderTheme: String, CaseIterable, Identifiable {
         }
     }
 
+    /// 播放条、工具栏等居中的镶边控件应使用的配色环境；nil 表示跟随系统外观。
+    var chromeColorScheme: ColorScheme? {
+        switch self {
+        case .paper: nil
+        case .sepia: .light
+        case .night: .dark
+        }
+    }
+
     /// 正在朗读句子的背景色。
     var highlight: Color {
         Color(uiColor: highlightUIColor)

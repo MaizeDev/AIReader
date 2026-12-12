@@ -37,7 +37,7 @@ final class ReadingPlaybackController: ObservableObject {
     private let preferencesStore: SpeechPreferencesStore
     @Published private var preferences: SpeechPreferences
     private(set) var sentences: [Sentence] = []
-    private var currentIndex = 0
+    @Published private(set) var currentIndex = 0
     /// 本次进入阅读页时的起点，用于锁屏恢复。
     private var sessionStartSentenceID: UUID?
     private var remoteCommandTargets: [(MPRemoteCommand, Any)] = []

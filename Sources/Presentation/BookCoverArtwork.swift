@@ -8,6 +8,8 @@ import UIKit
 struct BookCoverArtwork: View {
     let book: Book
     var compact = true
+    /// 迷你播放条这类 40pt 左右的缩略图太小时不显示角标，否则会盖住大半张封面。
+    var showsFormatBadge = true
 
     private var coverImage: UIImage? {
         guard let fileName = book.coverFileName else { return nil }
@@ -34,7 +36,9 @@ struct BookCoverArtwork: View {
                         placeholderArtwork
                     }
 
-                    formatBadge
+                    if showsFormatBadge {
+                        formatBadge
+                    }
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: compact ? Radius.cover : Radius.coverLarge, style: .continuous))
@@ -84,5 +88,39 @@ final class CoverImageCache {
               let image = UIImage(contentsOfFile: url.path) else { return nil }
         cache.setObject(image, forKey: fileName as NSString)
         return image
+    }
+}
+
+/// 迷你播放条用的小方形封面缩略图。
+///
+/// 与书架卡片不同：这里必须有固定 1:1 尺寸（对齐 Apple Music 迷你播放条），
+/// 有封面时裁切填满，没有封面时用占位色加一个小书本图标。
+struct BookCoverThumbnail: View {
+    let book: Book
+    var side: CGFloat = 30
+
+    private var coverImage: UIImage? {
+        guard let fileName = book.coverFileName else { return nil }
+        return CoverImageCache.shared.image(named: fileName)
+    }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: side / 4, style: .continuous)
+            .fill(Palette.cover(forTitle: book.title))
+            .frame(width: side, height: side)
+            .overlay {
+                if let coverImage {
+                    Image(uiImage: coverImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: side, height: side)
+                        .clipShape(RoundedRectangle(cornerRadius: side / 4, style: .continuous))
+                } else {
+                    Image(systemName: "book.closed")
+                        .font(.system(size: side * 0.42, weight: .light))
+                        .foregroundStyle(.white.opacity(0.38))
+                }
+            }
+            .accessibilityHidden(true)
     }
 }

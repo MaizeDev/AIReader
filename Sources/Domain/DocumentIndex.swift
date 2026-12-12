@@ -65,6 +65,14 @@ struct DocumentIndex: Sendable {
         locationsBySentenceID[sentenceID]
     }
 
+    /// 句子所在章节标题，播放条与播放页用来显示当前位置。
+    func chapterTitle(for sentenceID: UUID) -> String? {
+        guard let location = locationsBySentenceID[sentenceID],
+              let document,
+              document.chapters.indices.contains(location.chapterIndex) else { return nil }
+        return document.chapters[location.chapterIndex].title
+    }
+
     /// TXT 目录跳转：章节第一个段落的扁平下标。
     func firstParagraphIndex(ofChapter chapterID: UUID) -> Int? {
         paragraphRangeByChapterID[chapterID]?.lowerBound

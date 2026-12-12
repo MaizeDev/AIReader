@@ -22,6 +22,9 @@ struct BookReaderView: View {
     @State private var activeProgress: ReadingProgress?
     @State private var isShowingBookmarks = false
     @State private var isShowingContents = false
+    @State private var isShowingPlaybackDetail = false
+    /// 迷你播放条与播放详情页共用的 zoom 过渡来源。
+    @Namespace private var playerTransition
     @State private var bookmarkError: String?
     @State private var index = DocumentIndex.empty
     @State private var textPreview: String?
@@ -44,6 +47,9 @@ struct BookReaderView: View {
     @StateObject private var playbackController = ReadingPlaybackController()
 
     private let readiumService = ReadiumPublicationService()
+
+    /// zoom 过渡的配对标识，播放条与播放详情页共用。
+    private static let playerTransitionID = "readingPlayerBar"
 
     private var theme: ReaderTheme {
         ReaderTheme(rawValue: readerThemeRaw) ?? .paper
@@ -106,6 +112,17 @@ struct BookReaderView: View {
         .sheet(isPresented: $isShowingContents) {
             ReadingContentsSheet(chapters: chapters, onSelect: jump(to:))
         }
+        // 播放详情整页覆盖，和 Apple Music 一样从播放条 zoom 展开。
+        .fullScreenCover(isPresented: $isShowingPlaybackDetail) {
+            PlaybackDetailView(
+                controller: playbackController,
+                book: book,
+                index: index,
+                sentences: index.sentences,
+                startingSentenceID: startingSentenceID
+            )
+            .navigationTransition(.zoom(sourceID: Self.playerTransitionID, in: playerTransition))
+        }
         .alert("书签保存失败", isPresented: bookmarkErrorPresented) {
             Button("好", role: .cancel) { bookmarkError = nil }
         } message: {
@@ -138,6 +155,7 @@ struct BookReaderView: View {
             playbackController.onSentenceChange = handleSentenceChange
             playbackController.reloadVoices()
             await loadBook()
+            openDebugPlaybackIfRequested()
         }
     }
 
@@ -148,13 +166,18 @@ struct BookReaderView: View {
         if !index.sentences.isEmpty {
             ReadingPlayerBar(
                 controller: playbackController,
+                book: book,
                 theme: theme,
                 sentences: index.sentences,
-                startingSentenceID: startingSentenceID
+                startingSentenceID: startingSentenceID,
+                chapterTitle: currentChapterTitle,
+                onOpenDetail: { isShowingPlaybackDetail = true }
             )
             .padding(.horizontal, Spacing.playerHorizontal)
             .padding(.top, Spacing.xxs)
             .padding(.bottom, Spacing.playerBottom)
+            // 点播放条展开详情页时的 zoom 起点。
+            .matchedTransitionSource(id: Self.playerTransitionID, in: playerTransition)
         } else if isPreparingSpeechContent {
             HStack(spacing: Spacing.xs) {
                 ProgressView()
@@ -402,6 +425,20 @@ struct BookReaderView: View {
 
     private var chapters: [Chapter] {
         index.document?.chapters ?? []
+    }
+
+    /// 当前朗读句所在章节标题，迷你播放条用它替代作者行。
+    private var currentChapterTitle: String? {
+        guard let sentenceID = playbackController.activeSentenceID ?? startingSentenceID else { return nil }
+        return index.chapterTitle(for: sentenceID)
+    }
+
+    /// 仅用于调试验证：`-AIReaderOpenPlayback` 在打开阅读页后直接弹出播放详情页。
+    private func openDebugPlaybackIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenPlayback") else { return }
+        isShowingPlaybackDetail = true
+        #endif
     }
 
     private var bookFileURL: URL {

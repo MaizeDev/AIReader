@@ -1,228 +1,86 @@
-import Foundation
 import SwiftUI
 
-/// 悬浮朗读条。
+/// 阅读页底部的迷你播放条。
 ///
-/// - 默认收起成一行：上一句 / 播放暂停 / 下一句 / 当前倍速。
-/// - 点倍速芯片展开速度滑块。
-/// - 玻璃只用在控制层（播放条），正文保持实色。
+/// 参考 Apple Music 的悬浮迷你播放条：左侧 1:1 封面缩略图 + 标题/副标题，
+/// 右侧只放播放/暂停与下一句。点左侧信息区打开播放详情页；
+/// 语速、声音、上一句都在详情页里，底部保持一条干净的控制带。
 struct ReadingPlayerBar: View {
     @ObservedObject var controller: ReadingPlaybackController
+    let book: Book
     let theme: ReaderTheme
     let sentences: [Sentence]
     let startingSentenceID: UUID?
+    let chapterTitle: String?
+    let onOpenDetail: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var isExpanded = PlayerBarDebugState.expandedByDefault
 
     var body: some View {
-        VStack(spacing: Spacing.xs) {
-            if let errorMessage = controller.errorMessage {
-                Text(errorMessage)
-                    .font(Typography.playerLabel)
-                    .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Spacing.playerHorizontal + Spacing.xs)
-            }
+        HStack(spacing: 15) {
+            Button(action: onOpenDetail) {
+                HStack(spacing: 12) {
+                    BookCoverThumbnail(book: book, side: 30)
 
-            transportRow
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(book.displayTitle)
+                            .font(.callout)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
 
-            if isExpanded {
-                expandedPanel
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, Spacing.xs)
-        .padding(.bottom, Spacing.playerBottom)
-        // 减少动态效果时不展开/收起动画。
-        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: isExpanded)
-    }
-
-    private var transportRow: some View {
-        // 倍速芯片必须和播放键并排参与布局，不能用 overlay 叠上去，
-        // 否则两者的点击区域会重叠，点「下一句」会误触倍速。
-        GlassEffectContainer(spacing: Spacing.sm) {
-            HStack(spacing: Spacing.sm) {
-                Spacer(minLength: 0)
-
-                Button {
-                    controller.previous()
-                } label: {
-                    Image(systemName: "backward.end.fill")
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .accessibilityLabel("上一句")
-
-                Button {
-                    controller.togglePlayback(sentences: sentences, startingAt: startingSentenceID)
-                } label: {
-                    Image(systemName: playSymbol)
-                }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .tint(theme.accent)
-                .accessibilityLabel(playAccessibilityLabel)
-
-                Button {
-                    controller.next()
-                } label: {
-                    Image(systemName: "forward.end.fill")
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .accessibilityLabel("下一句")
-
-                Spacer(minLength: Spacing.md)
-
-                rateChip
-            }
-            .padding(.horizontal, Spacing.playerHorizontal)
-        }
-    }
-
-    private var rateChip: some View {
-        Button {
-            isExpanded.toggle()
-        } label: {
-            HStack(spacing: Spacing.xxs) {
-                Text(controller.rateLabel)
-                    .font(Typography.playerValue)
-                Image(systemName: "chevron.up")
-                    .font(.caption2.weight(.semibold))
-                    .rotationEffect(.degrees(isExpanded ? 180 : 0))
-            }
-            .padding(.horizontal, Spacing.xxs)
-        }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
-        .controlSize(.large)
-        .accessibilityLabel("朗读速度")
-        .accessibilityValue(controller.speedDescription)
-        .accessibilityHint(isExpanded ? "收起速度调节" : "展开速度调节")
-    }
-
-    /// 展开后的面板：速度与声音同属次要控件，收在同一个玻璃胶囊里。
-    private var expandedPanel: some View {
-        VStack(spacing: Spacing.xs) {
-            speedRow
-
-            if !voiceLanguages.isEmpty {
-                Divider()
-                    .opacity(0.4)
-
-                voiceRow
-            }
-        }
-        .font(Typography.playerLabel)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, Spacing.playerContent + Spacing.xxs)
-        .padding(.vertical, Spacing.xs)
-        .modifier(PlayerSurface(reduceTransparency: reduceTransparency))
-        .padding(.horizontal, Spacing.playerHorizontal)
-    }
-
-    private var speedRow: some View {
-        HStack(spacing: Spacing.sm) {
-            Image(systemName: "tortoise")
-                .accessibilityHidden(true)
-            Slider(
-                value: Binding(
-                    get: { Double(controller.rate) },
-                    set: { controller.setRate(Float($0)) }
-                ),
-                in: Double(SpeechRate.minimum)...Double(SpeechRate.maximum)
-            )
-            .tint(theme.accent)
-            .accessibilityLabel("朗读速度")
-            .accessibilityValue(controller.speedDescription)
-            Image(systemName: "hare")
-                .accessibilityHidden(true)
-            Text(controller.rateLabel)
-                .font(Typography.playerValue)
-                .frame(width: 44, alignment: .trailing)
-        }
-    }
-
-    private var voiceRow: some View {
-        HStack(spacing: Spacing.sm) {
-            Image(systemName: "waveform")
-                .accessibilityHidden(true)
-
-            voiceMenu
-
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var voiceMenu: some View {
-        Menu {
-            ForEach(voiceLanguages, id: \.self) { language in
-                Section(SpeechLanguage.displayName(for: language)) {
-                    ForEach(controller.voices(for: language)) { voice in
-                        Button {
-                            controller.selectVoice(identifier: voice.id, for: language)
-                        } label: {
-                            if controller.isVoiceSelected(voice) {
-                                Label(voice.name, systemImage: "checkmark")
-                            } else {
-                                Text(voice.name)
-                            }
-                        }
+                        Text(subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
+
+                    Spacer(minLength: 0)
                 }
+                .contentShape(Rectangle())
             }
-        } label: {
-            HStack(spacing: Spacing.xxs) {
-                Text(voiceSummary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2.weight(.semibold))
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(book.displayTitle)，\(subtitle)")
+            .accessibilityHint("打开播放详情")
+            .accessibilityAddTraits(.isButton)
+
+            Button {
+                controller.togglePlayback(sentences: sentences, startingAt: startingSentenceID)
+            } label: {
+                Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                    .foregroundStyle(.primary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(.rect)
             }
-        }
-        .accessibilityLabel("朗读声音")
-        .accessibilityValue(voiceSummary)
-        .accessibilityHint("选择这本书使用的中文或英文声音")
-    }
+            .buttonStyle(.plain)
+            .accessibilityLabel(playAccessibilityLabel)
 
-    /// 只列出本书实际出现的语言，并且该语言在系统里确实有可选声音。
-    private var voiceLanguages: [String] {
-        let languages = SpeechLanguage.prefixes(in: sentences.map(\.languageCode))
-        let candidates = languages.isEmpty ? ["zh"] : languages
-        return candidates.filter { !controller.voices(for: $0).isEmpty }
-    }
-
-    private var voiceSummary: String {
-        let multipleLanguages = voiceLanguages.count > 1
-        let names = voiceLanguages.compactMap { language -> String? in
-            guard let voice = controller.selectedVoice(for: language) else { return nil }
-            return multipleLanguages ? "\(SpeechLanguage.displayName(for: language))：\(voice.name)" : voice.name
-        }
-        return names.isEmpty ? "系统默认声音" : names.joined(separator: "  ")
-    }
-
-    /// 降低透明度开启时用实色胶囊代替玻璃，保证对比度。
-    private struct PlayerSurface: ViewModifier {
-        let reduceTransparency: Bool
-
-        func body(content: Content) -> some View {
-            if reduceTransparency {
-                content
-                    .background(.bar, in: Capsule())
-            } else {
-                content.glassEffect(.regular, in: .capsule)
+            Button {
+                controller.next()
+            } label: {
+                Image(systemName: "forward.end.fill")
+                    .foregroundStyle(.primary)
+                    .frame(width: 32, height: 32)
+                    .contentShape(.rect)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("下一句")
         }
+        .padding(.horizontal, 15)
+        .padding(.vertical, Spacing.xs)
+        .frame(maxWidth: .infinity)
+        // 整条可点：Apple Music 的迷你播放条点空白处也会展开播放页，
+        // 只有播放/暂停、下一句两个按钮拦截自己的点击。
+        .contentShape(.rect)
+        .onTapGesture(perform: onOpenDetail)
+        .modifier(MiniPlayerSurface(reduceTransparency: reduceTransparency))
+        // 夜间阅读时播放条也要跟着变暗；纸白跟随系统，暖黄固定浅色。
+        .modifier(ColorSchemeOverride(scheme: theme.chromeColorScheme))
     }
 
-    private var playSymbol: String {
-        controller.isPlaying ? "pause.fill" : "play.fill"
+    private var subtitle: String {
+        if let chapterTitle, !chapterTitle.isEmpty { return chapterTitle }
+        if !book.displayAuthor.isEmpty { return book.displayAuthor }
+        return controller.isPlaying || controller.isPaused ? "正在朗读" : "点击查看播放详情"
     }
 
     private var playAccessibilityLabel: String {
@@ -230,16 +88,30 @@ struct ReadingPlayerBar: View {
         if controller.isPaused { return "继续朗读" }
         return "开始朗读"
     }
-}
 
-/// 仅用于调试验证：`-AIReaderExpandPlayer` 让播放条启动即展开，
-/// 便于在没有 UI 自动化后端时截图检查速度与声音面板。
-private enum PlayerBarDebugState {
-    static var expandedByDefault: Bool {
-        #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("-AIReaderExpandPlayer")
-        #else
-        false
-        #endif
+    /// 只覆盖播放条自身的配色环境，不影响整个 App 的外观。
+    private struct ColorSchemeOverride: ViewModifier {
+        let scheme: ColorScheme?
+
+        func body(content: Content) -> some View {
+            if let scheme {
+                content.environment(\.colorScheme, scheme)
+            } else {
+                content
+            }
+        }
+    }
+
+    /// 降低透明度开启时用实色胶囊代替玻璃，保证对比度。
+    private struct MiniPlayerSurface: ViewModifier {
+        let reduceTransparency: Bool
+
+        func body(content: Content) -> some View {
+            if reduceTransparency {
+                content.background(.bar, in: Capsule())
+            } else {
+                content.glassEffect(.regular, in: .capsule)
+            }
+        }
     }
 }
