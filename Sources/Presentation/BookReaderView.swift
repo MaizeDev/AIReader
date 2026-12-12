@@ -241,6 +241,16 @@ struct BookReaderView: View {
             .disabled(!canAddBookmark)
         }
 
+        if !index.sentences.isEmpty {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    startPlaybackFromVisiblePosition()
+                } label: {
+                    Label("开始朗读", systemImage: "play.circle")
+                }
+            }
+        }
+
         if book.format != .pdf {
             ToolbarItem(placement: .topBarTrailing) {
                 readingSettingsMenu
@@ -625,6 +635,22 @@ struct BookReaderView: View {
             style: .highlight(tint: theme.highlightUIColor)
         )
         epubNavigator.apply(decorations: [decoration], in: "tts")
+    }
+
+    /// 从当前可见位置开始朗读。
+    ///
+    /// 已经在朗读/暂停时先继续当前句，不从头重来；否则按 `startingSentenceID` 起读，
+    /// 它已经优先取用界面上正在看的位置，而不是 4 秒节流后才落盘的旧进度。
+    private func startPlaybackFromVisiblePosition() {
+        let target = startingSentenceID
+        if let activeID = playbackController.activeSentenceID {
+            playbackController.play(sentences: index.sentences, jumpingTo: activeID)
+            return
+        }
+        playbackController.play(
+            sentences: index.sentences,
+            startingAt: target ?? index.sentences.first?.id
+        )
     }
 
     /// 朗读跟随：只在目标句子不在可见区域时跳转，避免每句都拉动用户正在看的位置。
