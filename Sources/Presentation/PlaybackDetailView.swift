@@ -322,7 +322,9 @@ struct PlaybackDetailView: View {
             Text(controller.rateLabel)
                 .font(Typography.playerValue)
                 .foregroundStyle(.white.opacity(0.55))
-                .frame(width: 40, alignment: .trailing)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(width: 44, alignment: .trailing)
         }
     }
 
