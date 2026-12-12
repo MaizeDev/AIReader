@@ -59,6 +59,45 @@ enum LibraryFormatFilter: String, CaseIterable, Identifiable {
     }
 }
 
+/// 书架分组筛选。
+///
+/// 与格式筛选并列：先按分组过滤，再按格式与搜索词过滤，最后排序。
+enum LibraryGroupFilter: Equatable, Hashable {
+    case all
+    case ungrouped
+    case group(UUID)
+
+    /// 从「分组选择」持久化的字符串还原。空字符串、未知格式一律视为全部。
+    static func decode(_ rawValue: String, knownGroupIDs: Set<UUID>) -> LibraryGroupFilter {
+        switch rawValue {
+        case "", "all":
+            return .all
+        case "ungrouped":
+            return .ungrouped
+        default:
+            guard let id = UUID(uuidString: rawValue), knownGroupIDs.contains(id) else { return .all }
+            return .group(id)
+        }
+    }
+
+    /// 写入 `@AppStorage` 的稳定表示。
+    var rawValue: String {
+        switch self {
+        case .all: "all"
+        case .ungrouped: "ungrouped"
+        case .group(let id): id.uuidString
+        }
+    }
+
+    func matches(_ book: Book) -> Bool {
+        switch self {
+        case .all: true
+        case .ungrouped: book.groupID == nil
+        case .group(let id): book.groupID == id
+        }
+    }
+}
+
 /// 书架过滤与排序。
 ///
 /// 抽成纯函数，便于单元测试，也避免把逻辑散落在 View 里。
@@ -67,11 +106,13 @@ enum LibraryFiltering {
         books: [Book],
         searchText: String,
         formatFilter: LibraryFormatFilter,
-        sortOrder: LibrarySortOrder
+        sortOrder: LibrarySortOrder,
+        groupFilter: LibraryGroupFilter = .all
     ) -> [Book] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let filtered = books.filter { book in
+            guard groupFilter.matches(book) else { return false }
             guard formatFilter.matches(book.format) else { return false }
             guard !query.isEmpty else { return true }
             let haystack = [

@@ -7,6 +7,7 @@ struct LibraryView: View {
     @Query(sort: \Book.importedAt, order: .reverse) private var books: [Book]
     @Query private var allProgress: [ReadingProgress]
     @Query private var allBookmarks: [ReadingBookmark]
+    @Query(sort: \ShelfGroup.sortIndex) private var groups: [ShelfGroup]
     @State private var isImporting = false
     @State private var importError: String?
     @State private var pendingBookRemoval: Book?
@@ -15,8 +16,13 @@ struct LibraryView: View {
     @State private var duplicateMessage: String?
     /// 当前有拖拽悬停在其上的书，用于给出轻量的放置反馈。
     @State private var reorderDropTarget: UUID?
+    @State private var isNamingGroup = false
+    @State private var newGroupName = ""
+    @State private var pendingGroupDeletion: ShelfGroup?
     @AppStorage("library.sortOrder") private var sortOrderRaw = LibrarySortOrder.recentlyRead.rawValue
     @AppStorage("library.formatFilter") private var formatFilterRaw = LibraryFormatFilter.all.rawValue
+    /// 当前分组筛选。"all" / "ungrouped" / 分组 UUID。
+    @AppStorage("library.groupFilter") private var groupFilterRaw = LibraryGroupFilter.all.rawValue
 
     private let importService = BookImportService()
     private let columns = [
@@ -69,6 +75,21 @@ struct LibraryView: View {
                 Button("好", role: .cancel) { duplicateMessage = nil }
             } message: {
                 Text(duplicateMessage ?? "")
+            }
+            .alert("新建分组", isPresented: $isNamingGroup) {
+                TextField("分组名称", text: $newGroupName)
+                Button("创建") { createGroup() }
+                Button("取消", role: .cancel) { newGroupName = "" }
+            } message: {
+                Text("分组只影响书架显示，不影响阅读数据。")
+            }
+            .confirmationDialog("删除这个分组？", isPresented: groupDeletionPresented, titleVisibility: .visible) {
+                Button("删除分组", role: .destructive) {
+                    if let pendingGroupDeletion { deleteGroup(pendingGroupDeletion) }
+                }
+                Button("取消", role: .cancel) { pendingGroupDeletion = nil }
+            } message: {
+                Text(groupDeletionMessage)
             }
             .confirmationDialog("移除这本书？", isPresented: removalConfirmationPresented, titleVisibility: .visible) {
                 Button("移除书籍及其阅读数据", role: .destructive) {
@@ -141,6 +162,10 @@ struct LibraryView: View {
                 ContentUnavailableView.search(text: searchText)
             } else {
                 ScrollView {
+                    groupChips
+                        .padding(.horizontal, Spacing.screenMargin)
+                        .padding(.top, Spacing.sm)
+
                     LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.gridRow) {
                         ForEach(visibleBooks) { book in
                             Button {
@@ -155,6 +180,18 @@ struct LibraryView: View {
                                     + (book.displayAuthor.isEmpty ? "" : "，\(book.displayAuthor)")
                             )
                             .contextMenu {
+                                if !groups.isEmpty {
+                                    Section("移入分组") {
+                                        ForEach(groups) { group in
+                                            Button(group.name, systemImage: book.groupID == group.id ? "checkmark" : "books.vertical") {
+                                                assign(book, to: group.id)
+                                            }
+                                        }
+                                        Button("未分类", systemImage: book.groupID == nil ? "checkmark" : "tray") {
+                                            assign(book, to: nil)
+                                        }
+                                    }
+                                }
                                 Button("移除书籍", systemImage: "trash", role: .destructive) {
                                     pendingBookRemoval = book
                                 }
@@ -173,11 +210,128 @@ struct LibraryView: View {
                         }
                     }
                     .padding(.horizontal, Spacing.screenMargin)
-                    .padding(.top, Spacing.lg)
+                    .padding(.top, Spacing.md)
                     .padding(.bottom, Spacing.xl + Spacing.xs)
                 }
             }
         }
+    }
+
+    /// 分组筛选条：全部 / 未分类 / 各分组 + 新建入口。
+    private var groupChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.xs) {
+                groupChip(
+                    title: "全部",
+                    systemImage: "square.grid.2x2",
+                    isSelected: groupFilter == .all
+                ) { groupFilterRaw = LibraryGroupFilter.all.rawValue }
+
+                if !groups.isEmpty {
+                    groupChip(
+                        title: "未分类",
+                        systemImage: "tray",
+                        isSelected: groupFilter == .ungrouped
+                    ) { groupFilterRaw = LibraryGroupFilter.ungrouped.rawValue }
+                }
+
+                ForEach(ShelfGroupRules.sorted(groups)) { group in
+                    groupChip(
+                        title: group.name,
+                        systemImage: "books.vertical",
+                        isSelected: groupFilter == .group(group.id)
+                    ) { groupFilterRaw = LibraryGroupFilter.group(group.id).rawValue }
+                    .contextMenu {
+                        Button("删除分组", systemImage: "trash", role: .destructive) {
+                            pendingGroupDeletion = group
+                        }
+                    }
+                }
+
+                Button {
+                    newGroupName = ""
+                    isNamingGroup = true
+                } label: {
+                    Label("新建分组", systemImage: "plus")
+                        .font(.subheadline)
+                        .labelStyle(.iconOnly)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(Palette.accent)
+                .accessibilityLabel("新建分组")
+            }
+            .padding(.vertical, Spacing.xxs)
+        }
+        .scrollClipDisabled()
+    }
+
+    private func groupChip(
+        title: String,
+        systemImage: String,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline)
+                .lineLimit(1)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .tint(isSelected ? Palette.accent : Palette.secondaryInk)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    private var groupFilter: LibraryGroupFilter {
+        LibraryGroupFilter.decode(groupFilterRaw, knownGroupIDs: Set(groups.map(\.id)))
+    }
+
+    private func assign(_ book: Book, to groupID: UUID?) {
+        book.groupID = groupID
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            importError = error.localizedDescription
+        }
+    }
+
+    private func createGroup() {
+        let name = ShelfGroupRules.uniqueName(newGroupName, existing: groups.map(\.name))
+        let group = ShelfGroup(
+            name: name,
+            sortIndex: ShelfGroupRules.nextSortIndex(for: groups)
+        )
+        modelContext.insert(group)
+        do {
+            try modelContext.save()
+            groupFilterRaw = LibraryGroupFilter.group(group.id).rawValue
+        } catch {
+            modelContext.rollback()
+            importError = error.localizedDescription
+        }
+        newGroupName = ""
+        isNamingGroup = false
+    }
+
+    /// 删除分组只删分组本身，书回到未分类；不删书、进度或书签。
+    private func deleteGroup(_ group: ShelfGroup) {
+        for book in books where book.groupID == group.id {
+            book.groupID = nil
+        }
+        modelContext.delete(group)
+        do {
+            try modelContext.save()
+            if groupFilter == .group(group.id) {
+                groupFilterRaw = LibraryGroupFilter.all.rawValue
+            }
+        } catch {
+            modelContext.rollback()
+            importError = error.localizedDescription
+        }
+        pendingGroupDeletion = nil
     }
 
     private var sortOrder: LibrarySortOrder {
@@ -243,7 +397,8 @@ struct LibraryView: View {
             books: books,
             searchText: searchText,
             formatFilter: formatFilter,
-            sortOrder: sortOrder
+            sortOrder: sortOrder,
+            groupFilter: groupFilter
         )
     }
 
@@ -257,6 +412,20 @@ struct LibraryView: View {
             get: { importError != nil },
             set: { if !$0 { importError = nil } }
         )
+    }
+
+    private var groupDeletionPresented: Binding<Bool> {
+        Binding(
+            get: { pendingGroupDeletion != nil },
+            set: { if !$0 { pendingGroupDeletion = nil } }
+        )
+    }
+
+    private var groupDeletionMessage: String {
+        guard let pendingGroupDeletion else { return "" }
+        let count = ShelfGroupRules.bookCount(in: pendingGroupDeletion.id, books: books)
+        guard count > 0 else { return "分组会消失，书和阅读进度都保留。" }
+        return "分组里的 \(count) 本书会回到「未分类」，书和阅读进度都保留。"
     }
 
     private var removalConfirmationPresented: Binding<Bool> {

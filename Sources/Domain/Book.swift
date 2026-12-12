@@ -30,6 +30,8 @@ final class Book {
     var contentFingerprint: String?
     /// 手动排序位置。`LibrarySortOrder.manual` 按它升序排列；nil 表示还没被手动排过。
     var manualOrder: Int?
+    /// 所属自定义分组；nil 表示未分类。
+    var groupID: UUID?
 
     var format: BookFormat {
         BookFormat(rawValue: formatRawValue) ?? .txt
@@ -56,7 +58,8 @@ final class Book {
         lastOpenedAt: Date? = nil,
         pageCount: Int? = nil,
         contentFingerprint: String? = nil,
-        manualOrder: Int? = nil
+        manualOrder: Int? = nil,
+        groupID: UUID? = nil
     ) {
         self.id = id
         self.title = title
@@ -69,6 +72,7 @@ final class Book {
         self.pageCount = pageCount
         self.contentFingerprint = contentFingerprint
         self.manualOrder = manualOrder
+        self.groupID = groupID
     }
 }
 
@@ -123,6 +127,30 @@ final class ReadingBookmark {
         self.title = title
         self.sourceLocator = sourceLocator
         self.positionIndex = positionIndex
+        self.createdAt = createdAt
+    }
+}
+
+/// 用户自定义书架分组。
+///
+/// 一本书最多属于一个分组；分组只是书架的视图，不影响阅读数据。
+@Model
+final class ShelfGroup {
+    @Attribute(.unique) var id: UUID
+    var name: String
+    /// 分组在书架上的显示顺序，升序。
+    var sortIndex: Int
+    var createdAt: Date
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        sortIndex: Int = 0,
+        createdAt: Date = .now
+    ) {
+        self.id = id
+        self.name = name
+        self.sortIndex = sortIndex
         self.createdAt = createdAt
     }
 }
