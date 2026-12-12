@@ -1,0 +1,110 @@
+import Foundation
+
+/// 书架排序方式。
+enum LibrarySortOrder: String, CaseIterable, Identifiable {
+    case recentlyRead
+    case recentlyImported
+    case title
+    case author
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .recentlyRead: "最近阅读"
+        case .recentlyImported: "最近导入"
+        case .title: "书名"
+        case .author: "作者"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .recentlyRead: "clock"
+        case .recentlyImported: "arrow.down.circle"
+        case .title: "textformat.abc"
+        case .author: "person"
+        }
+    }
+}
+
+/// 书架格式筛选。
+enum LibraryFormatFilter: String, CaseIterable, Identifiable {
+    case all
+    case epub
+    case pdf
+    case txt
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "全部"
+        case .epub: "EPUB"
+        case .pdf: "PDF"
+        case .txt: "TXT"
+        }
+    }
+
+    func matches(_ format: BookFormat) -> Bool {
+        switch self {
+        case .all: true
+        case .epub: format == .epub
+        case .pdf: format == .pdf
+        case .txt: format == .txt
+        }
+    }
+}
+
+/// 书架过滤与排序。
+///
+/// 抽成纯函数，便于单元测试，也避免把逻辑散落在 View 里。
+enum LibraryFiltering {
+    static func apply(
+        books: [Book],
+        searchText: String,
+        formatFilter: LibraryFormatFilter,
+        sortOrder: LibrarySortOrder
+    ) -> [Book] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let filtered = books.filter { book in
+            guard formatFilter.matches(book.format) else { return false }
+            guard !query.isEmpty else { return true }
+            let haystack = [
+                book.displayTitle,
+                book.displayAuthor,
+                book.title,
+                book.author,
+            ]
+            return haystack.contains { $0.localizedStandardContains(query) }
+        }
+
+        switch sortOrder {
+        case .recentlyRead:
+            // 读过的书按最近打开时间排在前面；从未打开的书整体靠后，内部按导入时间排。
+            let read = filtered
+                .filter { $0.lastOpenedAt != nil }
+                .sorted { ($0.lastOpenedAt ?? .distantPast) > ($1.lastOpenedAt ?? .distantPast) }
+            let unread = filtered
+                .filter { $0.lastOpenedAt == nil }
+                .sorted { $0.importedAt > $1.importedAt }
+            return read + unread
+        case .recentlyImported:
+            return filtered.sorted { $0.importedAt > $1.importedAt }
+        case .title:
+            return filtered.sorted {
+                $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
+            }
+        case .author:
+            return filtered.sorted { lhs, rhs in
+                let lhsAuthor = lhs.displayAuthor
+                let rhsAuthor = rhs.displayAuthor
+                // 没有作者的书排在最后。
+                if lhsAuthor.isEmpty != rhsAuthor.isEmpty { return !lhsAuthor.isEmpty }
+                if lhsAuthor.isEmpty { return lhs.importedAt > rhs.importedAt }
+                return lhsAuthor.localizedStandardCompare(rhsAuthor) == .orderedAscending
+            }
+        }
+    }
+}

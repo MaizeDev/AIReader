@@ -13,6 +13,8 @@ struct LibraryView: View {
     @State private var selectedBook: Book?
     @State private var searchText = ""
     @State private var duplicateMessage: String?
+    @AppStorage("library.sortOrder") private var sortOrderRaw = LibrarySortOrder.recentlyRead.rawValue
+    @AppStorage("library.formatFilter") private var formatFilterRaw = LibraryFormatFilter.all.rawValue
 
     private let importService = BookImportService()
     private let columns = [
@@ -44,6 +46,10 @@ struct LibraryView: View {
                     }
                     .tint(Palette.accent)
                     .accessibilityHint("从文件中选择 EPUB、PDF 或 TXT")
+                }
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    libraryOptionsMenu
                 }
             }
             .fileImporter(
@@ -116,7 +122,20 @@ struct LibraryView: View {
 
     private var bookshelf: some View {
         Group {
-            if visibleBooks.isEmpty {
+            if visibleBooks.isEmpty, isEmptyDueToFilter {
+                ContentUnavailableView {
+                    Label("没有符合筛选的书", systemImage: "line.3.horizontal.decrease.circle")
+                } description: {
+                    Text("换个格式筛选，或清除搜索关键词。")
+                } actions: {
+                    Button("显示全部") {
+                        formatFilterRaw = LibraryFormatFilter.all.rawValue
+                        searchText = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Palette.accent)
+                }
+            } else if visibleBooks.isEmpty {
                 ContentUnavailableView.search(text: searchText)
             } else {
                 ScrollView {
@@ -148,15 +167,50 @@ struct LibraryView: View {
         }
     }
 
+    private var sortOrder: LibrarySortOrder {
+        LibrarySortOrder(rawValue: sortOrderRaw) ?? .recentlyRead
+    }
+
+    private var formatFilter: LibraryFormatFilter {
+        LibraryFormatFilter(rawValue: formatFilterRaw) ?? .all
+    }
+
+    /// 排序与格式筛选，状态持久化在 AppStorage 里。
+    private var libraryOptionsMenu: some View {
+        Menu {
+            Picker("排序方式", selection: $sortOrderRaw) {
+                ForEach(LibrarySortOrder.allCases) { order in
+                    Label(order.title, systemImage: order.systemImage).tag(order.rawValue)
+                }
+            }
+            .pickerStyle(.inline)
+
+            Divider()
+
+            Picker("只看格式", selection: $formatFilterRaw) {
+                ForEach(LibraryFormatFilter.allCases) { filter in
+                    Text(filter.title).tag(filter.rawValue)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("排序与筛选", systemImage: "line.3.horizontal.decrease.circle")
+        }
+        .accessibilityHint("调整书架排序方式，或只显示某种格式")
+    }
+
     private var visibleBooks: [Book] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return books
-            .filter { book in
-                query.isEmpty || book.title.localizedStandardContains(query) || book.author.localizedStandardContains(query)
-            }
-            .sorted {
-                ($0.lastOpenedAt ?? $0.importedAt) > ($1.lastOpenedAt ?? $1.importedAt)
-            }
+        LibraryFiltering.apply(
+            books: books,
+            searchText: searchText,
+            formatFilter: formatFilter,
+            sortOrder: sortOrder
+        )
+    }
+
+    /// 当前筛选条件下是否有被隐藏的书，用于给出「筛选后为空」的提示。
+    private var isEmptyDueToFilter: Bool {
+        !books.isEmpty && visibleBooks.isEmpty
     }
 
     private var importErrorPresented: Binding<Bool> {

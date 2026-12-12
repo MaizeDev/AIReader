@@ -1,0 +1,157 @@
+import XCTest
+
+@testable import AIReader
+
+@MainActor
+final class LibraryFilteringTests: XCTestCase {
+    private func makeBook(
+        title: String,
+        author: String = "",
+        format: BookFormat = .epub,
+        importedAt: Date = .now,
+        lastOpenedAt: Date? = nil
+    ) -> Book {
+        Book(
+            title: title,
+            author: author,
+            format: format,
+            storedFileName: "\(UUID().uuidString).\(format.rawValue)",
+            importedAt: importedAt,
+            lastOpenedAt: lastOpenedAt
+        )
+    }
+
+    private func daysAgo(_ days: Int) -> Date {
+        Calendar.current.date(byAdding: .day, value: -days, to: .now) ?? .now
+    }
+
+    // MARK: - 格式筛选
+
+    func testFormatFilterKeepsOnlyMatchingFormat() {
+        let books = [
+            makeBook(title: "甲", format: .epub),
+            makeBook(title: "乙", format: .pdf),
+            makeBook(title: "丙", format: .txt),
+        ]
+
+        let pdfOnly = LibraryFiltering.apply(
+            books: books,
+            searchText: "",
+            formatFilter: .pdf,
+            sortOrder: .recentlyImported
+        )
+
+        XCTAssertEqual(pdfOnly.map(\.title), ["乙"])
+    }
+
+    func testAllFilterKeepsEverything() {
+        let books = [
+            makeBook(title: "甲", format: .epub),
+            makeBook(title: "乙", format: .pdf),
+        ]
+
+        XCTAssertEqual(
+            LibraryFiltering.apply(books: books, searchText: "", formatFilter: .all, sortOrder: .title).count,
+            2
+        )
+    }
+
+    // MARK: - 搜索
+
+    func testSearchMatchesDisplayedTitleAfterCleanup() {
+        // 原始书名带丛书括号，展示名去掉括号；两者都应可检索。
+        let book = makeBook(title: "卡拉马佐夫兄弟（中国翻译家译丛）")
+
+        XCTAssertEqual(
+            LibraryFiltering.apply(books: [book], searchText: "卡拉马佐夫", formatFilter: .all, sortOrder: .title).count,
+            1
+        )
+        XCTAssertEqual(
+            LibraryFiltering.apply(books: [book], searchText: "中国翻译家", formatFilter: .all, sortOrder: .title).count,
+            1
+        )
+        XCTAssertTrue(
+            LibraryFiltering.apply(books: [book], searchText: "不存在的书名", formatFilter: .all, sortOrder: .title).isEmpty
+        )
+    }
+
+    func testSearchMatchesFirstAuthor() {
+        let book = makeBook(title: "某书", author: "（俄）陀思妥耶夫斯基著 耿济之译")
+
+        XCTAssertEqual(
+            LibraryFiltering.apply(books: [book], searchText: "陀思妥耶夫斯基", formatFilter: .all, sortOrder: .title).count,
+            1
+        )
+    }
+
+    func testSearchAndFormatFilterCombine() {
+        let books = [
+            makeBook(title: "投资战略", format: .pdf),
+            makeBook(title: "投资战略笔记", format: .txt),
+        ]
+
+        let result = LibraryFiltering.apply(
+            books: books,
+            searchText: "投资",
+            formatFilter: .txt,
+            sortOrder: .title
+        )
+
+        XCTAssertEqual(result.map(\.title), ["投资战略笔记"])
+    }
+
+    // MARK: - 排序
+
+    func testRecentlyReadPutsOpenedBooksFirst() {
+        let neverOpened = makeBook(title: "没读过", importedAt: daysAgo(1))
+        let oldRead = makeBook(title: "很久前读过", importedAt: daysAgo(10), lastOpenedAt: daysAgo(5))
+        let justRead = makeBook(title: "刚读过", importedAt: daysAgo(20), lastOpenedAt: daysAgo(1))
+
+        let sorted = LibraryFiltering.apply(
+            books: [neverOpened, oldRead, justRead],
+            searchText: "",
+            formatFilter: .all,
+            sortOrder: .recentlyRead
+        )
+
+        XCTAssertEqual(sorted.map(\.title), ["刚读过", "很久前读过", "没读过"])
+    }
+
+    func testRecentlyImportedSortsByImportDate() {
+        let newer = makeBook(title: "新", importedAt: daysAgo(1))
+        let older = makeBook(title: "旧", importedAt: daysAgo(9))
+
+        XCTAssertEqual(
+            LibraryFiltering.apply(books: [older, newer], searchText: "", formatFilter: .all, sortOrder: .recentlyImported)
+                .map(\.title),
+            ["新", "旧"]
+        )
+    }
+
+    func testTitleSortUsesDisplayTitle() {
+        let books = [
+            makeBook(title: "B 书"),
+            makeBook(title: "A 书（某丛书）"),
+        ]
+
+        XCTAssertEqual(
+            LibraryFiltering.apply(books: books, searchText: "", formatFilter: .all, sortOrder: .title).map(\.displayTitle),
+            ["A 书", "B 书"]
+        )
+    }
+
+    func testAuthorSortPutsUnknownAuthorsLast() {
+        let withAuthorB = makeBook(title: "乙", author: "张三")
+        let withAuthorA = makeBook(title: "甲", author: "李四")
+        let noAuthor = makeBook(title: "丙")
+
+        let sorted = LibraryFiltering.apply(
+            books: [withAuthorB, noAuthor, withAuthorA],
+            searchText: "",
+            formatFilter: .all,
+            sortOrder: .author
+        )
+
+        XCTAssertEqual(sorted.map(\.title), ["甲", "乙", "丙"])
+    }
+}
