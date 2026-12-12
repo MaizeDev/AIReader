@@ -366,17 +366,7 @@ struct PlaybackDetailView: View {
             Spacer(minLength: Spacing.xs)
 
             Menu {
-                ForEach(controller.voices(for: language)) { voice in
-                    Button {
-                        controller.selectVoice(identifier: voice.id, for: language)
-                    } label: {
-                        if controller.isVoiceSelected(voice) {
-                            Label(voice.menuTitle, systemImage: "checkmark")
-                        } else {
-                            Text(voice.menuTitle)
-                        }
-                    }
-                }
+                menuContent(for: language)
             } label: {
                 HStack(spacing: Spacing.xxs) {
                     Text(controller.selectedVoice(for: language)?.menuTitle ?? "系统默认")
@@ -394,6 +384,51 @@ struct PlaybackDetailView: View {
         }
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.sm)
+    }
+
+    /// 声音菜单：先给一个「系统默认」，再按引擎分节。
+    ///
+    /// 只有一个引擎时不分节，避免日志式的一层套一层；接上开源模型后，
+    /// 同一个语言下系统声音与本地模型声音会各自成组，方便对比试听。
+    @ViewBuilder
+    private func menuContent(for language: String) -> some View {
+        let engines = SpeechVoiceCatalog.engines(in: controller.voices(for: language))
+
+        Button {
+            controller.selectVoice(identifier: nil, for: language)
+        } label: {
+            if controller.isUsingDefaultVoice(for: language) {
+                Label("系统默认", systemImage: "checkmark")
+            } else {
+                Text("系统默认")
+            }
+        }
+
+        if engines.count > 1 {
+            ForEach(engines, id: \.self) { engine in
+                Section(engine.displayName) {
+                    ForEach(controller.voices(for: language, engine: engine)) { voice in
+                        voiceButton(voice, language: language)
+                    }
+                }
+            }
+        } else {
+            ForEach(controller.voices(for: language)) { voice in
+                voiceButton(voice, language: language)
+            }
+        }
+    }
+
+    private func voiceButton(_ voice: SpeechVoice, language: String) -> some View {
+        Button {
+            controller.selectVoice(identifier: voice.id, for: language)
+        } label: {
+            if controller.isVoiceSelected(voice) {
+                Label(voice.menuTitle, systemImage: "checkmark")
+            } else {
+                Text(voice.menuTitle)
+            }
+        }
     }
 
     // MARK: - 派生数据

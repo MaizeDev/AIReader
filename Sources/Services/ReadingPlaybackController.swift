@@ -163,6 +163,16 @@ final class ReadingPlaybackController: ObservableObject {
         SpeechVoiceCatalog.voices(matching: languagePrefix, in: availableVoices)
     }
 
+    /// 某个引擎下、某种语言可选的声音。
+    func voices(for languagePrefix: String, engine: SpeechEngine) -> [SpeechVoice] {
+        SpeechVoiceCatalog.voices(for: engine, matching: languagePrefix, in: availableVoices)
+    }
+
+    /// 是否没有明确选择声音（交给系统按语言挑）。
+    func isUsingDefaultVoice(for languagePrefix: String) -> Bool {
+        preferences.voiceIdentifier(for: languagePrefix) == nil
+    }
+
     /// 某种语言当前实际会使用的声音（用户选择 → 该语言最高音质）。
     func selectedVoice(for languagePrefix: String) -> SpeechVoice? {
         SpeechVoiceCatalog.resolvedVoice(

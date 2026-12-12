@@ -118,3 +118,41 @@ final class SpeechVoiceMergeTests: XCTestCase {
         XCTAssertEqual(SpeechVoiceCatalog.merging(scanned, into: []), scanned)
     }
 }
+
+@MainActor
+final class DefaultVoiceSelectionTests: XCTestCase {
+    private func makeDefaults() -> UserDefaults {
+        let suiteName = "AIReaderTests.default.\(UUID().uuidString)"
+        return UserDefaults(suiteName: suiteName) ?? .standard
+    }
+
+    func testNoStoredIdentifierMeansSystemDefault() {
+        let defaults = makeDefaults()
+        let controller = ReadingPlaybackController(preferencesStore: SpeechPreferencesStore(defaults: defaults))
+
+        XCTAssertTrue(controller.isUsingDefaultVoice(for: "zh"))
+
+        controller.selectVoice(identifier: "com.apple.ttsbundle.Ting-Ting", for: "zh")
+        XCTAssertFalse(controller.isUsingDefaultVoice(for: "zh"))
+        XCTAssertTrue(controller.isUsingDefaultVoice(for: "en"))
+
+        // 选回系统默认后，该项在菜单里重新打勾。
+        controller.selectVoice(identifier: nil, for: "zh")
+        XCTAssertTrue(controller.isUsingDefaultVoice(for: "zh"))
+    }
+
+    func testEngineScopedVoiceQueryOnlyReturnsThatEngine() {
+        let voices = [
+            SpeechVoice(id: "a", name: "Meijia", languageCode: "zh-CN", quality: .standard),
+            SpeechVoice(id: "b", name: "Kokoro", languageCode: "zh-CN", quality: .standard, engine: .sherpaONNX),
+        ]
+        let controller = ReadingPlaybackController(
+            preferencesStore: SpeechPreferencesStore(defaults: makeDefaults()),
+            voices: voices
+        )
+
+        XCTAssertEqual(controller.voices(for: "zh", engine: .sherpaONNX).map(\.name), ["Kokoro"])
+        XCTAssertEqual(controller.voices(for: "zh", engine: .appleSystem).map(\.name), ["Meijia"])
+        XCTAssertTrue(controller.voices(for: "zh", engine: .remoteServer).isEmpty)
+    }
+}

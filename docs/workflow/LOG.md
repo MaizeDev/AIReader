@@ -311,3 +311,8 @@
 - 状态来自 `ReadingPlaybackController.isCurrentSentenceCached()`，与真正朗读时查缓存走同一个键，不会出现「界面说已缓存、播放却重新合成」。
 - VoiceOver 在朗读进度里一并读出缓存状态。
 - 验证：`./scripts/verify.sh` 构建成功，129 项测试全部通过（复用已有的缓存键与控制器测试）。模拟器打开播放详情页，进度行完整显示「橙皮之下 · 1 ... 现场合成 第 1 / 25 句」，没有被挤断行。
+
+## 2026-12-13 — 声音菜单按引擎分节并补「系统默认」项
+- 原先菜单只能从具体声音里选，没有「交回系统按语言挑」的选项；接上第二个引擎后，系统声音和模型声音也会混成一列。
+- `ReadingPlaybackController` 增加 `voices(for:engine:)` 与 `isUsingDefaultVoice(for:)`；`PlaybackDetailView.menuContent(for:)` 先给「系统默认」项（当前选择为默认时打勾），再按引擎分节，只有一个引擎时不加标题。
+- 验证：`./scripts/verify.sh` 构建成功，131 项单元测试全部通过（新增 2 项：系统默认项状态、按引擎取声音）。模拟器打开播放详情页无回归；菜单展开态没有 UI 自动化点击验证。
