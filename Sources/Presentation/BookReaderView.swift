@@ -345,12 +345,24 @@ struct BookReaderView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 ForEach(index.paragraphs.indices, id: \.self) { paragraphIndex in
-                    Text(attributedText(for: index.paragraphs[paragraphIndex]))
+                    let paragraph = index.paragraphs[paragraphIndex]
+                    Text(attributedText(for: paragraph))
                         .font(Typography.readerBody(size: baseFontSize * fontScale))
                         .foregroundStyle(theme.foreground)
                         .lineSpacing(readerLineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
+                        // 从正文直接开读：长按段落可选中「从这里朗读」。
+                        .contextMenu {
+                            if let firstSentenceID = paragraph.sentences.first?.id {
+                                Button("从这里朗读", systemImage: "play.circle") {
+                                    playbackController.play(
+                                        sentences: index.sentences,
+                                        jumpingTo: firstSentenceID
+                                    )
+                                }
+                            }
+                        }
                         .id(paragraphIndex)
                 }
             }

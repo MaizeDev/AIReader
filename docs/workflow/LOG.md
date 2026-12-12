@@ -322,3 +322,9 @@
 - `ReadingPlaybackController` 新增 `replayCurrent()`（取消当前发音后从当前句重新朗读，暂停态也会重启）与 `play(sentences:jumpingTo:)`（跳到队列内指定句子并朗读，未知 ID 忽略）。
 - 播放详情页走带行加第四个按钮「重读本句」（`arrow.counterclockwise`），行间距从 `xl` 收到 `md`，四个按钮在 iPhone 17 Pro Max 宽度下不挤。
 - 验证：`./scripts/verify.sh` 构建成功，138 项单元测试全部通过（新增 `PlaybackTransportTests` 7 项，覆盖起点、重读、暂停态重读、空队列、跳句、未知句、无缓存时现场合成）。模拟器截图确认四钮一行排布正常；按钮触控没有 UI 自动化验证。
+
+## 2026-12-13 — 从正文段落开始朗读（TXT）
+- 之前只能在播放条/播放详情页里按「下一句」慢慢走到目标位置，没有「从这一段开始读」的入口。
+- TXT 阅读页每段加上 `.contextMenu`「从这里朗读」，调用新的 `play(sentences:jumpingTo:)` 从该段第一句开始朗读；段落没有句子时不出菜单项。
+- 保留 `.textSelection(.enabled)`：长按仍可选中文字，松开后出现系统菜单，其中包含「从这里朗读」。
+- 验证：`./scripts/verify.sh` 构建成功，138 项测试全部通过。模拟器进入 TXT 阅读页布局无回归；长按菜单需要真实触控，本机没有 idb，未实际点击验证。
