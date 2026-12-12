@@ -150,8 +150,12 @@ final class ReadingPlaybackController: ObservableObject {
     // MARK: - 声音选择
 
     /// 扫描系统声音。只在阅读页出现时调用，避免每次朗读都枚举。
-    func reloadVoices() {
-        availableVoices = SystemSpeechVoiceService.installedVoices()
+    ///
+    /// 枚举放到后台任务：首次访问语音资源可能较慢，不能挡住阅读页首帧。
+    /// 扫描失败或返回空（系统还没装任何增强声音）时保留已有列表。
+    func reloadVoices() async {
+        let scanned = await SystemSpeechVoiceService.installedVoicesInBackground()
+        availableVoices = SpeechVoiceCatalog.merging(scanned, into: availableVoices)
     }
 
     /// 某种语言可选的声音，已按音质与名称排序。

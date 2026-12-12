@@ -29,12 +29,17 @@
 3. `AppleSystemTTSProvider.providerID` 与缓存键常量统一到 `SpeechEngine`。
 4. `./scripts/verify.sh` 构建成功、125 项测试通过；真实双引擎切换仍待引擎接入。
 
+## 2026-12-13 声音目录改为后台扫描（本轮）
+1. 系统声音枚举从阅读页 `.task` 的主线程同步调用改为后台任务，且在正文加载完成后再扫描。
+2. `reloadVoices()` 改 `async`；新增 `SpeechVoiceCatalog.merging`，空扫描不清空已有声音。
+3. `./scripts/verify.sh` 构建成功、129 项测试通过；首帧耗时未用 Instruments 量化。
+
 ## 当前状态
 - 阶段：Phase 1（阅读器 MVP）主体完成，Phase 2（本地 TTS 与播放器）已接入系统 TTS，等待 iPhone 14 Pro 实机验收。
 - 产品决策：已确认。
 - 仓库：`main` 跟踪 `origin/main`；检查时工作区干净，分支与远端同步。
 - iOS App：原生书架搜索、格式筛选与四种排序、书籍移除、三种格式阅读入口和书签、TXT 章节目录/常见中文编码/阅读设置、EPUB 阅读外观/书目信息/封面导入、PDF 首页缩略封面、TXT/PDF/EPUB 系统逐句朗读、朗读声音选择与语速记忆、Apple Music 风格迷你播放条与播放详情页、音频中断恢复及锁屏媒体控制已搭建。
-- 最近记录的验证基线（2026-12-13 本轮复跑）：`./scripts/verify.sh` 构建成功、125 个单元测试通过（此前基线为 80、86、101、106、119）。本轮获得完整磁盘权限后 SwiftPM/CoreSimulator 均可用，前几轮的沙箱缓存失败不再复现。
+- 最近记录的验证基线（2026-12-13 本轮复跑）：`./scripts/verify.sh` 构建成功、129 个单元测试通过（此前基线为 80、86、101、106、119、125）。本轮获得完整磁盘权限后 SwiftPM/CoreSimulator 均可用，前几轮的沙箱缓存失败不再复现。
 - Mac Server：未创建。
 - 模型：iOS 开源模型未评估；M1 Pro 已跑通 Qwen3-TTS 0.6B 8-bit 短句生成，尚未听评/稳定性评估。
 

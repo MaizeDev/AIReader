@@ -145,6 +145,19 @@ enum SpeechVoiceCatalog {
         Self.voices(matching: languagePrefix, in: voices.filter { $0.engine == engine })
     }
 
+    /// 合并新扫描到的声音：同一 engine + identifier 以新扫描结果为准，其余保留。
+    ///
+    /// 阅读页可能在两次扫描之间有选择过声音；合并而不是整体替换，避免正在播放的
+    /// 句子里那个声音突然从菜单消失。
+    static func merging(_ scanned: [SpeechVoice], into existing: [SpeechVoice]) -> [SpeechVoice] {
+        guard !scanned.isEmpty else { return existing }
+        var result = existing.filter { voice in
+            !scanned.contains { $0.id == voice.id && $0.engine == voice.engine }
+        }
+        result.append(contentsOf: scanned)
+        return result
+    }
+
     /// 按引擎分组，保持引擎枚举顺序，只返回确实有声音的引擎。
     static func engines(in voices: [SpeechVoice]) -> [SpeechEngine] {
         SpeechEngine.allCases.filter { engine in

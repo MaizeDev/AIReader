@@ -74,3 +74,47 @@ final class SpeechEngineTests: XCTestCase {
         XCTAssertEqual(voice.engine, .appleSystem)
     }
 }
+
+@MainActor
+final class SpeechVoiceMergeTests: XCTestCase {
+    private func voice(_ id: String, name: String, engine: SpeechEngine = .appleSystem) -> SpeechVoice {
+        SpeechVoice(id: id, name: name, languageCode: "zh-CN", quality: .standard, engine: engine)
+    }
+
+    func testEmptyScanKeepsExistingVoices() {
+        // 系统语音资源还没准备好时扫描结果为空，不能把已经选好的声音列表清掉。
+        let existing = [voice("a", name: "Meijia"), voice("b", name: "Tingting")]
+        XCTAssertEqual(SpeechVoiceCatalog.merging([], into: existing), existing)
+    }
+
+    func testScanReplacesMatchingVoiceAndAppendsNewOnes() {
+        let existing = [
+            voice("a", name: "Meijia"),
+            voice("gone", name: "已卸载声音"),
+        ]
+        let scanned = [
+            voice("a", name: "Meijia"),
+            voice("c", name: "Kokoro", engine: .sherpaONNX),
+        ]
+
+        let merged = SpeechVoiceCatalog.merging(scanned, into: existing)
+
+        XCTAssertEqual(merged.map(\.id), ["gone", "a", "c"])
+        XCTAssertEqual(merged.last?.engine, .sherpaONNX)
+    }
+
+    func testSameIdentifierOnAnotherEngineIsNotDeduplicated() {
+        let existing = [voice("shared", name: "Meijia")]
+        let scanned = [voice("shared", name: "Kokoro", engine: .sherpaONNX)]
+
+        let merged = SpeechVoiceCatalog.merging(scanned, into: existing)
+
+        XCTAssertEqual(merged.count, 2)
+        XCTAssertEqual(Set(merged.map(\.engine)), [.appleSystem, .sherpaONNX])
+    }
+
+    func testMergeIntoEmptyListJustAdoptsScan() {
+        let scanned = [voice("a", name: "Meijia")]
+        XCTAssertEqual(SpeechVoiceCatalog.merging(scanned, into: []), scanned)
+    }
+}

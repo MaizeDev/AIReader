@@ -299,3 +299,9 @@
 - `SpeechVoiceCatalog` 增加按引擎筛选（`voices(for:matching:in:)`）与「有声音的引擎列表」（`engines(in:)`）；`SpeechVoice.menuTitle` 给非系统声音补上引擎后缀，避免同名混淆。
 - `AppleSystemTTSProvider.providerID` 改为引用 `SpeechEngine.appleSystem.providerID`，播放详情页声音菜单改用 `menuTitle`。
 - 验证：`./scripts/verify.sh` 构建成功，125 项单元测试全部通过（新增 `SpeechEngineTests` 6 项，含「providerID 与缓存键常量一致」）。模拟器打开播放详情页，声音仍显示 "Meijia"，菜单未因改造出现回归；还没有第二个引擎可测。
+
+## 2026-12-13 — 声音目录改为后台扫描
+- 阅读页 `.task` 里原来是同步 `AVSpeechSynthesisVoice.speechVoices()`，首次触发语音资源索引时会挡住阅读页首帧（与用户报过的启动黑屏是同一类问题）。
+- `SystemSpeechVoiceService.installedVoicesInBackground()` 在后台任务里完成枚举，只把 Sendable 的值模型带回主线程；`ReadingPlaybackController.reloadVoices()` 改为 `async`，且在 `loadBook()` 之后才调用。
+- `SpeechVoiceCatalog.merging(_:into:)`：空扫描结果保留原列表（系统语音资源未就绪时不会把菜单清空），同 engine + identifier 以新结果为准，其它引擎的同名 identifier 不会被误删。
+- 验证：`./scripts/verify.sh` 构建成功，129 项单元测试全部通过（新增 4 项合并测试）。模拟器进入阅读页正常，播放条与正文无回归；首帧耗时未用 Instruments 量化。

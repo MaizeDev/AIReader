@@ -6,6 +6,8 @@ import AVFoundation
 /// 之后的筛选、排序、持久化都在纯数据上完成。
 @MainActor
 enum SystemSpeechVoiceService {
+    /// 系统声音目录。约几十毫秒到数百毫秒（首次可能触发语音资源索引），
+    /// 不要在阅读页 `task` 里同步调用；用 `installedVoicesInBackground()`。
     static func installedVoices() -> [SpeechVoice] {
         AVSpeechSynthesisVoice.speechVoices().map { voice in
             SpeechVoice(
@@ -24,5 +26,12 @@ enum SystemSpeechVoiceService {
         case .enhanced: .enhanced
         default: .standard
         }
+    }
+
+    /// 在后台任务里扫描，只把 Sendable 的值模型交回主线程。
+    static func installedVoicesInBackground() async -> [SpeechVoice] {
+        await Task.detached(priority: .userInitiated) {
+            await MainActor.run { installedVoices() }
+        }.value
     }
 }

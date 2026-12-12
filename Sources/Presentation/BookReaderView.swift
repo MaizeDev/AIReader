@@ -160,8 +160,9 @@ struct BookReaderView: View {
             applyDebugMarginIfRequested()
             prepareProgress()
             playbackController.onSentenceChange = handleSentenceChange
-            playbackController.reloadVoices()
             await loadBook()
+            // 声音目录不参与首屏布局：等正文出来再去后台扫描，避免首帧被枚举语音资源卡住。
+            await playbackController.reloadVoices()
             openDebugPlaybackIfRequested()
         }
     }
