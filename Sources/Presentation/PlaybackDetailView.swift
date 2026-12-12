@@ -244,6 +244,10 @@ struct PlaybackDetailView: View {
                 Text(chapterTitle ?? "全书")
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                // 音频缓存状态：让用户一眼看出这一句是离线可播还是现场合成。
+                Label(cacheStatusLabel, systemImage: cacheStatusSymbol)
+                    .labelStyle(.titleAndIcon)
+                    .lineLimit(1)
                 Text(positionLabel)
                     .monospacedDigit()
             }
@@ -252,7 +256,15 @@ struct PlaybackDetailView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("朗读进度")
-        .accessibilityValue("\(chapterTitle ?? "全书")，\(positionLabel)")
+        .accessibilityValue("\(chapterTitle ?? "全书")，\(positionLabel)，\(cacheStatusLabel)")
+    }
+
+    private var cacheStatusLabel: String {
+        controller.isCurrentSentenceCached() ? "已缓存" : "现场合成"
+    }
+
+    private var cacheStatusSymbol: String {
+        controller.isCurrentSentenceCached() ? "arrow.down.circle.fill" : "waveform"
     }
 
     // MARK: - 走带控制

@@ -34,6 +34,11 @@
 2. `reloadVoices()` 改 `async`；新增 `SpeechVoiceCatalog.merging`，空扫描不清空已有声音。
 3. `./scripts/verify.sh` 构建成功、129 项测试通过；首帧耗时未用 Instruments 量化。
 
+## 2026-12-13 播放详情页缓存状态（本轮）
+1. 播放详情页进度行右侧显示当前句是「已缓存」还是「现场合成」，VoiceOver 一并朗读。
+2. 状态与朗读前查缓存共用同一个键，界面不会与播放行为不一致。
+3. `./scripts/verify.sh` 构建成功、129 项测试通过；模拟器确认该行单行显示不挤压。
+
 ## 当前状态
 - 阶段：Phase 1（阅读器 MVP）主体完成，Phase 2（本地 TTS 与播放器）已接入系统 TTS，等待 iPhone 14 Pro 实机验收。
 - 产品决策：已确认。

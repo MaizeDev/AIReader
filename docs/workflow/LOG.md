@@ -305,3 +305,9 @@
 - `SystemSpeechVoiceService.installedVoicesInBackground()` 在后台任务里完成枚举，只把 Sendable 的值模型带回主线程；`ReadingPlaybackController.reloadVoices()` 改为 `async`，且在 `loadBook()` 之后才调用。
 - `SpeechVoiceCatalog.merging(_:into:)`：空扫描结果保留原列表（系统语音资源未就绪时不会把菜单清空），同 engine + identifier 以新结果为准，其它引擎的同名 identifier 不会被误删。
 - 验证：`./scripts/verify.sh` 构建成功，129 项单元测试全部通过（新增 4 项合并测试）。模拟器进入阅读页正常，播放条与正文无回归；首帧耗时未用 Instruments 量化。
+
+## 2026-12-13 — 播放详情页显示本句音频缓存状态
+- 缓存层有了，但用户在界面上看不出来「这一句是离线可播的缓存，还是每次现场合成」。播放详情页进度行右侧加了一个小标签：命中缓存显示「已缓存」+ `arrow.down.circle.fill`，否则「现场合成」+ `waveform`。
+- 状态来自 `ReadingPlaybackController.isCurrentSentenceCached()`，与真正朗读时查缓存走同一个键，不会出现「界面说已缓存、播放却重新合成」。
+- VoiceOver 在朗读进度里一并读出缓存状态。
+- 验证：`./scripts/verify.sh` 构建成功，129 项测试全部通过（复用已有的缓存键与控制器测试）。模拟器打开播放详情页，进度行完整显示「橙皮之下 · 1 ... 现场合成 第 1 / 25 句」，没有被挤断行。
