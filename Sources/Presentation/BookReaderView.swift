@@ -14,6 +14,7 @@ struct BookReaderView: View {
     @Bindable var book: Book
     @AppStorage("reader.fontScale") private var fontScale = 1.0
     @AppStorage("reader.lineSpacing") private var readerLineSpacing = 9.0
+    @AppStorage("reader.margin") private var readerMarginRaw = ReaderMargin.default.rawValue
     @AppStorage("reader.theme") private var readerThemeRaw = ReaderTheme.paper.rawValue
     @ScaledMetric(relativeTo: .body) private var baseFontSize = 20.0
     @Query private var allReadingProgress: [ReadingProgress]
@@ -53,6 +54,11 @@ struct BookReaderView: View {
 
     private var theme: ReaderTheme {
         ReaderTheme(rawValue: readerThemeRaw) ?? .paper
+    }
+
+    /// 左右留白偏好：TXT 直接参与排版，PDF 作为页面两侧留白。
+    private var readerMargin: ReaderMargin {
+        ReaderMargin.resolved(readerMarginRaw)
     }
 
     private var readingProgress: ReadingProgress? {
@@ -151,6 +157,7 @@ struct BookReaderView: View {
         }
         .task(id: book.id) {
             applyDebugThemeIfRequested()
+            applyDebugMarginIfRequested()
             prepareProgress()
             playbackController.onSentenceChange = handleSentenceChange
             playbackController.reloadVoices()
@@ -252,6 +259,18 @@ struct BookReaderView: View {
                 Slider(value: lineSpacingBinding, in: 4...20, step: 1)
                     .accessibilityLabel("行距")
             }
+            Section {
+                Picker("左右留白", selection: marginBinding) {
+                    ForEach(ReaderMargin.allCases) { option in
+                        Text(option.title).tag(option.rawValue)
+                    }
+                }
+            } header: {
+                Text("左右留白")
+            } footer: {
+                // EPUB 的实际版式由发布者样式决定，这里只对 TXT 与 PDF 生效。
+                Text("作用于 TXT 与 PDF；EPUB 的排版由书籍自身样式控制。")
+            }
             Section("阅读底色") {
                 Picker("阅读底色", selection: themeBinding) {
                     ForEach(ReaderTheme.allCases) { themeOption in
@@ -274,7 +293,8 @@ struct BookReaderView: View {
                 url: bookFileURL,
                 pageIndex: $activePDFPageIndex,
                 highlight: pdfHighlight,
-                theme: theme
+                theme: theme,
+                horizontalMargin: readerMargin.horizontal
             )
             .scrollEdgeEffectStyle(.soft, for: .top)
             .onChange(of: activePDFPageIndex) { _, newValue in
@@ -308,7 +328,7 @@ struct BookReaderView: View {
                         .lineSpacing(readerLineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
-                        .padding(.horizontal, Spacing.readerHorizontal)
+                        .padding(.horizontal, readerMargin.horizontal)
                         .padding(.top, Spacing.readerTop)
                         .padding(.bottom, textBottomPadding)
                 }
@@ -334,7 +354,7 @@ struct BookReaderView: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, Spacing.readerHorizontal)
+            .padding(.horizontal, readerMargin.horizontal)
             .padding(.top, Spacing.readerTop)
             .padding(.bottom, textBottomPadding)
         }
@@ -395,20 +415,24 @@ struct BookReaderView: View {
         )
     }
 
+    private var marginBinding: Binding<String> {
+        Binding(
+            get: { readerMargin.rawValue },
+            set: {
+                readerMarginRaw = $0
+                updateEPUBPreferences()
+            }
+        )
+    }
+
     private func updateEPUBPreferences() {
         epubNavigator?.submitPreferences(
             EPUBPreferences(
                 fontSize: fontScale,
-                lineHeight: epubLineHeight,
+                lineHeight: ReaderTypographyRules.epubLineHeight(forPointSpacing: readerLineSpacing),
                 theme: theme.readiumTheme
             )
         )
-    }
-
-    /// TXT 行距是点数，EPUB 行高是倍数：把 4…20pt 映射到约 1.1…2.0 倍，两者观感一致。
-    private var epubLineHeight: Double {
-        let normalized = min(max((readerLineSpacing - 4) / 16, 0), 1)
-        return 1.1 + normalized * 0.9
     }
 
     private var bookmarkErrorPresented: Binding<Bool> {
@@ -480,6 +504,16 @@ struct BookReaderView: View {
         let rawValue = arguments[arguments.index(after: flagIndex)]
         guard let theme = ReaderTheme(rawValue: rawValue) else { return }
         readerThemeRaw = theme.rawValue
+        #endif
+    }
+
+    /// 仅用于调试验证：`-AIReaderMargin wide` 强制切换左右留白，方便截图对比三种边距。
+    private func applyDebugMarginIfRequested() {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flagIndex = arguments.firstIndex(of: "-AIReaderMargin"),
+              arguments.index(after: flagIndex) < arguments.endIndex else { return }
+        readerMarginRaw = ReaderMargin.resolved(arguments[arguments.index(after: flagIndex)]).rawValue
         #endif
     }
 
@@ -650,7 +684,7 @@ struct BookReaderView: View {
                     for: url,
                     savedLocation: readingProgress?.sourceLocator,
                     fontSize: fontScale,
-                    lineHeight: epubLineHeight,
+                    lineHeight: ReaderTypographyRules.epubLineHeight(forPointSpacing: readerLineSpacing),
                     theme: theme.readiumTheme
                 )
                 epubNavigator = session.navigator

@@ -258,3 +258,12 @@
 - `./scripts/verify.sh`：构建成功，45 个单元测试全部通过。
 - 模拟器（iPhone 17 Pro Max / iOS 26.5）逐项截图确认书架、详情、TXT/PDF/EPUB 阅读页、暖黄/夜间主题。
 - 仍未在 iPhone 14 Pro 实机验收；EPUB 高亮精度、PDF 扫描件、锁屏与耳机控制仍需真机确认。
+
+## 2026-12-13 — 阅读页左右留白设置
+- 规格里 P0 写了「字体、字号、行距、主题和边距设置」，此前只缺边距。本轮补上窄 / 标准 / 宽三档左右留白，存入 `reader.margin`，跨书、跨 App 重启保持。
+- 新增 `Sources/Domain/ReaderMargins.swift`：`ReaderMargin` 值模型（rawValue 稳定、未知值退回标准档、VoiceOver 描述）。
+- 新增 `Sources/Domain/ReaderTypographyRules.swift`：把「行距点数 → EPUB 行高倍数」从视图里挪出来，改为可测试的纯函数。
+- `BookReaderView`：TXT 正文与预览的水平内边距改用该设置；设置菜单新增「左右留白」分段；新增 DEBUG 参数 `-AIReaderMargin narrow|standard|wide`。
+- `PDFReaderView`：`pageBreakMargins` 左右值改为由 `horizontalMargin` 传入，缩放重算跟着留白走，保证页面仍「刚好放进内容区域」。
+- 首次尝试把留白同步给 Readium 的 `EPUBPreferences.pageMargins`，需要在 `EPUBPreferences` 里新增构造参数并重新构建工程；模拟器验证时 EPUB 正文整体消失（该 build 里 EPUB 也走了 TXT 分支）。为避免在没有实机验收的情况下改动已验收过的 EPUB 阅读路径，已撤回该改动，EPUB 仍由发布者样式控制版式，菜单里注明「作用于 TXT 与 PDF」。
+- 验证：`./scripts/verify.sh` 构建成功，86 项单元测试全部通过（新增 `ReaderTypographyRulesTests` 6 项）。模拟器（iPhone 17 Pro Max / iOS 26.5）安装新构建后，用 `-AIReaderMargin` 截取窄 / 标准 / 宽三档，正文左右留白按 16 / 24 / 36 点变化，播放条与工具栏不受影响；PDF 留白未截图验证（书架上没有 PDF 样本）。EPUB 与实机观感仍未验证。

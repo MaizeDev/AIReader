@@ -47,6 +47,8 @@ struct PDFReaderView: UIViewRepresentable {
     @Binding var pageIndex: Int
     let highlight: PDFHighlight?
     let theme: ReaderTheme
+    /// 页面左右留白，与 TXT / EPUB 共用同一份阅读设置。
+    var horizontalMargin: CGFloat = Spacing.readerHorizontal
 
     func makeCoordinator() -> Coordinator {
         Coordinator(pageIndex: $pageIndex)
@@ -75,7 +77,7 @@ struct PDFReaderView: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.attach(pdfView)
         container.onLayout = {
-            context.coordinator.applyLayout(fontSize: nil)
+            context.coordinator.applyLayout(horizontalMargin: horizontalMargin)
         }
         coordinator.go(to: pageIndex)
         coordinator.applyHighlight(highlight, color: theme.highlightUIColor)
@@ -90,7 +92,7 @@ struct PDFReaderView: UIViewRepresentable {
             container.backgroundColor = theme.backgroundUIColor
             pdfView.backgroundColor = theme.backgroundUIColor
         }
-        coordinator.applyLayout(fontSize: nil)
+        coordinator.applyLayout(horizontalMargin: horizontalMargin)
         coordinator.go(to: pageIndex)
         coordinator.applyHighlight(highlight, color: theme.highlightUIColor)
     }
@@ -121,21 +123,22 @@ struct PDFReaderView: UIViewRepresentable {
             }
         }
 
-        /// 内容内边距：左右留出阅读边距，上下留一点页间距。
-        private static let contentInsets = UIEdgeInsets(
-            top: Spacing.xs,
-            left: Spacing.md,
-            bottom: Spacing.xs,
-            right: Spacing.md
-        )
+        /// 上下留一点页间距；左右由阅读设置里的留白决定。
+        private static let verticalBreakMargin: CGFloat = Spacing.xs
 
         /// 按当前视图尺寸把页面缩放到「刚好放进内容区域」。
         ///
         /// 只用 `pageBreakMargins` 控制左右留白，不再叠加 `contentInset`，
         /// 否则可用宽度会被扣两次，页面右侧被裁掉。
-        func applyLayout(fontSize: CGFloat?) {
+        func applyLayout(horizontalMargin: CGFloat) {
             guard let pdfView, let document = pdfView.document, document.pageCount > 0 else { return }
-            let insets = Self.contentInsets
+            let side = max(horizontalMargin, 0)
+            let insets = UIEdgeInsets(
+                top: Self.verticalBreakMargin,
+                left: side,
+                bottom: Self.verticalBreakMargin,
+                right: side
+            )
             if pdfView.pageBreakMargins != insets {
                 pdfView.pageBreakMargins = insets
             }
