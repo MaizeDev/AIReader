@@ -10,12 +10,14 @@ final class ReadingPlaybackController: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var isPaused = false
     @Published private(set) var activeSentenceID: UUID?
-    @Published private(set) var rate: Float = 0.5
+    @Published private(set) var rate: Float
     @Published private(set) var errorMessage: String?
+    /// 当前系统可用的声音。阅读页出现时扫描一次；增强音质下载完成后下次进入即可见。
+    @Published private(set) var availableVoices: [SpeechVoice] = []
 
     /// 倍速显示。AVSpeechSynthesizer 的 0.5 是正常语速，对应 1.0x。
     var rateLabel: String {
-        String(format: "%.1fx", rate / 0.5)
+        SpeechRate.label(rate)
     }
 
     /// 供 VoiceOver 朗读的速度描述。
@@ -32,6 +34,8 @@ final class ReadingPlaybackController: ObservableObject {
     var onPlaybackStateChange: (() -> Void)?
 
     private let provider: any TTSProvider
+    private let preferencesStore: SpeechPreferencesStore
+    @Published private var preferences: SpeechPreferences
     private(set) var sentences: [Sentence] = []
     private var currentIndex = 0
     /// 本次进入阅读页时的起点，用于锁屏恢复。
@@ -40,8 +44,17 @@ final class ReadingPlaybackController: ObservableObject {
     private var nowPlayingTitle = ""
     private var nowPlayingAuthor = ""
 
-    init(provider: any TTSProvider = AppleSystemTTSProvider()) {
+    init(
+        provider: any TTSProvider = AppleSystemTTSProvider(),
+        preferencesStore: SpeechPreferencesStore = SpeechPreferencesStore(),
+        voices: [SpeechVoice] = []
+    ) {
         self.provider = provider
+        self.preferencesStore = preferencesStore
+        let preferences = preferencesStore.load()
+        self.preferences = preferences
+        self.rate = preferences.rate
+        self.availableVoices = voices
         provider.onDidFinish = { [weak self] in
             self?.advanceAfterCurrentSentence()
         }
@@ -123,7 +136,42 @@ final class ReadingPlaybackController: ObservableObject {
     }
 
     func setRate(_ value: Float) {
-        rate = min(max(value, 0.4), 0.7)
+        let clamped = SpeechRate.clamped(value)
+        guard clamped != rate else { return }
+        rate = clamped
+        preferences.setRate(clamped)
+        preferencesStore.save(preferences)
+    }
+
+    // MARK: - 声音选择
+
+    /// 扫描系统声音。只在阅读页出现时调用，避免每次朗读都枚举。
+    func reloadVoices() {
+        availableVoices = SystemSpeechVoiceService.installedVoices()
+    }
+
+    /// 某种语言可选的声音，已按音质与名称排序。
+    func voices(for languagePrefix: String) -> [SpeechVoice] {
+        SpeechVoiceCatalog.voices(matching: languagePrefix, in: availableVoices)
+    }
+
+    /// 某种语言当前实际会使用的声音（用户选择 → 该语言最高音质）。
+    func selectedVoice(for languagePrefix: String) -> SpeechVoice? {
+        SpeechVoiceCatalog.resolvedVoice(
+            for: languagePrefix,
+            storedIdentifier: preferences.voiceIdentifier(for: languagePrefix),
+            in: availableVoices
+        )
+    }
+
+    func isVoiceSelected(_ voice: SpeechVoice) -> Bool {
+        selectedVoice(for: voice.languagePrefix)?.id == voice.id
+    }
+
+    /// 选中某个声音；传 nil 恢复该语言默认声音。下一句开始生效。
+    func selectVoice(identifier: String?, for languagePrefix: String) {
+        preferences.setVoiceIdentifier(identifier, for: languagePrefix)
+        preferencesStore.save(preferences)
     }
 
     /// 上一句/下一句只取消当前发音，不关闭音频会话，避免句间出现空档并反复打断其他 App。
@@ -224,8 +272,20 @@ final class ReadingPlaybackController: ObservableObject {
             sentenceID: sentence.id,
             text: sentence.originalText,
             languageCode: sentence.languageCode,
-            rate: rate
+            rate: rate,
+            voiceIdentifier: voiceIdentifier(for: sentence.languageCode)
         ))
+    }
+
+    /// 句子的朗读声音：用户为这门语言选的声音；声音列表还没扫描时直接交给系统按 identifier 解析。
+    private func voiceIdentifier(for languageCode: String) -> String? {
+        let stored = preferences.voiceIdentifier(for: languageCode)
+        guard !availableVoices.isEmpty else { return stored }
+        return SpeechVoiceCatalog.resolvedVoice(
+            for: languageCode,
+            storedIdentifier: stored,
+            in: availableVoices
+        )?.id
     }
 
     private func advanceAfterCurrentSentence() {

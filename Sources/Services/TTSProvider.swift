@@ -6,6 +6,8 @@ struct TTSRequest: Sendable {
     let text: String
     let languageCode: String
     let rate: Float
+    /// 用户在朗读设置里选中的声音；nil 时按语言取系统默认声音。
+    var voiceIdentifier: String?
 }
 
 @MainActor
@@ -54,8 +56,14 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
             return
         }
         let utterance = AVSpeechUtterance(string: request.text)
-        utterance.voice = AVSpeechSynthesisVoice(language: voiceLanguage(for: request.languageCode))
-        utterance.rate = min(max(request.rate, 0.4), 0.7)
+        // 选中的声音可能已被系统删除（例如增强音质被卸载），此时退回语言默认声音。
+        if let identifier = request.voiceIdentifier,
+           let voice = AVSpeechSynthesisVoice(identifier: identifier) {
+            utterance.voice = voice
+        } else {
+            utterance.voice = AVSpeechSynthesisVoice(language: voiceLanguage(for: request.languageCode))
+        }
+        utterance.rate = SpeechRate.clamped(request.rate)
         synthesizer.speak(utterance)
     }
 

@@ -1,5 +1,14 @@
 # 工作日志
 
+## 2026-12-12 — 朗读声音选择与语速记忆
+- 按路线图 Phase 2 的「模型管理」方向做了第一步：把系统 TTS 的声音变成可选择、可持久化的设置，为后续接入开源引擎留出同一套偏好模型。
+- 新增 `Sources/Domain/SpeechSettings.swift`：`SpeechRate`（0.4–0.7 收敛到 0.05 档位、倍速标签）、`SpeechVoice`/`SpeechVoiceQuality` 值模型、`SpeechVoiceCatalog`（按语言筛选、同一 identifier 去重、音质降序）、`SpeechLanguage`（语言前缀归一与展示名）、`SpeechPreferences` 与 `SpeechPreferencesStore`（UserDefaults 持久化）。
+- 新增 `Sources/Services/SystemSpeechVoiceService.swift`：把非 Sendable 的 `AVSpeechSynthesisVoice` 一次性转成值模型，避免跨隔离域传递。
+- `TTSRequest` 增加 `voiceIdentifier`；`AppleSystemTTSProvider` 优先使用选中声音，声音已被系统删除时退回语言默认声音，语速走 `SpeechRate.clamped`。
+- `ReadingPlaybackController` 记住语速与每种语言的选中声音；保存的声音失效时自动退回该语言最高音质；声音列表未扫描时仍使用保存的 identifier。`BookReaderView` 在进入阅读页时扫描一次系统声音。
+- `ReadingPlayerBar` 展开面板改为一个玻璃胶囊：速度滑块 + 分隔线 + 声音菜单（只列本书实际出现且系统有声音的语言）；新增 DEBUG 启动参数 `-AIReaderExpandPlayer`，便于没有 UI 自动化后端时截取展开态。
+- 验证：`./scripts/verify.sh` 构建成功；单元测试 71 项通过（新增 17 项，覆盖语速收敛、语言前缀、声音排序去重、失效声音回退、偏好持久化与朗读请求参数）。模拟器（iPhone 17 Pro Max / iOS 26.5）截图确认展开面板在纸白与夜间主题下布局正常、声音菜单显示系统声音 "Meijia"。未在 iPhone 14 Pro 检查观感，也未听评不同声音的实际音质。
+
 ## 2026-12-12 — 开发顺序与技术决策状态校准
 - 按既定路线图确认当前尚未越过 iPhone 14 Pro 实机验收关口；真实 EPUB/PDF/TXT 阅读、朗读、锁屏/耳机、外观与可访问性，以及 Qwen3-TTS 听评和持续运行测试仍待实际设备验证。
 - 校准 `PROGRESS.md`：分支当前与 `origin/main` 同步；54 项测试是最近一次提交记录中的结果，上轮沙箱复跑未完成。

@@ -136,6 +136,7 @@ struct BookReaderView: View {
             applyDebugThemeIfRequested()
             prepareProgress()
             playbackController.onSentenceChange = handleSentenceChange
+            playbackController.reloadVoices()
             await loadBook()
         }
     }

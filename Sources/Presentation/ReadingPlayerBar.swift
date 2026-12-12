@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 /// 悬浮朗读条。
@@ -13,7 +14,7 @@ struct ReadingPlayerBar: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var isExpanded = false
+    @State private var isExpanded = PlayerBarDebugState.expandedByDefault
 
     var body: some View {
         VStack(spacing: Spacing.xs) {
@@ -28,7 +29,7 @@ struct ReadingPlayerBar: View {
             transportRow
 
             if isExpanded {
-                speedRow
+                expandedPanel
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
@@ -106,6 +107,26 @@ struct ReadingPlayerBar: View {
         .accessibilityHint(isExpanded ? "收起速度调节" : "展开速度调节")
     }
 
+    /// 展开后的面板：速度与声音同属次要控件，收在同一个玻璃胶囊里。
+    private var expandedPanel: some View {
+        VStack(spacing: Spacing.xs) {
+            speedRow
+
+            if !voiceLanguages.isEmpty {
+                Divider()
+                    .opacity(0.4)
+
+                voiceRow
+            }
+        }
+        .font(Typography.playerLabel)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, Spacing.playerContent + Spacing.xxs)
+        .padding(.vertical, Spacing.xs)
+        .modifier(PlayerSurface(reduceTransparency: reduceTransparency))
+        .padding(.horizontal, Spacing.playerHorizontal)
+    }
+
     private var speedRow: some View {
         HStack(spacing: Spacing.sm) {
             Image(systemName: "tortoise")
@@ -115,7 +136,7 @@ struct ReadingPlayerBar: View {
                     get: { Double(controller.rate) },
                     set: { controller.setRate(Float($0)) }
                 ),
-                in: 0.4...0.7
+                in: Double(SpeechRate.minimum)...Double(SpeechRate.maximum)
             )
             .tint(theme.accent)
             .accessibilityLabel("朗读速度")
@@ -126,12 +147,64 @@ struct ReadingPlayerBar: View {
                 .font(Typography.playerValue)
                 .frame(width: 44, alignment: .trailing)
         }
-        .font(Typography.playerLabel)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, Spacing.playerContent + Spacing.xxs)
-        .padding(.vertical, Spacing.xs)
-        .modifier(PlayerSurface(reduceTransparency: reduceTransparency))
-        .padding(.horizontal, Spacing.playerHorizontal)
+    }
+
+    private var voiceRow: some View {
+        HStack(spacing: Spacing.sm) {
+            Image(systemName: "waveform")
+                .accessibilityHidden(true)
+
+            voiceMenu
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var voiceMenu: some View {
+        Menu {
+            ForEach(voiceLanguages, id: \.self) { language in
+                Section(SpeechLanguage.displayName(for: language)) {
+                    ForEach(controller.voices(for: language)) { voice in
+                        Button {
+                            controller.selectVoice(identifier: voice.id, for: language)
+                        } label: {
+                            if controller.isVoiceSelected(voice) {
+                                Label(voice.name, systemImage: "checkmark")
+                            } else {
+                                Text(voice.name)
+                            }
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: Spacing.xxs) {
+                Text(voiceSummary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+        }
+        .accessibilityLabel("朗读声音")
+        .accessibilityValue(voiceSummary)
+        .accessibilityHint("选择这本书使用的中文或英文声音")
+    }
+
+    /// 只列出本书实际出现的语言，并且该语言在系统里确实有可选声音。
+    private var voiceLanguages: [String] {
+        let languages = SpeechLanguage.prefixes(in: sentences.map(\.languageCode))
+        let candidates = languages.isEmpty ? ["zh"] : languages
+        return candidates.filter { !controller.voices(for: $0).isEmpty }
+    }
+
+    private var voiceSummary: String {
+        let multipleLanguages = voiceLanguages.count > 1
+        let names = voiceLanguages.compactMap { language -> String? in
+            guard let voice = controller.selectedVoice(for: language) else { return nil }
+            return multipleLanguages ? "\(SpeechLanguage.displayName(for: language))：\(voice.name)" : voice.name
+        }
+        return names.isEmpty ? "系统默认声音" : names.joined(separator: "  ")
     }
 
     /// 降低透明度开启时用实色胶囊代替玻璃，保证对比度。
@@ -156,5 +229,17 @@ struct ReadingPlayerBar: View {
         if controller.isPlaying { return "暂停朗读" }
         if controller.isPaused { return "继续朗读" }
         return "开始朗读"
+    }
+}
+
+/// 仅用于调试验证：`-AIReaderExpandPlayer` 让播放条启动即展开，
+/// 便于在没有 UI 自动化后端时截图检查速度与声音面板。
+private enum PlayerBarDebugState {
+    static var expandedByDefault: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-AIReaderExpandPlayer")
+        #else
+        false
+        #endif
     }
 }
