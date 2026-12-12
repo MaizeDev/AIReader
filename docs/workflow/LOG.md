@@ -316,3 +316,9 @@
 - 原先菜单只能从具体声音里选，没有「交回系统按语言挑」的选项；接上第二个引擎后，系统声音和模型声音也会混成一列。
 - `ReadingPlaybackController` 增加 `voices(for:engine:)` 与 `isUsingDefaultVoice(for:)`；`PlaybackDetailView.menuContent(for:)` 先给「系统默认」项（当前选择为默认时打勾），再按引擎分节，只有一个引擎时不加标题。
 - 验证：`./scripts/verify.sh` 构建成功，131 项单元测试全部通过（新增 2 项：系统默认项状态、按引擎取声音）。模拟器打开播放详情页无回归；菜单展开态没有 UI 自动化点击验证。
+
+## 2026-12-13 — 播放详情页「重读本句」
+- 之前听不清一句只能点两次「上一句」（第二次还会覆盖暂停态），没有直接从当前句重来的入口。
+- `ReadingPlaybackController` 新增 `replayCurrent()`（取消当前发音后从当前句重新朗读，暂停态也会重启）与 `play(sentences:jumpingTo:)`（跳到队列内指定句子并朗读，未知 ID 忽略）。
+- 播放详情页走带行加第四个按钮「重读本句」（`arrow.counterclockwise`），行间距从 `xl` 收到 `md`，四个按钮在 iPhone 17 Pro Max 宽度下不挤。
+- 验证：`./scripts/verify.sh` 构建成功，138 项单元测试全部通过（新增 `PlaybackTransportTests` 7 项，覆盖起点、重读、暂停态重读、空队列、跳句、未知句、无缓存时现场合成）。模拟器截图确认四钮一行排布正常；按钮触控没有 UI 自动化验证。

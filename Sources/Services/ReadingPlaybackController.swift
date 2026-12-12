@@ -192,6 +192,26 @@ final class ReadingPlaybackController: ObservableObject {
         preferencesStore.save(preferences)
     }
 
+    /// 从当前句重新朗读（用于"没听清，重来这一句"）。暂停状态下也会重新开始。
+    func replayCurrent() {
+        guard !sentences.isEmpty, sentences.indices.contains(currentIndex) else { return }
+        provider.cancel()
+        isPaused = false
+        speakCurrentSentence()
+    }
+
+    /// 跳到指定句子并立即朗读。只接受本队列里的句子，未知 ID 忽略。
+    func play(sentences: [Sentence], jumpingTo sentenceID: UUID) {
+        guard let index = sentences.firstIndex(where: { $0.id == sentenceID }) else { return }
+        provider.cancel()
+        self.sentences = sentences
+        errorMessage = nil
+        currentIndex = index
+        sessionStartSentenceID = sentenceID
+        isPaused = false
+        speakCurrentSentence()
+    }
+
     /// 上一句/下一句只取消当前发音，不关闭音频会话，避免句间出现空档并反复打断其他 App。
     func next() {
         guard !sentences.isEmpty else { return }

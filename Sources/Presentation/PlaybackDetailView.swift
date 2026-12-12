@@ -270,7 +270,7 @@ struct PlaybackDetailView: View {
     // MARK: - 走带控制
 
     private var transport: some View {
-        HStack(spacing: Spacing.xl) {
+        HStack(spacing: Spacing.md) {
             transportButton(symbol: "backward.end.fill", label: "上一句") {
                 controller.previous()
             }
@@ -290,6 +290,11 @@ struct PlaybackDetailView: View {
 
             transportButton(symbol: "forward.end.fill", label: "下一句") {
                 controller.next()
+            }
+
+            // 「重读本句」：听不清时不用连点两次上一句。
+            transportButton(symbol: "arrow.counterclockwise", label: "重读本句") {
+                controller.replayCurrent()
             }
         }
         .frame(maxWidth: .infinity)
