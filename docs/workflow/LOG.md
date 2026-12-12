@@ -1,5 +1,31 @@
 # 工作日志
 
+## 2026-12-12 — 迷你播放条重做与 Apple Music 风格播放详情页
+
+用户先把「现在的 player bar 太抽象、完全是个 BUG」当成主线，又给了两个 Apple Music 底部播放条参考工程（`AppleMusicBottombarSwiftUI`、`Apple Music Player Bottom Bar Transiltion`），要求点播放条能进播放详情页。
+
+## 迷你播放条（`9b5baaf`）
+- `ReadingPlayerBar` 重写为 Apple Music 结构：1:1 封面缩略图 + 书名/章节两行 + 右侧播放/暂停与下一句，整条可点即展开详情，只有两个按钮拦截自己的点击。
+- 新增 `BookCoverThumbnail`（`BookCoverArtwork.swift`）：固定 1:1 裁切，无封面时用占位色加小书本图标，并给 `BookCoverArtwork` 加 `showsFormatBadge`，避免小尺寸下角标盖住封面。
+- 夜间阅读时播放条跟随深色外观（`ReaderTheme.chromeColorScheme`），暖黄固定浅色，纸白跟随系统；降低透明度时仍用实色胶囊。
+
+## 播放详情页（新增 `PlaybackDetailView.swift`）
+- 从播放条用 `fullScreenCover` 打开，配 `.navigationTransition(.zoom)` + `matchedTransitionSource`，对齐 Apple Music 的展开过渡。
+- 整页固定深色外观，背景取封面平均色做自上而下渐变（新增 `CoverColorSampler`），再压一层暗色与顶部暗角保证白字对比度；无封面时同一渐变兼作占位封面底。
+- 内容：大封面（播放/暂停时 0.92↔1.0 缩放，减少动态效果时不动画）、书名 + 作者、当前句预览、进度胶囊 + 章节与「第 x / y 句」、上一句/播放/下一句、语速滑块、按语言的声音菜单。
+- 顶部抓手可下拉关闭（超过 120pt 或预测位移超过 240pt），左上角另有 chevron 关闭按钮，两者都有 VoiceOver 标签。
+- `DocumentIndex` 增加 `chapterTitle(for:)`，播放条与播放详情页共用章节标题；`ReadingPlaybackController.currentIndex` 改为 `@Published` 供页面观察。
+
+## 语言识别修复（`2877dc4`）
+- 截图暴露的真 bug：中文书里出现匈牙利语声音（Tünde），因为语言是逐句识别，短标题会被判错。
+- 改为先算整本书主导语言，段落短于 20 字符时沿用它，长段落才重新识别。
+- `Sentence.segmentationVersion` 升到 2，旧缓存自动失效。新增 `SentenceLanguageTests`（5 项）。
+
+## 验证
+- `./scripts/verify.sh`：构建成功，80 项单元测试全部通过（新增 `SentenceLanguageTests` 5 项、`CoverColorSamplerTests` 4 项）。
+- 模拟器（iPhone 17 Pro Max / iOS 26.5）截图确认：TXT 示例书与带橙色封面的 EPUB 在纸白、夜间主题下的迷你播放条，播放详情页一屏放下全部控件，橙色封面取色渐变下白字清晰。
+- 未验证：iPhone 14 Pro 实机观感；zoom 过渡与下拉关闭的实际动画（本机无 idb，无法点击）；播放态封面缩放；Dynamic Type 放大后的滚动表现；iPad 分栏下的封面宽度。
+
 ## 2026-12-12 — 朗读声音选择与语速记忆
 - 按路线图 Phase 2 的「模型管理」方向做了第一步：把系统 TTS 的声音变成可选择、可持久化的设置，为后续接入开源引擎留出同一套偏好模型。
 - 新增 `Sources/Domain/SpeechSettings.swift`：`SpeechRate`（0.4–0.7 收敛到 0.05 档位、倍速标签）、`SpeechVoice`/`SpeechVoiceQuality` 值模型、`SpeechVoiceCatalog`（按语言筛选、同一 identifier 去重、音质降序）、`SpeechLanguage`（语言前缀归一与展示名）、`SpeechPreferences` 与 `SpeechPreferencesStore`（UserDefaults 持久化）。
