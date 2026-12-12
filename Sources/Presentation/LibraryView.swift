@@ -19,6 +19,8 @@ struct LibraryView: View {
     @State private var isNamingGroup = false
     @State private var newGroupName = ""
     @State private var pendingGroupDeletion: ShelfGroup?
+    /// 正在改名的分组；非 nil 时弹出改名输入框。
+    @State private var groupBeingRenamed: ShelfGroup?
     @AppStorage("library.sortOrder") private var sortOrderRaw = LibrarySortOrder.recentlyRead.rawValue
     @AppStorage("library.formatFilter") private var formatFilterRaw = LibraryFormatFilter.all.rawValue
     /// 当前分组筛选。"all" / "ungrouped" / 分组 UUID。
@@ -82,6 +84,14 @@ struct LibraryView: View {
                 Button("取消", role: .cancel) { newGroupName = "" }
             } message: {
                 Text("分组只影响书架显示，不影响阅读数据。")
+            }
+            .alert("重命名分组", isPresented: renamePresented) {
+                TextField("分组名称", text: $newGroupName)
+                Button("保存") { applyGroupRename() }
+                Button("取消", role: .cancel) {
+                    groupBeingRenamed = nil
+                    newGroupName = ""
+                }
             }
             .confirmationDialog("删除这个分组？", isPresented: groupDeletionPresented, titleVisibility: .visible) {
                 Button("删除分组", role: .destructive) {
@@ -242,6 +252,19 @@ struct LibraryView: View {
                         isSelected: groupFilter == .group(group.id)
                     ) { groupFilterRaw = LibraryGroupFilter.group(group.id).rawValue }
                     .contextMenu {
+                        Button("重命名分组", systemImage: "pencil") {
+                            renameGroup(group)
+                        }
+                        if groups.count > 1 {
+                            Menu("调整顺序", systemImage: "arrow.up.arrow.down") {
+                                Button("最前", systemImage: "arrow.up.to.line") {
+                                    reorderGroup(group, to: .front)
+                                }
+                                Button("最后", systemImage: "arrow.down.to.line") {
+                                    reorderGroup(group, to: .back)
+                                }
+                            }
+                        }
                         Button("删除分组", systemImage: "trash", role: .destructive) {
                             pendingGroupDeletion = group
                         }
@@ -290,6 +313,46 @@ struct LibraryView: View {
 
     private func assign(_ book: Book, to groupID: UUID?) {
         book.groupID = groupID
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            importError = error.localizedDescription
+        }
+    }
+
+    private func renameGroup(_ group: ShelfGroup) {
+        newGroupName = group.name
+        groupBeingRenamed = group
+    }
+
+    private func applyGroupRename() {
+        guard let group = groupBeingRenamed else { return }
+        let others = groups.filter { $0.id != group.id }.map(\.name)
+        group.name = ShelfGroupRules.renamed(newGroupName, current: group.name, otherNames: others)
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            importError = error.localizedDescription
+        }
+        groupBeingRenamed = nil
+        newGroupName = ""
+    }
+
+    private enum GroupMoveTarget { case front, back }
+
+    private func reorderGroup(_ group: ShelfGroup, to target: GroupMoveTarget) {
+        var ordered = ShelfGroupRules.sorted(groups).map(\.id)
+        guard let fromIndex = ordered.firstIndex(of: group.id) else { return }
+        ordered.remove(at: fromIndex)
+        switch target {
+        case .front: ordered.insert(group.id, at: 0)
+        case .back: ordered.append(group.id)
+        }
+        for (offset, id) in ordered.enumerated() {
+            groups.first { $0.id == id }?.sortIndex = offset
+        }
         do {
             try modelContext.save()
         } catch {
@@ -411,6 +474,13 @@ struct LibraryView: View {
         Binding(
             get: { importError != nil },
             set: { if !$0 { importError = nil } }
+        )
+    }
+
+    private var renamePresented: Binding<Bool> {
+        Binding(
+            get: { groupBeingRenamed != nil },
+            set: { if !$0 { groupBeingRenamed = nil; newGroupName = "" } }
         )
     }
 

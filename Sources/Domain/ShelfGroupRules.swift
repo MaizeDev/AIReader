@@ -38,6 +38,27 @@ enum ShelfGroupRules {
         }
     }
 
+    /// 改名后的最终名称：清洗失败时保留原名称，重名时加序号。
+    static func renamed(_ raw: String, current: String, otherNames: [String]) -> String {
+        guard let cleaned = normalizedName(raw) else { return current }
+        return uniqueName(cleaned, existing: otherNames)
+    }
+
+    /// 调整分组顺序：把 `moved` 放到 `target` 之前。两者不在列表里时返回 nil。
+    ///
+    /// 返回新顺序，调用方据此把 `sortIndex` 重写成连续序号。
+    static func moving(_ orderedIDs: [UUID], moved: UUID, before target: UUID) -> [UUID]? {
+        guard moved != target,
+              let fromIndex = orderedIDs.firstIndex(of: moved),
+              orderedIDs.contains(target) else { return nil }
+        var result = orderedIDs
+        result.remove(at: fromIndex)
+        // 从后往前拖时目标下标已经前移，直接用「目标在剩余数组里的位置」即可。
+        guard let insertIndex = result.firstIndex(of: target) else { return nil }
+        result.insert(moved, at: insertIndex)
+        return result
+    }
+
     /// 新建分组时使用的下一个序号。
     static func nextSortIndex(for groups: [ShelfGroup]) -> Int {
         (groups.map(\.sortIndex).max() ?? -1) + 1

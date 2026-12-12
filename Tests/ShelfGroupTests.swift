@@ -144,3 +144,48 @@ final class ShelfGroupTests: XCTestCase {
         XCTAssertEqual(ShelfGroupRules.bookCount(in: otherID, books: books), 1)
     }
 }
+
+@MainActor
+final class ShelfGroupAdminTests: XCTestCase {
+    func testRenameKeepsCleanName() {
+        XCTAssertEqual(
+            ShelfGroupRules.renamed(" 新名字 ", current: "旧名字", otherNames: ["技术"]),
+            "新名字"
+        )
+    }
+
+    func testRenameFallsBackToCurrentNameWhenInputIsBlank() {
+        XCTAssertEqual(ShelfGroupRules.renamed("   ", current: "旧名字", otherNames: []), "旧名字")
+    }
+
+    func testRenameAvoidsCollisionWithOtherGroups() {
+        XCTAssertEqual(
+            ShelfGroupRules.renamed("技术", current: "小说", otherNames: ["技术"]),
+            "技术 2"
+        )
+    }
+
+    func testMoveGroupToFrontAndBack() {
+        let a = UUID(), b = UUID(), c = UUID()
+        XCTAssertEqual(
+            ShelfGroupRules.moving([a, b, c], moved: c, before: a),
+            [c, a, b]
+        )
+        XCTAssertEqual(
+            ShelfGroupRules.moving([a, b, c], moved: a, before: c),
+            [b, a, c]
+        )
+    }
+
+    func testMoveGroupBackwardsFromFrontLandsBeforeTarget() {
+        let a = UUID(), b = UUID(), c = UUID()
+        // 移除 a 之后数组变成 [b, c]，目标 c 现在下标 1，结果是 [b, a, c]。
+        XCTAssertEqual(ShelfGroupRules.moving([a, b, c], moved: a, before: c), [b, a, c])
+    }
+
+    func testMoveUnknownGroupReturnsNil() {
+        let a = UUID()
+        XCTAssertNil(ShelfGroupRules.moving([a], moved: UUID(), before: a))
+        XCTAssertNil(ShelfGroupRules.moving([a], moved: a, before: a))
+    }
+}
