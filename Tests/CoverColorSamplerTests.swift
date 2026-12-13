@@ -38,6 +38,13 @@ final class CoverColorSamplerTests: XCTestCase {
         XCTAssertNotEqual(brightness(first[1]), brightness(second[1]))
     }
 
+    func testBrightCoverCannotProduceABrightPlaybackBackdrop() {
+        for color in [UIColor.white, .yellow, .cyan] {
+            let stops = CoverColorSampler.gradientColors(for: solidImage(color), fallback: .white)
+            for stop in stops { XCTAssertLessThanOrEqual(brightness(stop), 0.551) }
+        }
+    }
+
     func testCoverImageDrivesGradientHue() {
         // 纯红封面的平均色应偏红：红色分量明显高于蓝色分量。
         let red = CoverColorSampler.gradientColors(for: solidImage(.red), fallback: .black)

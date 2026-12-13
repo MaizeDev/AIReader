@@ -2,6 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct ReadingBookmarksSheet: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     let bookmarks: [ReadingBookmark]
     let onSelect: (ReadingBookmark) -> Void
@@ -21,17 +22,18 @@ struct ReadingBookmarksSheet: View {
                             onSelect(bookmark)
                             dismiss()
                         } label: {
-                            VStack(alignment: .leading, spacing: 5) {
+                            VStack(alignment: .leading, spacing: Spacing.xxs) {
                                 Text(bookmark.title)
                                     .font(.body)
                                     .foregroundStyle(.primary)
-                                    .lineLimit(2)
+                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                                 Text(bookmark.createdAt.formatted(date: .abbreviated, time: .shortened))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                            .padding(.vertical, 3)
+                            .padding(.vertical, Spacing.xxs)
                         }
+                        .accessibilityHint("跳到这条书签保存的位置")
                     }
                     .listStyle(.plain)
                 }

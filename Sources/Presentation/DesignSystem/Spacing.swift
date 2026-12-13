@@ -27,6 +27,9 @@ enum Spacing {
     static let playerBottom: CGFloat = 10
     static let playerContent: CGFloat = 12
 
+    static let minimumTouch: CGFloat = 44
+    static let playerThumbnail: CGFloat = 32
+
     /// 封面固定宽高比（宽 / 高）。
     static let coverAspectRatio: CGFloat = 0.7
 }

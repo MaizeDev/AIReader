@@ -25,7 +25,7 @@ enum CoverColorSampler {
         let top = UIColor(
             hue: hue,
             saturation: min(saturation * 0.9 + 0.18, 1),
-            brightness: min(brightness * 1.35, 0.92),
+            brightness: min(brightness * 1.35, 0.55),
             alpha: 1
         )
         let bottom = UIColor(

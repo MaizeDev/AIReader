@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ReadingContentsSheet: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     let chapters: [Chapter]
     let onSelect: (Chapter) -> Void
@@ -12,17 +13,19 @@ struct ReadingContentsSheet: View {
                     onSelect(chapter)
                     dismiss()
                 } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                         Text(String(format: "%02d", chapter.orderIndex + 1))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                         Text(chapter.title)
                             .font(.body)
                             .foregroundStyle(.primary)
-                            .lineLimit(2)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     }
-                    .padding(.vertical, 4)
+                    .padding(.vertical, Spacing.xxs)
                 }
+                .accessibilityLabel("第 \(chapter.orderIndex + 1) 章，\(chapter.title)")
+                .accessibilityHint("跳到章节开头")
             }
             .listStyle(.plain)
             .navigationTitle("目录")

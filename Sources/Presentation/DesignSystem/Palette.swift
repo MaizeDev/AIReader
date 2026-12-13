@@ -6,6 +6,14 @@ import UIKit
 /// 规则：不要在其他文件里直接写 `Color(red:green:blue:)` 或 `UIColor(red:...)`。
 /// 新增颜色先在这里登记，再按语义命名使用。
 enum Palette {
+    static let playerSurface = Color(uiColor: .secondarySystemBackground)
+    static let playbackInk = Color.white
+    static let playbackSecondary = Color(white: 0.93)
+    static let playbackDimmer = Color.black.opacity(0.32)
+    static let coverShadow = Color.black.opacity(0.12)
+    static let shelfShadow = Color.black.opacity(0.09)
+    static let artworkShadow = Color.black.opacity(0.32)
+
     /// 书架、设置等非正文界面的底色，跟随系统外观。
     static let canvas = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark

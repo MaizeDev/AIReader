@@ -9,6 +9,7 @@ import UIKit
 /// 性能约定：解析完成后一次性建立 `DocumentIndex`，正文渲染、进度、朗读跳转都查索引，
 /// 不在 `ForEach` 里重复 `flatMap` 整本书。
 struct BookReaderView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var playbackController: ReadingPlaybackController
     @Environment(\.scenePhase) private var scenePhase
@@ -136,14 +137,18 @@ struct BookReaderView: View {
         }
         // 播放详情整页覆盖，和 Apple Music 一样从播放条 zoom 展开。
         .fullScreenCover(isPresented: $isShowingPlaybackDetail) {
-            PlaybackDetailView(
+            let detail = PlaybackDetailView(
                 controller: playbackController,
                 book: book,
                 index: index,
                 theme: theme,
                 startingSentenceID: startingSentenceID
             )
-            .navigationTransition(.zoom(sourceID: Self.playerTransitionID, in: playerTransition))
+            if reduceMotion {
+                detail
+            } else {
+                detail.navigationTransition(.zoom(sourceID: Self.playerTransitionID, in: playerTransition))
+            }
         }
         .alert("书签保存失败", isPresented: bookmarkErrorPresented) {
             Button("好", role: .cancel) { bookmarkError = nil }
@@ -255,17 +260,6 @@ struct BookReaderView: View {
         }
 
         ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                isShowingBookmarks = true
-            } label: {
-                Label("书签列表", systemImage: "bookmark.square")
-            }
-            .disabled(bookmarks.isEmpty)
-        }
-
-        ToolbarSpacer(.fixed, placement: .topBarTrailing)
-
-        ToolbarItem(placement: .topBarTrailing) {
             Button(action: toggleBookmark) {
                 Label(
                     currentBookmark == nil ? "添加书签" : "移除书签",
@@ -275,46 +269,40 @@ struct BookReaderView: View {
             .disabled(!canAddBookmark)
         }
 
-        if !index.sentences.isEmpty {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    startPlaybackFromVisiblePosition()
-                } label: {
-                    Label("开始朗读", systemImage: "play.circle")
-                }
-            }
-        }
-
-        if book.format != .pdf {
-            ToolbarItem(placement: .topBarTrailing) {
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button("书签列表", systemImage: "bookmark.square") { isShowingBookmarks = true }
+                    .disabled(bookmarks.isEmpty)
+                Button("从这里朗读", systemImage: "play.circle", action: startPlaybackFromVisiblePosition)
+                    .disabled(index.isEmpty)
                 readingSettingsMenu
+            } label: {
+                Label("更多阅读选项", systemImage: "ellipsis.circle")
             }
         }
     }
 
     private var readingSettingsMenu: some View {
         Menu {
-            Section("文字大小") {
-                Slider(value: fontSizeBinding, in: 0.8...1.6, step: 0.1)
-                    .accessibilityLabel("文字大小")
-                Text("\(Int(baseFontSize * fontScale)) 点")
-                    .font(.caption)
+            if book.format != .pdf {
+                Section("文字大小") {
+                    Slider(value: fontSizeBinding, in: 0.8...1.6, step: 0.1)
+                        .accessibilityLabel("文字大小")
+                    Text("\(Int(baseFontSize * fontScale)) 点")
+                        .font(.caption)
+                }
+                Section("行距") {
+                    Slider(value: lineSpacingBinding, in: 4...20, step: 1)
+                        .accessibilityLabel("行距")
+                }
             }
-            Section("行距") {
-                Slider(value: lineSpacingBinding, in: 4...20, step: 1)
-                    .accessibilityLabel("行距")
-            }
-            Section {
+            if book.format != .epub {
                 Picker("左右留白", selection: marginBinding) {
                     ForEach(ReaderMargin.allCases) { option in
                         Text(option.title).tag(option.rawValue)
                     }
                 }
-            } header: {
-                Text("左右留白")
-            } footer: {
-                // EPUB 的实际版式由发布者样式决定，这里只对 TXT 与 PDF 生效。
-                Text("作用于 TXT 与 PDF；EPUB 的排版由书籍自身样式控制。")
             }
             Section("阅读底色") {
                 Picker("阅读底色", selection: themeBinding) {
@@ -550,6 +538,10 @@ struct BookReaderView: View {
         case .pdf:
             return index.firstSentenceIDByPDFPage[activePDFPageIndex] ?? index.sentences.first?.id
         case .epub:
+            if let visible = epubNavigator?.currentLocation,
+               let id = EPUBSentenceAnchor.sentenceID(for: visible, in: epubSentenceAnchors) {
+                return id
+            }
             if let savedID = readingProgress?.sentenceID,
                index.locationsBySentenceID[savedID] != nil {
                 return savedID

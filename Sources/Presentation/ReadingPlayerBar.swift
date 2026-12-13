@@ -14,6 +14,7 @@ struct ReadingPlayerBar: View {
     let chapterTitle: String?
     let onOpenDetail: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var ownsQueue: Bool { controller.ownsPlaybackContext(for: book.id) }
@@ -21,25 +22,30 @@ struct ReadingPlayerBar: View {
     private var isPaused: Bool { ownsQueue && controller.isPaused }
 
     var body: some View {
-        HStack(spacing: 15) {
+        HStack(spacing: Spacing.xs) {
             Button(action: onOpenDetail) {
-                HStack(spacing: 12) {
-                    BookCoverThumbnail(book: book, side: 30)
+                HStack(spacing: Spacing.playerContent) {
+                    if !typeSize.isAccessibilitySize {
+                        BookCoverThumbnail(book: book, side: Spacing.playerThumbnail)
+                    }
 
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: Spacing.xxs) {
                         Text(book.displayTitle)
                             .font(.callout)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
 
-                        Text(subtitle)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        if !typeSize.isAccessibilitySize {
+                            Text(subtitle)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
 
                     Spacer(minLength: 0)
                 }
+                .frame(minHeight: Spacing.minimumTouch)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -52,7 +58,8 @@ struct ReadingPlayerBar: View {
             } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .foregroundStyle(.primary)
-                    .frame(width: 44, height: 44)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .frame(width: Spacing.minimumTouch, height: Spacing.minimumTouch)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -63,14 +70,15 @@ struct ReadingPlayerBar: View {
             } label: {
                 Image(systemName: "forward.end.fill")
                     .foregroundStyle(.primary)
-                    .frame(width: 44, height: 44)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .frame(width: Spacing.minimumTouch, height: Spacing.minimumTouch)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .disabled(!ownsQueue)
             .accessibilityLabel("下一句")
         }
-        .padding(.horizontal, 15)
+        .padding(.horizontal, Spacing.playerHorizontal)
         .padding(.vertical, Spacing.xs)
         .frame(maxWidth: .infinity)
         // 整条可点：Apple Music 的迷你播放条点空白处也会展开播放页，
@@ -85,7 +93,8 @@ struct ReadingPlayerBar: View {
     private var subtitle: String {
         if let chapterTitle, !chapterTitle.isEmpty { return chapterTitle }
         if !book.displayAuthor.isEmpty { return book.displayAuthor }
-        return isPlaying || isPaused ? "正在朗读" : "点击查看播放详情"
+        if isPaused { return "已暂停" }
+        return isPlaying ? "正在朗读" : "点击查看播放详情"
     }
 
     private var playAccessibilityLabel: String {
@@ -113,7 +122,8 @@ struct ReadingPlayerBar: View {
 
         func body(content: Content) -> some View {
             if reduceTransparency {
-                content.background(.bar, in: Capsule())
+                content.background(Palette.playerSurface, in: Capsule())
+                    .overlay { Capsule().strokeBorder(.secondary, lineWidth: 1).allowsHitTesting(false) }
             } else {
                 content.glassEffect(.regular, in: .capsule)
             }

@@ -52,12 +52,14 @@ struct BookDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.lg) {
                 BookCoverArtwork(book: book, compact: false)
+                    .accessibilityHidden(true)
                     .frame(maxWidth: 260)
                     .frame(maxWidth: .infinity)
-                    .shadow(color: .black.opacity(0.12), radius: 14, x: 0, y: 6)
+                    .shadow(color: Palette.coverShadow, radius: 14, x: 0, y: 6)
 
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(book.displayTitle)
+                        .accessibilityAddTraits(.isHeader)
                         .font(.system(.title2, design: .serif, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -85,7 +87,7 @@ struct BookDetailView: View {
                     Label(primaryActionTitle, systemImage: "book")
                         .font(Typography.sectionTitle)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 15)
+                        .padding(.vertical, Spacing.md)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Palette.accent)

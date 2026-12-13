@@ -3,6 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LibraryView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var playbackController: ReadingPlaybackController
     @Query(sort: \Book.importedAt, order: .reverse) private var books: [Book]
@@ -48,7 +50,10 @@ struct LibraryView: View {
         NavigationStack {
             Group {
                 if books.isEmpty {
-                    emptyLibrary
+                    ViewThatFits(in: .vertical) {
+                        emptyLibrary
+                        ScrollView { emptyLibrary }
+                    }
                 } else {
                     bookshelf
                 }
@@ -184,7 +189,8 @@ struct LibraryView: View {
         VStack(spacing: 0) {
             Spacer()
             Image(systemName: "book.closed")
-                .font(.system(size: 44, weight: .light))
+                .font(.largeTitle.weight(.light))
+                .accessibilityHidden(true)
                 .foregroundStyle(Palette.accent)
                 .padding(.bottom, 24)
             Text("给自己留一页安静")
@@ -224,7 +230,7 @@ struct LibraryView: View {
                         .padding(.horizontal, Spacing.screenMargin)
                         .padding(.top, Spacing.sm)
 
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.gridRow) {
+                    LazyVGrid(columns: typeSize.isAccessibilitySize ? [GridItem(.flexible())] : columns, alignment: .leading, spacing: Spacing.gridRow) {
                         ForEach(visibleBooks) { book in
                             Button {
                                 selectedBook = book
@@ -264,7 +270,7 @@ struct LibraryView: View {
                             } isTargeted: { isTargeted in
                                 reorderDropTarget = isTargeted ? book.id : nil
                             }
-                            .scaleEffect(reorderDropTarget == book.id ? 1.04 : 1)
+                            .scaleEffect(!reduceMotion && reorderDropTarget == book.id ? 1.04 : 1)
                         }
                     }
                     .padding(.horizontal, Spacing.screenMargin)
@@ -311,7 +317,7 @@ struct LibraryView: View {
                     } isTargeted: { isTargeted in
                         groupDropTarget = isTargeted ? group.id : nil
                     }
-                    .scaleEffect(groupDropTarget == group.id ? 1.06 : 1)
+                    .scaleEffect(!reduceMotion && groupDropTarget == group.id ? 1.06 : 1)
                     .contextMenu {
                         Button("重命名分组", systemImage: "pencil") {
                             renameGroup(group)
@@ -704,7 +710,7 @@ struct LibraryView: View {
         .overlay {
             Capsule().strokeBorder(Palette.secondaryInk.opacity(0.18), lineWidth: 0.5)
         }
-        .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 4)
+        .shadow(color: Palette.coverShadow, radius: 12, x: 0, y: 4)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("正在导入第 \(progress.completed) 本，共 \(progress.total) 本")
     }
@@ -777,17 +783,18 @@ struct LibraryView: View {
 }
 
 private struct BookShelfItem: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let book: Book
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             BookCoverArtwork(book: book, compact: true)
-                .shadow(color: .black.opacity(0.09), radius: 8, x: 2, y: 4)
+                .shadow(color: Palette.shelfShadow, radius: 8, x: 2, y: 4)
 
             Text(book.displayTitle)
                 .font(Typography.shelfTitle)
                 .foregroundStyle(Palette.ink)
-                .lineLimit(2)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
 

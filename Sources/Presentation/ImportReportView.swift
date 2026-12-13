@@ -19,18 +19,20 @@ struct ImportReportView: View {
 
                 if !report.importedTitles.isEmpty {
                     Section("已导入") {
-                        ForEach(report.importedTitles, id: \.self) { title in
+                        ForEach(Array(report.importedTitles.enumerated()), id: \.offset) { _, title in
                             Label(title, systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.primary)
+                                .accessibilityLabel("已导入，\(title)")
                         }
                     }
                 }
 
                 if !report.duplicates.isEmpty {
                     Section("已在书架") {
-                        ForEach(report.duplicates, id: \.self) { title in
+                        ForEach(Array(report.duplicates.enumerated()), id: \.offset) { _, title in
                             Label(title, systemImage: "books.vertical.fill")
                                 .foregroundStyle(.secondary)
+                                .accessibilityLabel("已在书架，\(title)")
                         }
                     }
                 }
@@ -45,6 +47,8 @@ struct ImportReportView: View {
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("导入失败，\(failure.fileName)，\(failure.reason)")
                         }
                     }
                 }

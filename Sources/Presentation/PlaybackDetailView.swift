@@ -15,6 +15,7 @@ struct PlaybackDetailView: View {
     private var sentences: [Sentence] { index.sentences }
     let startingSentenceID: UUID?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -75,7 +76,7 @@ struct PlaybackDetailView: View {
         // 浅色封面也可能取到偏亮的渐变，压一层整体暗色再叠顶部暗角，
         // 保证白字在任何封面上都有对比度。
         .overlay {
-            Color.black.opacity(0.18)
+            Palette.playbackDimmer
                 .ignoresSafeArea()
         }
         .overlay {
@@ -125,8 +126,8 @@ struct PlaybackDetailView: View {
             } label: {
                 Image(systemName: "chevron.down")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
+                    .foregroundStyle(Palette.playbackInk)
+                    .frame(minWidth: Spacing.minimumTouch, minHeight: Spacing.minimumTouch)
                     .background(.white.opacity(0.18), in: .circle)
             }
             .buttonStyle(.plain)
@@ -147,7 +148,7 @@ struct PlaybackDetailView: View {
                 if value.translation.height > 120 || value.predictedEndTranslation.height > 240 {
                     dismiss()
                 } else {
-                    withAnimation(.spring(duration: 0.3, bounce: 0.2)) { dragOffset = 0 }
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.2)) { dragOffset = 0 }
                 }
             }
     }
@@ -161,9 +162,9 @@ struct PlaybackDetailView: View {
 
     private func artwork(width: CGFloat) -> some View {
         artworkCard(width: width)
-            .shadow(color: .black.opacity(0.32), radius: 20, x: 0, y: 12)
+            .shadow(color: Palette.artworkShadow, radius: 20, x: 0, y: 12)
             // Apple Music 暂停时封面略微缩小，播放时回弹到原尺寸。
-            .scaleEffect(isPlaying ? 1 : 0.92)
+            .scaleEffect(reduceMotion || isPlaying ? 1 : 0.92)
             .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.25), value: isPlaying)
             .padding(.top, Spacing.sm)
             .accessibilityHidden(true)
@@ -215,13 +216,13 @@ struct PlaybackDetailView: View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(book.displayTitle)
                 .font(.system(.title2, design: .serif, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(2)
+                .foregroundStyle(Palette.playbackInk)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
 
             Text(subtitle)
                 .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.62))
-                .lineLimit(1)
+                .foregroundStyle(Palette.playbackSecondary)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -231,9 +232,9 @@ struct PlaybackDetailView: View {
     private var sentencePreview: some View {
         Text(currentSentenceText)
             .font(.callout)
-            .foregroundStyle(.white.opacity(0.75))
+            .foregroundStyle(Palette.playbackSecondary)
             .multilineTextAlignment(.leading)
-            .lineLimit(3)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityLabel("当前句")
             .accessibilityValue(currentSentenceText)
@@ -241,23 +242,30 @@ struct PlaybackDetailView: View {
 
     // MARK: - 进度
 
+    private var metadataLayout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.xxs))
+            : AnyLayout(HStackLayout(spacing: Spacing.xs))
+    }
+
     private var progress: some View {
         VStack(spacing: Spacing.xs) {
             CapsuleProgressBar(value: playbackProgress)
 
-            HStack(spacing: Spacing.xs) {
+            metadataLayout {
                 Text(chapterTitle ?? "全书")
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 // 音频缓存状态：让用户一眼看出这一句是离线可播还是现场合成。
                 Label(cacheStatusLabel, systemImage: cacheStatusSymbol)
                     .labelStyle(.titleAndIcon)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 Text(positionLabel)
                     .monospacedDigit()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .font(.caption)
-            .foregroundStyle(.white.opacity(0.55))
+            .foregroundStyle(Palette.playbackSecondary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("朗读进度")
@@ -275,7 +283,7 @@ struct PlaybackDetailView: View {
     // MARK: - 走带控制
 
     private var transport: some View {
-        HStack(spacing: Spacing.md) {
+        HStack(spacing: Spacing.sm) {
             transportButton(symbol: "backward.end.fill", label: "上一句") {
                 controller.previous()
             }
@@ -284,9 +292,9 @@ struct PlaybackDetailView: View {
                 controller.togglePlayback(book: book, index: index, theme: theme, startingAt: startingSentenceID)
             } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 40, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .contentTransition(.symbolEffect(.replace))
+                    .font(.largeTitle.weight(.semibold))
+                    .foregroundStyle(Palette.playbackInk)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .frame(width: 76, height: 76)
                     .contentShape(.circle)
             }
@@ -302,6 +310,7 @@ struct PlaybackDetailView: View {
                 controller.replayCurrent()
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(maxWidth: .infinity)
         .padding(.top, Spacing.xxs)
     }
@@ -309,9 +318,9 @@ struct PlaybackDetailView: View {
     private func transportButton(symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 52, height: 52)
+                .font(.title2.weight(.medium))
+                .foregroundStyle(Palette.playbackInk)
+                .frame(width: Spacing.minimumTouch, height: Spacing.minimumTouch)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -324,7 +333,8 @@ struct PlaybackDetailView: View {
     private var speedControl: some View {
         HStack(spacing: Spacing.sm) {
             Image(systemName: "tortoise")
-                .foregroundStyle(.white.opacity(0.55))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .foregroundStyle(Palette.playbackSecondary)
                 .accessibilityHidden(true)
 
             Slider(
@@ -334,20 +344,20 @@ struct PlaybackDetailView: View {
                 ),
                 in: Double(SpeechRate.minimum)...Double(SpeechRate.maximum)
             )
-            .tint(.white)
+            .tint(Palette.playbackInk)
             .accessibilityLabel("朗读速度")
             .accessibilityValue(controller.speedDescription)
 
             Image(systemName: "hare")
-                .foregroundStyle(.white.opacity(0.55))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .foregroundStyle(Palette.playbackSecondary)
                 .accessibilityHidden(true)
 
             Text(controller.rateLabel)
                 .font(Typography.playerValue)
-                .foregroundStyle(.white.opacity(0.55))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(width: 44, alignment: .trailing)
+                .foregroundStyle(Palette.playbackSecondary)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 
@@ -369,26 +379,27 @@ struct PlaybackDetailView: View {
     }
 
     private func voiceRow(for language: String) -> some View {
-        HStack(spacing: Spacing.sm) {
+        metadataLayout {
             Text(SpeechLanguage.displayName(for: language))
                 .font(.subheadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(Palette.playbackInk)
 
-            Spacer(minLength: Spacing.xs)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.xs) }
 
             Menu {
                 menuContent(for: language)
             } label: {
                 HStack(spacing: Spacing.xxs) {
                     Text(controller.selectedVoice(for: language)?.menuTitle ?? "系统默认")
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                         .truncationMode(.middle)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption2.weight(.semibold))
                 }
                 .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.72))
-                .frame(maxWidth: 190, alignment: .trailing)
+                .foregroundStyle(Palette.playbackSecondary)
+                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 190, minHeight: Spacing.minimumTouch,
+                       alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
             }
             .accessibilityLabel("\(SpeechLanguage.displayName(for: language))朗读声音")
             .accessibilityValue(controller.selectedVoice(for: language)?.menuTitle ?? "系统默认")
@@ -504,7 +515,7 @@ private struct CapsuleProgressBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.25))
                 Capsule()
-                    .fill(.white)
+                    .fill(Palette.playbackInk)
                     .frame(width: proxy.size.width * min(max(value, 0), 1))
             }
         }
