@@ -78,7 +78,7 @@ struct ReadiumPublicationService {
         return links.map { link in
             var locatorJSON: String?
             let target = link.url(relativeTo: baseURL)
-            if let index = readingOrder.firstIndex(where: { $0.url(relativeTo: baseURL) == target }) {
+            if let index = readingOrder.firstIndex(where: { $0.url(relativeTo: baseURL).isEquivalentTo(target) }) {
                 let resource = readingOrder[index]
                 let locator = Locator(
                     href: resource.url(),

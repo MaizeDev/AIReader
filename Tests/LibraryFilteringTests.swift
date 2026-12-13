@@ -225,7 +225,7 @@ final class LibraryFilteringTests: XCTestCase {
         let second = makeBook(title: "乙", manualOrder: 0)
         let third = makeBook(title: "丙", manualOrder: 9)
 
-        LibraryFiltering.applyingManualOrder(
+        _ = LibraryFiltering.applyingManualOrder(
             [first, second, third],
             orderedIDs: [third.id, first.id, second.id]
         )
@@ -239,7 +239,7 @@ final class LibraryFilteringTests: XCTestCase {
         let first = makeBook(title: "甲")
         let second = makeBook(title: "乙")
         let books = [first, second]
-        LibraryFiltering.applyingManualOrder(books, orderedIDs: [second.id, first.id])
+        _ = LibraryFiltering.applyingManualOrder(books, orderedIDs: [second.id, first.id])
 
         let sorted = LibraryFiltering.apply(
             books: books,

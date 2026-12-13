@@ -50,7 +50,7 @@ struct AudioCache: Sendable {
     func existingAudioURL(for key: AudioCacheKey, refreshAccessTime: Bool = true) -> URL? {
         let url = audioURL(for: key)
         guard fileManager.fileExists(atPath: url.path) else { return nil }
-        // 元数据丢失或损坏时仍按文件存在判定；仅真实播放命中时刷新 LRU 时间。
+        // 元数据丢失或损坏时仍按文件存在判定命中；仅真实播放命中时刷新 LRU 时间。
         if refreshAccessTime { touch(fileName: key.fileName) }
         return url
     }

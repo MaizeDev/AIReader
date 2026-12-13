@@ -4,6 +4,14 @@ options:
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
+  # 与 Xcode 27 "Update to recommended settings" 的升级结果保持一致：
+  # 工程文件由 xcodegen 每次重新生成，在这里声明才不会让 Xcode 的升级被覆盖后又弹窗。
+  xcodeVersion: "27.2"
+settings:
+  base:
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
 packages:
   Readium:
     url: https://github.com/readium/swift-toolkit.git
@@ -18,6 +26,15 @@ targets:
         CFBundleDisplayName: AI Reader
         UILaunchScreen: {}
         UIUserInterfaceStyle: Automatic
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UIBackgroundModes:
           - audio
     sources:
