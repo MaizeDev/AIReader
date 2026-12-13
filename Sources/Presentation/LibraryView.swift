@@ -20,6 +20,10 @@ struct LibraryView: View {
     @State private var newGroupName = ""
     @State private var pendingGroupDeletion: ShelfGroup?
     @State private var isShowingStorage = false
+    /// 多选导入的进度（已完成, 总数）；nil 表示当前没有导入。
+    @State private var importProgress: (completed: Int, total: Int)?
+    /// 多选导入的结果清单；非 nil 时弹出报告页。
+    @State private var importReport: ImportReport?
     /// 当前有分组被拖到其上的 chip，用于轻量高亮。
     @State private var groupDropTarget: UUID?
     /// 正在改名的分组；非 nil 时弹出改名输入框。
@@ -48,6 +52,12 @@ struct LibraryView: View {
                 }
             }
             .background(Palette.canvas.ignoresSafeArea())
+            .overlay(alignment: .bottom) {
+                if let importProgress {
+                    importProgressBanner(importProgress)
+                        .padding(.bottom, Spacing.lg)
+                }
+            }
             .navigationTitle("书架")
             .searchable(text: $searchText, prompt: "搜索书名或作者")
             .toolbar {
@@ -118,9 +128,15 @@ struct LibraryView: View {
             .sheet(isPresented: $isShowingStorage) {
                 StorageSettingsView()
             }
+            .sheet(isPresented: importReportPresented) {
+                if let importReport {
+                    ImportReportView(report: importReport)
+                }
+            }
             .task {
                 openDebugReaderIfRequested()
                 openDebugStorageIfRequested()
+                openDebugImportReportIfRequested()
             }
         }
         .tint(Palette.accent)
@@ -593,6 +609,27 @@ struct LibraryView: View {
         #endif
     }
 
+    /// 仅用于调试验证：`-AIReaderOpenImportReport` 打开导入结果页。
+    /// 报告内容是造出来的样例，只为在没有 UI 自动化时检查排版，不代表真实导入结果。
+    private func openDebugImportReportIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenImportReport") else { return }
+        var sample = ImportReport()
+        sample.append(.imported(title: "橙皮之下"))
+        sample.append(.imported(title: "长夜将尽"))
+        sample.append(.duplicate(title: "旧书重导"))
+        sample.append(.failed(fileName: "damaged.epub", reason: "文件已损坏，无法解析书籍内容。"))
+        importReport = sample
+        #endif
+    }
+
+    private var importReportPresented: Binding<Bool> {
+        Binding(
+            get: { importReport != nil },
+            set: { if !$0 { importReport = nil } }
+        )
+    }
+
     private var duplicateMessagePresented: Binding<Bool> {
         Binding(
             get: { duplicateMessage != nil },
@@ -600,12 +637,47 @@ struct LibraryView: View {
         )
     }
 
+    private func importProgressBanner(_ progress: (completed: Int, total: Int)) -> some View {
+        HStack(spacing: Spacing.sm) {
+            ProgressView(
+                value: Double(progress.completed),
+                total: Double(max(progress.total, 1))
+            )
+            .frame(width: 90)
+
+            Text("正在导入 \(progress.completed)/\(progress.total)")
+                .font(Typography.playerLabel)
+                .monospacedDigit()
+                .foregroundStyle(Palette.ink)
+        }
+        .padding(.horizontal, Spacing.md)
+        .padding(.vertical, Spacing.sm)
+        .background(Palette.canvas, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(Palette.secondaryInk.opacity(0.18), lineWidth: 0.5)
+        }
+        .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("正在导入第 \(progress.completed) 本，共 \(progress.total) 本")
+    }
+
+    /// 多选导入：逐个处理，单个文件失败不影响其余文件；结束后给出逐本结果。
     private func handleImport(_ result: Result<[URL], Error>) {
         Task { @MainActor in
-            var importedCount = 0
-            var duplicates: [String] = []
+            let urls: [URL]
             do {
-                for sourceURL in try result.get() {
+                urls = try result.get()
+            } catch {
+                importError = error.localizedDescription
+                return
+            }
+            guard !urls.isEmpty else { return }
+
+            var report = ImportReport()
+            importProgress = (0, urls.count)
+
+            for (offset, sourceURL) in urls.enumerated() {
+                do {
                     let metadata = try await importService.importBook(from: sourceURL)
                     if let fingerprint = metadata.contentFingerprint,
                        books.contains(where: { $0.contentFingerprint == fingerprint }) {
@@ -613,29 +685,41 @@ struct LibraryView: View {
                         for fileName in [metadata.storedFileName, metadata.coverFileName].compactMap({ $0 }) {
                             BookStorage.deleteFile(named: fileName)
                         }
-                        duplicates.append(metadata.title)
-                        continue
+                        report.append(.duplicate(title: metadata.title))
+                    } else {
+                        modelContext.insert(Book(
+                            title: metadata.title,
+                            author: metadata.author,
+                            format: metadata.format,
+                            storedFileName: metadata.storedFileName,
+                            coverFileName: metadata.coverFileName,
+                            pageCount: metadata.pageCount,
+                            contentFingerprint: metadata.contentFingerprint
+                        ))
+                        report.append(.imported(title: metadata.title))
                     }
-                    modelContext.insert(Book(
-                        title: metadata.title,
-                        author: metadata.author,
-                        format: metadata.format,
-                        storedFileName: metadata.storedFileName,
-                        coverFileName: metadata.coverFileName,
-                        pageCount: metadata.pageCount,
-                        contentFingerprint: metadata.contentFingerprint
+                } catch {
+                    // 单本失败不打断整批：其余文件继续导入，失败原因逐条上报。
+                    report.append(.failed(
+                        fileName: sourceURL.lastPathComponent,
+                        reason: error.localizedDescription
                     ))
-                    importedCount += 1
                 }
+                importProgress = (offset + 1, urls.count)
+            }
+
+            do {
                 try modelContext.save()
-                if !duplicates.isEmpty, importedCount == 0 {
-                    duplicateMessage = duplicates.count == 1
-                        ? "《\(duplicates[0])》已经在书架上，没有重复导入。"
-                        : "这 \(duplicates.count) 本书已经在书架上，没有重复导入。"
-                }
             } catch {
                 modelContext.rollback()
                 importError = error.localizedDescription
+            }
+            importProgress = nil
+
+            if report.importedCount > 0 || report.failureCount > 0 || !report.isSingleOutcome {
+                importReport = report
+            } else if report.duplicateCount == 1 {
+                duplicateMessage = "《\(report.duplicates[0])》已经在书架上，没有重复导入。"
             }
         }
     }
