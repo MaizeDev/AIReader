@@ -189,4 +189,50 @@ final class ProcessingTaskStoreTests: XCTestCase {
         harness.store.succeed(succeeded)
         XCTAssertFalse(harness.store.canRetry(succeeded))
     }
+
+    func testCreationFailureIsRecoverableAndRetryCanSucceed() throws {
+        var attempt = 0
+        let bootstrap = AppModelContainerBootstrap {
+            attempt += 1
+            guard attempt > 1 else { throw TestFailure.unavailable }
+            return try Self.makeInMemoryContainer()
+        }
+
+        XCTAssertNil(bootstrap.container)
+        XCTAssertNotNil(bootstrap.errorMessage)
+
+        bootstrap.retry()
+
+        XCTAssertNotNil(bootstrap.container)
+        XCTAssertNil(bootstrap.errorMessage)
+        XCTAssertEqual(attempt, 2)
+    }
+
+    func testRetryFailureKeepsRecoveryState() {
+        let bootstrap = AppModelContainerBootstrap {
+            throw TestFailure.unavailable
+        }
+
+        bootstrap.retry()
+
+        XCTAssertNil(bootstrap.container)
+        XCTAssertNotNil(bootstrap.errorMessage)
+    }
+
+    private static func makeInMemoryContainer() throws -> ModelContainer {
+        try ModelContainer(
+            for: Book.self,
+            ReadingProgress.self,
+            ReadingBookmark.self,
+            ShelfGroup.self,
+            ProcessingTask.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+    }
+
+    private enum TestFailure: LocalizedError {
+        case unavailable
+
+        var errorDescription: String? { "test container unavailable" }
+    }
 }

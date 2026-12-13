@@ -3,22 +3,30 @@ import SwiftUI
 
 @main
 struct AIReaderApp: App {
-    private let container: ModelContainer
+    @StateObject private var bootstrap: AppModelContainerBootstrap
 
     init() {
-        do {
-            container = try ModelContainer(for: Book.self, ReadingProgress.self, ReadingBookmark.self, ShelfGroup.self, ProcessingTask.self)
-        } catch {
-            fatalError("无法创建数据容器：\(error)")
+        let bootstrap = AppModelContainerBootstrap()
+        _bootstrap = StateObject(wrappedValue: bootstrap)
+        if let container = bootstrap.container {
+            Self.importSampleBooksIfRequested(container: container)
         }
-        Self.importSampleBooksIfRequested(container: container)
     }
 
     var body: some Scene {
         WindowGroup {
-            LibraryView()
+            Group {
+                if let container = bootstrap.container {
+                    LibraryView()
+                        .modelContainer(container)
+                } else {
+                    ModelContainerRecoveryView(
+                        errorMessage: bootstrap.errorMessage,
+                        retry: bootstrap.retry
+                    )
+                }
+            }
         }
-        .modelContainer(container)
     }
 
     /// 仅用于模拟器/调试验证：把 `-AIReaderImportSample <路径>` 指向的书籍导入书架，
@@ -48,5 +56,68 @@ struct AIReaderApp: App {
             try? context.save()
         }
         #endif
+    }
+}
+
+private struct ModelContainerRecoveryView: View {
+    let errorMessage: String?
+    let retry: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("无法打开本地书架", systemImage: "externaldrive.badge.exclamationmark")
+        } description: {
+            Text("数据存储初始化失败。你的书籍文件不会被删除；请重试，或重新启动 App。")
+            if let errorMessage, !errorMessage.isEmpty {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+        } actions: {
+            Button("重试") { retry() }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+}
+
+import Combine
+import SwiftData
+
+/// 创建并持有应用数据容器；启动失败可由界面触发安全重试，而不是终止进程。
+@MainActor
+final class AppModelContainerBootstrap: ObservableObject {
+    @Published private(set) var container: ModelContainer?
+    @Published private(set) var errorMessage: String?
+
+    private let createContainer: @MainActor () throws -> ModelContainer
+
+    convenience init() {
+        self.init(createContainer: { try Self.makePersistentContainer() })
+    }
+
+    init(createContainer: @escaping @MainActor () throws -> ModelContainer) {
+        self.createContainer = createContainer
+        retry()
+    }
+
+    func retry() {
+        do {
+            container = try createContainer()
+            errorMessage = nil
+        } catch {
+            container = nil
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private static func makePersistentContainer() throws -> ModelContainer {
+        try ModelContainer(
+            for: Book.self,
+            ReadingProgress.self,
+            ReadingBookmark.self,
+            ShelfGroup.self,
+            ProcessingTask.self
+        )
     }
 }
