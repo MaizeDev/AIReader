@@ -44,18 +44,22 @@ enum ShelfGroupRules {
         return uniqueName(cleaned, existing: otherNames)
     }
 
-    /// 调整分组顺序：把 `moved` 放到 `target` 之前。两者不在列表里时返回 nil。
+    /// 拖拽换序：把 `moved` 放到 `target` 所在的格子上。
     ///
-    /// 返回新顺序，调用方据此把 `sortIndex` 重写成连续序号。
-    static func moving(_ orderedIDs: [UUID], moved: UUID, before target: UUID) -> [UUID]? {
+    /// 语义与系统列表一致——往右拖落在目标之后，往左拖落在目标之前：
+    /// 否则把相邻的前一项拖到后一项上会「什么都没发生」，看起来像拖拽失灵。
+    /// 两者任一个不在列表里、或拖到自己身上时返回 nil。
+    static func moving(_ orderedIDs: [UUID], moved: UUID, onto target: UUID) -> [UUID]? {
         guard moved != target,
               let fromIndex = orderedIDs.firstIndex(of: moved),
-              orderedIDs.contains(target) else { return nil }
+              let targetIndex = orderedIDs.firstIndex(of: target) else { return nil }
         var result = orderedIDs
         result.remove(at: fromIndex)
-        // 从后往前拖时目标下标已经前移，直接用「目标在剩余数组里的位置」即可。
-        guard let insertIndex = result.firstIndex(of: target) else { return nil }
-        result.insert(moved, at: insertIndex)
+        guard let targetIndexAfterRemoval = result.firstIndex(of: target) else { return nil }
+        let insertIndex = fromIndex < targetIndex
+            ? targetIndexAfterRemoval + 1
+            : targetIndexAfterRemoval
+        result.insert(moved, at: min(insertIndex, result.count))
         return result
     }
 

@@ -20,6 +20,8 @@ struct LibraryView: View {
     @State private var newGroupName = ""
     @State private var pendingGroupDeletion: ShelfGroup?
     @State private var isShowingStorage = false
+    /// 当前有分组被拖到其上的 chip，用于轻量高亮。
+    @State private var groupDropTarget: UUID?
     /// 正在改名的分组；非 nil 时弹出改名输入框。
     @State private var groupBeingRenamed: ShelfGroup?
     @AppStorage("library.sortOrder") private var sortOrderRaw = LibrarySortOrder.recentlyRead.rawValue
@@ -256,6 +258,19 @@ struct LibraryView: View {
                         systemImage: "books.vertical",
                         isSelected: groupFilter == .group(group.id)
                     ) { groupFilterRaw = LibraryGroupFilter.group(group.id).rawValue }
+                    .draggable(group.id.uuidString) {
+                        Label(group.name, systemImage: "books.vertical")
+                            .font(.subheadline)
+                            .padding(.horizontal, Spacing.sm)
+                            .padding(.vertical, Spacing.xs)
+                    }
+                    .dropDestination(for: String.self) { items, _ in
+                        guard let raw = items.first, let movedID = UUID(uuidString: raw) else { return false }
+                        return moveGroup(movedID, before: group.id)
+                    } isTargeted: { isTargeted in
+                        groupDropTarget = isTargeted ? group.id : nil
+                    }
+                    .scaleEffect(groupDropTarget == group.id ? 1.06 : 1)
                     .contextMenu {
                         Button("重命名分组", systemImage: "pencil") {
                             renameGroup(group)
@@ -355,6 +370,22 @@ struct LibraryView: View {
         case .front: ordered.insert(group.id, at: 0)
         case .back: ordered.append(group.id)
         }
+        applyGroupOrder(ordered)
+    }
+
+    /// 拖拽换序：把 `movedID` 放到 `targetID` 之前，然后整排重编号。
+    private func moveGroup(_ movedID: UUID, before targetID: UUID) -> Bool {
+        guard movedID != targetID else { return false }
+        let ordered = ShelfGroupRules.sorted(groups).map(\.id)
+        guard let newOrder = ShelfGroupRules.moving(ordered, moved: movedID, onto: targetID) else {
+            return false
+        }
+        applyGroupOrder(newOrder)
+        return true
+    }
+
+    /// 把新顺序写回连续的 `sortIndex` 并保存；失败回滚并提示。
+    private func applyGroupOrder(_ ordered: [UUID]) {
         for (offset, id) in ordered.enumerated() {
             groups.first { $0.id == id }?.sortIndex = offset
         }

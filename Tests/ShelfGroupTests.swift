@@ -165,27 +165,78 @@ final class ShelfGroupAdminTests: XCTestCase {
         )
     }
 
-    func testMoveGroupToFrontAndBack() {
+    func testDraggingBackwardsLandsBeforeTarget() {
         let a = UUID(), b = UUID(), c = UUID()
         XCTAssertEqual(
-            ShelfGroupRules.moving([a, b, c], moved: c, before: a),
+            ShelfGroupRules.moving([a, b, c], moved: c, onto: a),
             [c, a, b]
         )
+    }
+
+    func testDraggingForwardsLandsAfterTarget() {
+        let a = UUID(), b = UUID(), c = UUID()
+        // 往右拖落在目标之后，否则把相邻前一项拖到后一项上会没有任何变化。
         XCTAssertEqual(
-            ShelfGroupRules.moving([a, b, c], moved: a, before: c),
+            ShelfGroupRules.moving([a, b, c], moved: a, onto: c),
+            [b, c, a]
+        )
+        XCTAssertEqual(
+            ShelfGroupRules.moving([a, b, c], moved: a, onto: b),
             [b, a, c]
         )
     }
 
-    func testMoveGroupBackwardsFromFrontLandsBeforeTarget() {
-        let a = UUID(), b = UUID(), c = UUID()
-        // 移除 a 之后数组变成 [b, c]，目标 c 现在下标 1，结果是 [b, a, c]。
-        XCTAssertEqual(ShelfGroupRules.moving([a, b, c], moved: a, before: c), [b, a, c])
+    func testDraggingOntoItselfOrUnknownIDReturnsNil() {
+        let a = UUID()
+        XCTAssertNil(ShelfGroupRules.moving([a], moved: UUID(), onto: a))
+        XCTAssertNil(ShelfGroupRules.moving([a], moved: a, onto: UUID()))
+        XCTAssertNil(ShelfGroupRules.moving([a], moved: a, onto: a))
+    }
+}
+
+@MainActor
+final class ShelfGroupDragTests: XCTestCase {
+    private func makeGroups(_ names: [String]) -> [ShelfGroup] {
+        names.enumerated().map { offset, name in
+            ShelfGroup(name: name, sortIndex: offset)
+        }
     }
 
-    func testMoveUnknownGroupReturnsNil() {
-        let a = UUID()
-        XCTAssertNil(ShelfGroupRules.moving([a], moved: UUID(), before: a))
-        XCTAssertNil(ShelfGroupRules.moving([a], moved: a, before: a))
+    /// 模拟一次拖拽：算出新顺序，写回连续序号，再按显示顺序读出来。
+    private func dragging(_ groups: [ShelfGroup], moved: ShelfGroup, onto target: ShelfGroup) -> [String]? {
+        let ordered = ShelfGroupRules.sorted(groups).map(\.id)
+        guard let newOrder = ShelfGroupRules.moving(ordered, moved: moved.id, onto: target.id) else {
+            return nil
+        }
+        for (offset, id) in newOrder.enumerated() {
+            groups.first { $0.id == id }?.sortIndex = offset
+        }
+        return ShelfGroupRules.sorted(groups).map(\.name)
+    }
+
+    func testDraggingLastGroupToFront() {
+        let groups = makeGroups(["甲", "乙", "丙"])
+        XCTAssertEqual(dragging(groups, moved: groups[2], onto: groups[0]), ["丙", "甲", "乙"])
+    }
+
+    func testDraggingFirstGroupOntoSecondMovesItAfter() {
+        let groups = makeGroups(["甲", "乙", "丙"])
+        XCTAssertEqual(dragging(groups, moved: groups[0], onto: groups[1]), ["乙", "甲", "丙"])
+    }
+
+    func testDraggingFirstGroupOntoLastMovesItToTheEnd() {
+        let groups = makeGroups(["甲", "乙", "丙"])
+        XCTAssertEqual(dragging(groups, moved: groups[0], onto: groups[2]), ["乙", "丙", "甲"])
+    }
+
+    func testDraggingOntoItselfIsRejected() {
+        let groups = makeGroups(["甲", "乙"])
+        XCTAssertNil(dragging(groups, moved: groups[0], onto: groups[0]))
+    }
+
+    func testOrderStaysDenseAfterDrag() {
+        let groups = makeGroups(["甲", "乙", "丙", "丁"])
+        _ = dragging(groups, moved: groups[3], onto: groups[0])
+        XCTAssertEqual(groups.map(\.sortIndex).sorted(), [0, 1, 2, 3])
     }
 }
