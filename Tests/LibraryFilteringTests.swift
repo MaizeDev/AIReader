@@ -109,6 +109,39 @@ final class LibraryFilteringTests: XCTestCase {
         XCTAssertEqual(result.map(\.title), ["投资战略笔记"])
     }
 
+    // MARK: - 空结果说明
+
+    func testEmptyStateDistinguishesSearchFromFilterCombinations() {
+        XCTAssertEqual(
+            LibraryEmptyState.resolve(hasBooks: false, searchText: "", formatFilter: .all, groupFilter: .all),
+            .noBooks
+        )
+        XCTAssertEqual(
+            LibraryEmptyState.resolve(hasBooks: true, searchText: "未命中", formatFilter: .all, groupFilter: .all),
+            .noSearchResults
+        )
+        XCTAssertEqual(
+            LibraryEmptyState.resolve(hasBooks: true, searchText: "", formatFilter: .all, groupFilter: .ungrouped),
+            .noBooksInGroup
+        )
+        XCTAssertEqual(
+            LibraryEmptyState.resolve(hasBooks: true, searchText: "", formatFilter: .pdf, groupFilter: .all),
+            .noBooksForFormat
+        )
+        XCTAssertEqual(
+            LibraryEmptyState.resolve(hasBooks: true, searchText: "关键词", formatFilter: .pdf, groupFilter: .ungrouped),
+            .noBooksMatchingFilters
+        )
+    }
+
+    func testOnlyFilterBasedEmptyStatesOfferResetAction() {
+        XCTAssertFalse(LibraryEmptyState.noBooks.offersResetAction)
+        XCTAssertFalse(LibraryEmptyState.noSearchResults.offersResetAction)
+        XCTAssertTrue(LibraryEmptyState.noBooksInGroup.offersResetAction)
+        XCTAssertTrue(LibraryEmptyState.noBooksForFormat.offersResetAction)
+        XCTAssertTrue(LibraryEmptyState.noBooksMatchingFilters.offersResetAction)
+    }
+
     // MARK: - 排序
 
     func testRecentlyReadPutsOpenedBooksFirst() {

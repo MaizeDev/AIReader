@@ -232,21 +232,8 @@ struct LibraryView: View {
 
     private var bookshelf: some View {
         Group {
-            if visibleBooks.isEmpty, isEmptyDueToFilter {
-                ContentUnavailableView {
-                    Label("没有符合筛选的书", systemImage: "line.3.horizontal.decrease.circle")
-                } description: {
-                    Text("换个格式筛选，或清除搜索关键词。")
-                } actions: {
-                    Button("显示全部") {
-                        formatFilterRaw = LibraryFormatFilter.all.rawValue
-                        searchText = ""
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Palette.accent)
-                }
-            } else if visibleBooks.isEmpty {
-                ContentUnavailableView.search(text: searchText)
+            if visibleBooks.isEmpty {
+                libraryEmptyResult
             } else {
                 ScrollView {
                     groupChips
@@ -579,9 +566,28 @@ struct LibraryView: View {
         )
     }
 
-    /// 当前筛选条件下是否有被隐藏的书，用于给出「筛选后为空」的提示。
-    private var isEmptyDueToFilter: Bool {
-        !books.isEmpty && visibleBooks.isEmpty
+    private var libraryEmptyResult: some View {
+        let state = LibraryEmptyState.resolve(
+            hasBooks: !books.isEmpty,
+            searchText: searchText,
+            formatFilter: formatFilter,
+            groupFilter: groupFilter
+        )
+        return ContentUnavailableView {
+            Label(state.title, systemImage: state.symbol)
+        } description: {
+            Text(state.message)
+        } actions: {
+            if state.offersResetAction {
+                Button("清除筛选并显示全部") {
+                    formatFilterRaw = LibraryFormatFilter.all.rawValue
+                    groupFilterRaw = LibraryGroupFilter.all.rawValue
+                    searchText = ""
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Palette.accent)
+            }
+        }
     }
 
     private var importErrorPresented: Binding<Bool> {

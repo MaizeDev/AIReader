@@ -173,3 +173,63 @@ enum LibraryFiltering {
         return books
     }
 }
+
+/// 书架筛选结果为空时的说明，集中处理搜索、格式与分组筛选的组合状态。
+enum LibraryEmptyState: Equatable {
+    case noBooks
+    case noSearchResults
+    case noBooksInGroup
+    case noBooksForFormat
+    case noBooksMatchingFilters
+
+    static func resolve(
+        hasBooks: Bool,
+        searchText: String,
+        formatFilter: LibraryFormatFilter,
+        groupFilter: LibraryGroupFilter
+    ) -> LibraryEmptyState {
+        guard hasBooks else { return .noBooks }
+        let hasSearch = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasFormat = formatFilter != .all
+        let hasGroup = groupFilter != .all
+
+        if hasSearch, !hasFormat, !hasGroup { return .noSearchResults }
+        if hasGroup, !hasSearch, !hasFormat { return .noBooksInGroup }
+        if hasFormat, !hasSearch, !hasGroup { return .noBooksForFormat }
+        return .noBooksMatchingFilters
+    }
+
+    var title: String {
+        switch self {
+        case .noBooks: "书架还是空的"
+        case .noSearchResults: "没有找到相关书籍"
+        case .noBooksInGroup: "这个分组还没有书"
+        case .noBooksForFormat: "没有这种格式的书"
+        case .noBooksMatchingFilters: "没有符合条件的书"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .noBooks: "导入 EPUB、PDF 或 TXT 后，就可以在这里阅读。"
+        case .noSearchResults: "试试其他书名或作者关键词。"
+        case .noBooksInGroup: "可以把书移入这个分组，或切换到其他分组。"
+        case .noBooksForFormat: "试试其他格式，或显示全部书籍。"
+        case .noBooksMatchingFilters: "试试修改搜索关键词、格式或分组筛选。"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .noBooks: "books.vertical"
+        case .noSearchResults: "magnifyingglass"
+        case .noBooksInGroup: "folder"
+        case .noBooksForFormat: "doc"
+        case .noBooksMatchingFilters: "line.3.horizontal.decrease.circle"
+        }
+    }
+
+    var offersResetAction: Bool {
+        self != .noBooks && self != .noSearchResults
+    }
+}
