@@ -30,7 +30,17 @@ struct ImportedBookMetadata: Sendable {
 struct BookImportService {
     private let coverService = BookCoverService()
 
-    func importBook(from sourceURL: URL) async throws -> ImportedBookMetadata {
+    func contentFingerprint(for sourceURL: URL) async throws -> String {
+        let hasAccess = sourceURL.startAccessingSecurityScopedResource()
+        defer {
+            if hasAccess { sourceURL.stopAccessingSecurityScopedResource() }
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            try BookFingerprint.make(for: sourceURL)
+        }.value
+    }
+
+    func importBook(from sourceURL: URL, knownFingerprint: String? = nil) async throws -> ImportedBookMetadata {
         guard let format = BookFormat(rawValue: sourceURL.pathExtension.lowercased()) else {
             throw BookImportError.unsupportedFormat
         }
@@ -44,9 +54,14 @@ struct BookImportService {
         let booksDirectory = try BookStorage.directory(createIfNeeded: true)
 
         // 导入前先算内容指纹，书架用它做重复导入判断。
-        let fingerprint = try? await Task.detached(priority: .userInitiated) {
-            try BookFingerprint.make(for: sourceURL)
-        }.value
+        let fingerprint: String?
+        if let knownFingerprint {
+            fingerprint = knownFingerprint
+        } else {
+            fingerprint = try? await Task.detached(priority: .userInitiated) {
+                try BookFingerprint.make(for: sourceURL)
+            }.value
+        }
 
         var title = sourceURL.deletingPathExtension().lastPathComponent
         var author = ""

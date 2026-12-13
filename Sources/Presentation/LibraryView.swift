@@ -675,19 +675,19 @@ struct LibraryView: View {
             guard !urls.isEmpty else { return }
 
             var report = ImportReport()
+            var knownFingerprints = Set(books.compactMap(\.contentFingerprint))
             importProgress = (0, urls.count)
 
             for (offset, sourceURL) in urls.enumerated() {
                 do {
-                    let metadata = try await importService.importBook(from: sourceURL)
-                    if let fingerprint = metadata.contentFingerprint,
-                       books.contains(where: { $0.contentFingerprint == fingerprint }) {
-                        // 内容完全相同：清理这次刚复制的文件，不再插入第二条记录。
-                        for fileName in [metadata.storedFileName, metadata.coverFileName].compactMap({ $0 }) {
-                            BookStorage.deleteFile(named: fileName)
-                        }
-                        report.append(.duplicate(title: metadata.title))
+                    let fingerprint = try? await importService.contentFingerprint(for: sourceURL)
+                    if let fingerprint, knownFingerprints.contains(fingerprint) {
+                        report.append(.duplicate(title: sourceURL.deletingPathExtension().lastPathComponent))
                     } else {
+                        let metadata = try await importService.importBook(
+                            from: sourceURL,
+                            knownFingerprint: fingerprint
+                        )
                         modelContext.insert(Book(
                             title: metadata.title,
                             author: metadata.author,
@@ -697,6 +697,9 @@ struct LibraryView: View {
                             pageCount: metadata.pageCount,
                             contentFingerprint: metadata.contentFingerprint
                         ))
+                        if let storedFingerprint = metadata.contentFingerprint {
+                            knownFingerprints.insert(storedFingerprint)
+                        }
                         report.append(.imported(title: metadata.title))
                     }
                 } catch {
