@@ -64,12 +64,17 @@
 2. 「调整顺序 → 最前 / 最后」把分组排到首尾并写回连续序号。
 3. `./scripts/verify.sh` 构建成功、144 项测试通过。
 
+## 2026-12-13 EPUB 目录（本轮）
+1. EPUB 阅读页工具栏出现「目录」，数据来自出版物 nav/NCX；无 nav 的书退回切句章节列表。
+2. `PublicationContentsFlattener` 负责层级与上限（纯函数、9 项单测）；跳转 locator 由 readingOrder 构造，不把非 Sendable 的 `Publication` 带出隔离域。
+3. `./scripts/verify.sh` 构建成功、153 项测试通过；目录点击跳转未做 UI 自动化验证。
+
 ## 当前状态
 - 阶段：Phase 1（阅读器 MVP）主体完成，Phase 2（本地 TTS 与播放器）已接入系统 TTS，等待 iPhone 14 Pro 实机验收。
 - 产品决策：已确认。
 - 仓库：`main` 跟踪 `origin/main`；检查时工作区干净，分支与远端同步。
 - iOS App：原生书架搜索、格式筛选与四种排序、书籍移除、三种格式阅读入口和书签、TXT 章节目录/常见中文编码/阅读设置、EPUB 阅读外观/书目信息/封面导入、PDF 首页缩略封面、TXT/PDF/EPUB 系统逐句朗读、朗读声音选择与语速记忆、Apple Music 风格迷你播放条与播放详情页、音频中断恢复及锁屏媒体控制已搭建。
-- 最近记录的验证基线（2026-12-13 本轮复跑）：`./scripts/verify.sh` 构建成功、144 个单元测试通过（此前基线从 80 一路增至 138）。本轮获得完整磁盘权限后 SwiftPM/CoreSimulator 均可用，前几轮的沙箱缓存失败不再复现。
+- 最近记录的验证基线（2026-12-13 本轮复跑）：`./scripts/verify.sh` 构建成功、153 个单元测试通过（此前基线从 80 一路增至 144）。本轮获得完整磁盘权限后 SwiftPM/CoreSimulator 均可用，前几轮的沙箱缓存失败不再复现。
 - Mac Server：未创建。
 - 模型：iOS 开源模型未评估；M1 Pro 已跑通 Qwen3-TTS 0.6B 8-bit 短句生成，尚未听评/稳定性评估。
 

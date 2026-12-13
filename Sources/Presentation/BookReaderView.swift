@@ -33,6 +33,8 @@ struct BookReaderView: View {
     @State private var isPreparingSpeechContent = false
     @State private var speechPreparationTask: Task<Void, Never>?
     @State private var epubSentenceAnchors: [EPUBSentenceAnchor] = []
+    /// EPUB 自带目录；为空时退回切句模型里的章节列表。
+    @State private var epubContents: [PublicationContentsItem] = []
     @State private var currentParagraphID: Int?
     @State private var activePDFPageIndex = 0
     @State private var pdfHighlight: PDFHighlight?
@@ -116,7 +118,11 @@ struct BookReaderView: View {
             ReadingBookmarksSheet(bookmarks: bookmarks, onSelect: jump(to:))
         }
         .sheet(isPresented: $isShowingContents) {
-            ReadingContentsSheet(chapters: chapters, onSelect: jump(to:))
+            if book.format == .epub {
+                PublicationContentsSheet(items: displayContents, onSelect: jump(toContentsItem:))
+            } else {
+                ReadingContentsSheet(chapters: chapters, onSelect: jump(to:))
+            }
         }
         // 播放详情整页覆盖，和 Apple Music 一样从播放条 zoom 展开。
         .fullScreenCover(isPresented: $isShowingPlaybackDetail) {
@@ -164,6 +170,7 @@ struct BookReaderView: View {
             // 声音目录不参与首屏布局：等正文出来再去后台扫描，避免首帧被枚举语音资源卡住。
             await playbackController.reloadVoices()
             openDebugPlaybackIfRequested()
+            openDebugContentsIfRequested()
         }
     }
 
@@ -209,14 +216,14 @@ struct BookReaderView: View {
 
     @ToolbarContentBuilder
     private var readerToolbar: some ToolbarContent {
-        if book.format == .txt {
+        if book.format != .pdf {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     isShowingContents = true
                 } label: {
                     Label("目录", systemImage: "list.bullet")
                 }
-                .disabled(chapters.isEmpty)
+                .disabled(displayContents.isEmpty)
             }
         }
 
@@ -488,6 +495,15 @@ struct BookReaderView: View {
         #endif
     }
 
+    /// 仅用于调试验证：`-AIReaderOpenContents` 直接打开目录，方便截图检查层级与缩进。
+    private func openDebugContentsIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenContents"),
+              !displayContents.isEmpty else { return }
+        isShowingContents = true
+        #endif
+    }
+
     private var bookFileURL: URL {
         (try? BookStorage.fileURL(named: book.storedFileName))
             ?? URL(fileURLWithPath: book.storedFileName)
@@ -727,6 +743,7 @@ struct BookReaderView: View {
                     theme: theme.readiumTheme
                 )
                 epubNavigator = session.navigator
+                epubContents = session.contents
                 let observer = ReadiumLocationObserver(
                     onLocationChange: { locator in
                         if let target = pendingEPUBTarget, target.matches(locator) {
@@ -890,6 +907,24 @@ struct BookReaderView: View {
             guard let json = bookmark.sourceLocator,
                   let locator = try? Locator(jsonString: json) else { return }
             jumpEPUB(to: locator)
+        }
+    }
+
+    /// EPUB 目录项跳转；locator 无法还原时不做任何事（条目本身也是禁用的）。
+    private func jump(toContentsItem item: PublicationContentsItem) {
+        guard let json = item.locatorJSON,
+              let locator = try? Locator(jsonString: json) else { return }
+        followsPlayback = false
+        jumpEPUB(to: locator)
+    }
+
+    /// 列表里展示的目录：优先出版物自带目录，没有就退回切句得到的章节。
+    private var displayContents: [PublicationContentsItem] {
+        if !epubContents.isEmpty { return epubContents }
+        guard book.format == .epub else { return [] }
+        return chapters.compactMap { chapter in
+            guard let locator = chapter.sourceLocator else { return nil }
+            return PublicationContentsItem(title: chapter.title, depth: 0, locatorJSON: locator)
         }
     }
 

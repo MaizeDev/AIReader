@@ -341,3 +341,11 @@
 - `ShelfGroupRules.moving(_:moved:before:)`：返回移动后的顺序；从前往后拖要按「移除后目标的新位置」插入，未知 ID 返回 nil。
 - `LibraryView`：长按分组菜单新增「重命名分组」（复用同一个输入框状态，标题改为「重命名分组」）与「调整顺序 → 最前 / 最后」；排序写回连续 `sortIndex` 后保存，失败回滚。
 - 验证：`./scripts/verify.sh` 构建成功，144 项单元测试全部通过（新增 6 项改名与移动测试）。模拟器书架与分组筛选条显示正常；长按菜单交互未做 UI 自动化验证。
+
+## 2026-12-13 — EPUB 目录
+- 之前阅读页只在 TXT 显示「目录」；EPUB 完全靠 Readium 内嵌阅读器的滚动，无法跳到指定章节。
+- `ReadiumPublicationService` 从 `manifest.tableOfContents` 摘出目录树，经 `PublicationContentsFlattener` 摊平为 `[PublicationContentsItem]`（标题、缩进层级、locator JSON），随 `EPUBReaderSession` 交给阅读页。
+- 跳转没走 `publication.locate(link)`：`Publication` 不是 `Sendable`，任何 `await` 到它的异步服务都会被 Swift 6 判为跨隔离域传递。改成用 `readingOrder` 里匹配的 href 自己构造 `Locator`（含 fragment 与 totalProgression），效果等同但不越界。
+- 新增 `PublicationContentsSheet`：层级缩进、无标题分组不占行、定位失败的条目置灰不可点并显示 `location.slash`。
+- 出版物没有 nav/NCX 时退回切句得到的章节列表（用 `chapter.sourceLocator` 跳转），目录按钮不再对 EPUB 隐藏。
+- 验证：`./scripts/verify.sh` 构建成功，153 项单元测试全部通过（新增 `PublicationContentsTests` 9 项：扁平顺序、嵌套缩进、无标题分组、空白标题、条目上限、深度夹紧、locator 透传、值模型夹紧、空树）。模拟器用 `-AIReaderOpenContents` 打开目录 sheet，示例 EPUB 的 nav（1 条「第一章」）正确列出；点击跳转未做 UI 自动化验证。

@@ -53,13 +53,61 @@ struct ReadiumPublicationService {
                 contentInset: contentInset
             )
         )
-        return EPUBReaderSession(navigator: navigator, publication: publication)
+        let contents = Self.contents(from: publication)
+        return EPUBReaderSession(
+            navigator: navigator,
+            publication: publication,
+            contents: contents
+        )
+    }
+
+    /// 把 Readium 的目录树摘成可跨任务传递的节点，再交给纯函数摊平。
+    ///
+    /// - 只读 manifest 里的 toc，不调用 `publication.locate(link)`：`Publication` 不是
+    ///   `Sendable`，任何 `await` 到它的异步服务都会被 Swift 6 判为跨隔离域传递；
+    ///   而目录跳转只需要「哪个资源 + 哪个片段」，用 readingOrder 就能算出来。
+    /// - 摊平规则（层级、空标题、条目上限）在 `PublicationContentsFlattener` 里，有单测覆盖。
+    private static func contents(from publication: Publication) -> [PublicationContentsItem] {
+        PublicationContentsFlattener.flatten(makeNodes(from: publication.manifest.tableOfContents, in: publication))
+    }
+
+    private static func makeNodes(from links: [Link], in publication: Publication) -> [ContentsNode] {
+        let readingOrder = publication.manifest.readingOrder
+        let baseURL = publication.baseURL
+
+        return links.map { link in
+            var locatorJSON: String?
+            let target = link.url(relativeTo: baseURL)
+            if let index = readingOrder.firstIndex(where: { $0.url(relativeTo: baseURL) == target }) {
+                let resource = readingOrder[index]
+                let locator = Locator(
+                    href: resource.url(),
+                    mediaType: resource.mediaType ?? link.mediaType ?? .xhtml,
+                    title: link.title,
+                    locations: .init(
+                        fragments: target.fragment.map { [$0] } ?? [],
+                        totalProgression: readingOrder.isEmpty
+                            ? nil
+                            : Double(index) / Double(readingOrder.count),
+                        position: index + 1
+                    )
+                )
+                locatorJSON = try? locator.jsonString()
+            }
+            return ContentsNode(
+                title: link.title ?? "",
+                locatorJSON: locatorJSON,
+                children: makeNodes(from: link.children, in: publication)
+            )
+        }
     }
 }
 
 struct EPUBReaderSession {
     let navigator: EPUBNavigatorViewController
     let publication: Publication
+    /// 出版物自带目录。空数组表示这本书没有可用的 nav/NCX，界面需退回章节列表。
+    let contents: [PublicationContentsItem]
 }
 
 enum EPUBTextExtractionError: LocalizedError {
