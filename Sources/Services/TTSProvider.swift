@@ -25,6 +25,12 @@ protocol TTSProvider: AnyObject {
     var onCachedAudioFailure: ((TTSRequest) -> Void)? { get set }
     var onInterruptionBegan: (() -> Void)? { get set }
     var onInterruptionEnded: ((Bool) -> Void)? { get set }
+    var onOutputRouteDisconnected: (() -> Void)? { get set }
+    /// 朗读开始前准备音频会话。
+    ///
+    /// 会话激活是同步的 CoreAudio 调用，放在这里由调用方在「开始朗读」时提前唤起，
+    /// `speak` 本身每次只查一次就绪标记，不再每句都碰音频硬件。
+    func prepareForPlayback()
     func speak(_ request: TTSRequest)
     func pause()
     func resume() -> Bool
@@ -48,6 +54,7 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
     var onCachedAudioFailure: ((TTSRequest) -> Void)?
     var onInterruptionBegan: (() -> Void)?
     var onInterruptionEnded: ((Bool) -> Void)?
+    var onOutputRouteDisconnected: (() -> Void)?
 
     private let synthesizer = AVSpeechSynthesizer()
     private var awaitingInterruptionEnd = false
@@ -55,6 +62,8 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
     private var cachePlayer: AVAudioPlayer?
     private var cacheFallbackRequest: TTSRequest?
     private var utterancePlaybackIDs: [ObjectIdentifier: UUID] = [:]
+    /// 音频会话是否已激活。激活/关闭都是同步阻塞调用，先记账再避免重复激活。
+    private var isSessionActive = false
 
     override init() {
         super.init()
@@ -65,16 +74,31 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
             name: AVAudioSession.interruptionNotification,
             object: AVAudioSession.sharedInstance()
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(receiveAudioRouteChange(_:)),
+            name: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance()
+        )
+    }
+
+    func prepareForPlayback() {
+        do {
+            try activateSessionIfNeeded()
+        } catch {
+            onFailure?("无法启动朗读音频：\(error.localizedDescription)")
+        }
     }
 
     func speak(_ request: TTSRequest) {
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try session.setActive(true)
-        } catch {
-            onFailure?("无法启动朗读音频：\(error.localizedDescription)")
-            return
+        // 正常路径由 prepareForPlayback 事先激活；这里只为漏掉准备的调用补一次最低限度保证。
+        if !isSessionActive {
+            do {
+                try activateSessionIfNeeded()
+            } catch {
+                onFailure?("无法启动朗读音频：\(error.localizedDescription)")
+                return
+            }
         }
         if let cachedAudioURL = request.cachedAudioURL {
             guard playCachedAudio(at: cachedAudioURL, request: request) else {
@@ -101,6 +125,21 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
         synthesizer.speak(utterance)
     }
 
+    /// 只在未激活时调用 `setActive(true)`。
+    ///
+    /// 连续朗读时每句都会进来一次，重复激活是要等音频硬件就绪的同步调用，
+    /// Xcode 运行时分析会把它判为「主线程上可能导致界面无响应」。
+    /// 音频会话真正的激活/关闭延迟由系统处理，App 侧不需要为它 await。
+    private func activateSessionIfNeeded() throws {
+        guard !isSessionActive else { return }
+        let session = AVAudioSession.sharedInstance()
+        // 不加 .duckOthers：激活时要求其他 App 让路是这条路径上最可能卡住的一步，
+        // 而朗读是独立的有声内容，不需要把自己的音量压在别人的背景音之上。
+        try session.setCategory(.playback, mode: .spokenAudio)
+        try session.setActive(true)
+        isSessionActive = true
+    }
+
     func pause() {
         if let cachePlayer {
             cachePlayer.pause()
@@ -122,10 +161,13 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
         synthesizer.stopSpeaking(at: .immediate)
     }
 
+    /// 就绪标记先清掉，再尝试关闭会话；关闭失败（系统正在切换路由等）也不影响朗读继续。
     func stop() {
         stopCachePlayer()
         utterancePlaybackIDs.removeAll()
         synthesizer.stopSpeaking(at: .immediate)
+        guard isSessionActive else { return }
+        isSessionActive = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -141,6 +183,7 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
         cacheFallbackRequest = request
         guard player.play() else {
             stopCachePlayer()
+            cacheFallbackRequest = nil
             return false
         }
         return true
@@ -155,12 +198,13 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
             guard let self, self.cachePlayer === player else { return }
-            let fallbackRequest = self.cacheFallbackRequest
             self.cachePlayer = nil
+            let fallbackRequest = self.cacheFallbackRequest
             self.cacheFallbackRequest = nil
             if flag, let fallbackRequest {
                 self.onDidFinish?(fallbackRequest.playbackID)
             } else if let fallbackRequest {
+                // 缓存文件损坏只使当前缓存失效；原请求可用时立即现场合成同一句。
                 self.onCachedAudioFailure?(fallbackRequest)
                 self.speakLive(fallbackRequest)
             } else {
@@ -182,6 +226,18 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
         if languageCode.hasPrefix("zh") { return "zh-CN" }
         if languageCode.hasPrefix("en") { return "en-US" }
         return "zh-CN"
+    }
+
+    @objc nonisolated private func receiveAudioRouteChange(_ notification: Notification) {
+        guard let rawReason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt else { return }
+        Task { @MainActor [weak self] in
+            self?.handleAudioRouteChange(rawReason: rawReason)
+        }
+    }
+
+    private func handleAudioRouteChange(rawReason: UInt) {
+        guard AVAudioSession.RouteChangeReason(rawValue: rawReason) == .oldDeviceUnavailable else { return }
+        onOutputRouteDisconnected?()
     }
 
     @objc nonisolated private func receiveAudioInterruption(_ notification: Notification) {

@@ -235,8 +235,12 @@ private final class FakeTTSProvider: TTSProvider {
     var onCachedAudioFailure: ((TTSRequest) -> Void)?
     var onInterruptionBegan: (() -> Void)?
     var onInterruptionEnded: ((Bool) -> Void)?
+    var onOutputRouteDisconnected: (() -> Void)?
 
     private(set) var requests: [TTSRequest] = []
+    private(set) var prepareCount = 0
+
+    func prepareForPlayback() { prepareCount += 1 }
 
     func speak(_ request: TTSRequest) {
         requests.append(request)

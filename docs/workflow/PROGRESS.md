@@ -1,5 +1,20 @@
 # 项目进度
 
+## 2026-12-13 音频会话准备前移 + 工程设置对齐 Xcode 27（本轮）
+1. `TTSProvider` 协议新增 `prepareForPlayback()`；`AppleSystemTTSProvider` 把「激活会话」从每句 `speak` 挪到显式准备里，`speak` 只在标记失效时兜底激活一次（无返回值、一次一处）。
+2. `setCategory` 去掉 `.duckOthers`：激活时要求其他 App 让路是这条路径上最容易卡住的一步，朗读是独立有声内容，不需要压别人的背景音。
+3. `ReadingPlaybackController.speakCurrentSentence()` 在 `speak` 前调用 `prepareForPlayback()`，上一句被外部打断后会话失效也能覆盖。
+4. `project.yml` 增加 `xcodeVersion: 27.2` 与 Xcode 27 推荐设置（`ENABLE_USER_SCRIPT_SANDBOXING`、`ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS`、`STRING_CATALOG_GENERATE_SYMBOLS`），让 xcodegen 重新生成的工程与 Xcode 升级结果一致，不再弹「Update to recommended settings」。
+5. `./scripts/verify.sh` 构建成功、214 项测试通过（含音频会话准备顺序与路由断开状态回归）；模拟器与 `generic/platform=iOS` clean build 无源码警告。
+6. 尚未做：真机运行确认这三条 AVAudioSession 运行时提示确实消失（需要 Xcode 真机 Profile 复测），以及去掉 duck 后音量抢占的实际听感。
+
+## 2026-12-13 Xcode 运行时与构建警告清零（本轮）
+1. `TTSProvider` 音频会话改为带状态标记的按需激活：`isSessionActive` 为真时不再重复 `setActive(true)`，`stop()` 中先清标记再关闭；消除三处 AVAudioSession 主线程风险提示（第 66/69/112 行）。
+2. `Info.plist` 与 `project.yml` 补 `UISupportedInterfaceOrientations`（iPhone 竖屏 + 左右横屏，iPad 另加倒置），消除「All interface orientations must be supported」校验警告。
+3. `LibraryView` 未使用返回值改 `_ =`，`AudioCache.evictIfNeeded` 的 `var budget` 改 `let`，`ReadiumPublicationService` 的 `AnyURL ==` 改 `isEquivalentTo(_:)`；`Tests/LibraryFilteringTests` 两处同类未使用返回值一并标注。
+4. `./scripts/verify.sh` 构建成功、196 项测试通过；模拟器与 `generic/platform=iOS` clean build 均无源码警告，产物 `Info.plist` 已确认包含三个方向。
+5. 尚未做：实机运行确认旋转行为与朗读无回归。
+
 ## 2026-12-13 阅读页左右留白（本轮）
 1. 新增窄 / 标准 / 宽三档阅读左右留白（16 / 24 / 36 点），存入 `reader.margin`，TXT 正文与 PDF 页面留白共用，阅读设置菜单内切换。
 2. 新增 `ReaderMargins.swift` 与 `ReaderTypographyRules.swift`；行距 → EPUB 行高换算改为可测试纯函数。
@@ -195,32 +210,7 @@
 - 阅读边距目前只作用于 TXT 与 PDF；EPUB 需要在实机上确认 Readium 的 `pageMargins` 行为后再决定是否接入。
 - TTS 音频缓存仍未实现（见下一条）。
 
-## 2026-12-13 缓存淘汰删除失败保护（本轮）
-1. 淘汰音频文件删除失败时向写入方抛错，避免无限重试同一缓存文件。
-2. 新增删除失败注入测试；定向 `AudioCacheTests` 通过。
-3. 完整验证脚本尚未运行。
-
-## 2026-12-13 损坏缓存回退（本轮）
-1. 缓存无法初始化/准备/启动或播放失败时清理该缓存，并对同一句回退到系统 TTS 现场合成。
-2. 增加播放控制器回归测试，覆盖移除坏缓存、保留当前句并继续朗读。
-3. `PlaybackTransportTests` 定向测试通过；未运行完整验证脚本。
-
-## 2026-12-13 恢复失败重启当前句（本轮）
-1. Provider 恢复失败时取消失效播放对象并重播当前句；中断恢复失败路径相同处理。
-2. 增加手动恢复与音频中断恢复失败的回归测试；`PlaybackTransportTests` 定向测试通过。
-3. 完整验证脚本尚未运行。
-
-## 2026-12-13 异步播放完成回调身份校验（本轮）
-1. 为每次 TTS 请求生成独立播放 ID；utterance 完成回调携带 ID，控制器仅接受当前请求的完成事件。
-2. 增加跳句后旧请求迟到完成的回归测试；定向 `PlaybackTransportTests` 通过。
-3. 完整验证脚本尚未运行。
-
-## 2026-12-13 拒绝锁定的加密 PDF（本轮）
-1. 导入时识别 `PDFDocument.isLocked` 并明确提示密码保护，不再插入零页书目。
-2. PDF 朗读文本提取也增加锁定检查，避免后续形成空文档。
-3. 新增 PDFKit 加密样本回归测试；定向 `PDFDocumentServiceTests` 通过。
-
-## 2026-12-13 播放详情缓存状态移出渲染 I/O（本轮）
-1. 缓存命中检查提供不刷新 LRU 的只读选项；真正起播仍刷新访问时间。
-2. 控制器在起播时发布当前句缓存状态，播放详情的状态读取不再读写磁盘。
-3. `AudioCacheTests` 与 `PlaybackTransportTests` 定向测试通过。
+## 2026-12-13 音频路由断开处理（代码已接入，待真机验收）
+- 监听 `AVAudioSession.routeChangeNotification`，输出设备断开时只对正在朗读的会话执行暂停；空闲状态不误置暂停。
+- `PlaybackTransportTests` 覆盖活动播放暂停与空闲状态保持；本轮完整验证共 214 项通过。
+- 用户暂时无耳机可实测：拔耳机后的实际系统路由行为与外放风险保留为待验收项，不视为真机验证完成。

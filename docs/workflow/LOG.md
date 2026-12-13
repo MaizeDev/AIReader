@@ -397,6 +397,18 @@
 - 运行验证：模拟器打开 PDF 后 `default.store` 出现 `ZPROCESSINGTASK` 表，行内容为 `documentParsing / succeeded / progress 1.0 / attempt 2`（两次打开书各一次尝试），App 连续运行 12 秒无新崩溃报告。
 - `./scripts/verify.sh` 构建成功，196 项单元测试全部通过（新增 `ProcessingTaskRulesTests` 11 项 + `ProcessingTaskStoreTests` 6 项）。
 
+
+## 2026-12-13 清掉 Xcode 运行时与编译警告
+- 现象：真机构建弹「Up to date / Update to recommended settings」确认框，运行/分析时报 AVAudioSession、方向支持和源码警告。
+- AVAudioSession 改为带状态标记的按需激活；`stop()` 先清标记再关闭。方向支持在 `project.yml` 与 `Sources/Info.plist` 同时声明。
+- 其他修整：`applyingManualOrder` 调用显式丢弃返回值、只读 `budget` 改 `let`、Readium URL 比较改用 `isEquivalentTo(_:)`。
+- 验证：`./scripts/verify.sh` 构建成功、196 项测试通过；generic iOS clean build 无源码警告；真机旋转和朗读未复测。
+
+## 2026-12-13 AVAudioSession 风险前移到「开始朗读」
+- 将会话准备显式化为 `prepareForPlayback()`，由控制器在每句开始前调用；已就绪时跳过重复激活。
+- 去掉 `.duckOthers`，减少激活时对其他 App 的音频协调；`project.yml` 对齐 Xcode 27 推荐设置。
+- 验证：`./scripts/verify.sh` 构建成功、197 项测试通过；真机运行时提示与音量体验未复测。
+
 ## 2026-12-13 — 音频缓存淘汰删除失败保护
 - `evictIfNeeded()` 不再吞掉音频文件删除错误；错误传播给写入方，确保淘汰循环退出。
 - 新增删除失败注入回归测试；定向 `AudioCacheTests` 通过。完整验证脚本尚未运行。
@@ -423,3 +435,8 @@
 - `AudioCache.existingAudioURL` 增加不刷新访问时间的查询方式；播放前默认刷新 LRU。
 - 控制器将起播时的缓存命中结果发布为状态，缓存失败时同步清空；详情页每次渲染读取内存状态，不再重复解码/写回 JSON，也不改变 LRU。
 - 定向 `AudioCacheTests`、`PlaybackTransportTests` 通过。
+
+## 2026-12-13 — 音频会话准备与输出路由断开处理
+- 增加显式 `prepareForPlayback()`，每次起播前准备会话；Provider 用激活状态避免重复同步激活调用，并移除 `.duckOthers`。
+- 监听输出路由变化，活动朗读遇到旧设备断开时暂停；空闲时忽略。代码及控制器状态有自动化覆盖，实际拔耳机行为待真机验收。
+- `./scripts/verify.sh` 构建通过；iPhone 17 Pro Max / iOS 26.5 模拟器 214 项通过。未做真机音量与耳机验证。

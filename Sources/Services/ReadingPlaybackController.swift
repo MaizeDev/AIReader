@@ -116,9 +116,14 @@ final class ReadingPlaybackController: ObservableObject {
         }
     }
 
-    func setReaderVisible(_ visible: Bool) { isReaderVisible = visible }
+    /// 将当前阅读上下文附着到 App 级播放器，供离开阅读页后的书架控制与播放详情使用。
+    func setReaderVisible(_ visible: Bool) {
+        isReaderVisible = visible
+    }
 
-    func ownsPlaybackContext(for bookID: UUID) -> Bool { activeBook?.id == bookID }
+    func ownsPlaybackContext(for bookID: UUID) -> Bool {
+        activeBook?.id == bookID
+    }
 
     func setPlaybackContext(book: Book, index: DocumentIndex, theme: ReaderTheme, replacingCurrent: Bool = false) {
         guard replacingCurrent || (!isPlaying && !isPaused) || activeBook?.id == book.id || sentences.isEmpty else { return }
