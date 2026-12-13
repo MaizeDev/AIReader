@@ -9,6 +9,7 @@ if ! command -v xcodegen >/dev/null 2>&1; then
   exit 1
 fi
 
+simulator_id="$(xcrun simctl list devices available -j | python3 scripts/select_simulator.py)"
 xcodegen generate
 
 # 1. 构建 iOS Simulator 目标
@@ -26,7 +27,7 @@ echo "==> Running unit tests"
 xcodebuild -quiet \
   -project AIReader.xcodeproj \
   -scheme AIReader \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.5' \
+  -destination "platform=iOS Simulator,id=$simulator_id" \
   -derivedDataPath build/DerivedData \
   CODE_SIGNING_ALLOWED=NO \
   test
