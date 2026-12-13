@@ -23,6 +23,7 @@ struct BookReaderView: View {
     @State private var activeProgress: ReadingProgress?
     @State private var isShowingBookmarks = false
     @State private var isShowingContents = false
+    @State private var isShowingPDFPages = false
     @State private var isShowingPlaybackDetail = false
     /// 迷你播放条与播放详情页共用的 zoom 过渡来源。
     @Namespace private var playerTransition
@@ -116,6 +117,16 @@ struct BookReaderView: View {
         .toolbar { readerToolbar }
         .sheet(isPresented: $isShowingBookmarks) {
             ReadingBookmarksSheet(bookmarks: bookmarks, onSelect: jump(to:))
+        }
+        .sheet(isPresented: $isShowingPDFPages) {
+            PDFPagesSheet(
+                url: bookFileURL,
+                pageCount: max(book.pageCount ?? 0, activePDFPageIndex + 1),
+                currentPage: activePDFPageIndex,
+                onSelect: { page in
+                    activePDFPageIndex = page
+                }
+            )
         }
         .sheet(isPresented: $isShowingContents) {
             if book.format == .epub {
@@ -216,7 +227,15 @@ struct BookReaderView: View {
 
     @ToolbarContentBuilder
     private var readerToolbar: some ToolbarContent {
-        if book.format != .pdf {
+        if book.format == .pdf {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    isShowingPDFPages = true
+                } label: {
+                    Label("跳到页码", systemImage: "list.number")
+                }
+            }
+        } else {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     isShowingContents = true
@@ -495,12 +514,16 @@ struct BookReaderView: View {
         #endif
     }
 
-    /// 仅用于调试验证：`-AIReaderOpenContents` 直接打开目录，方便截图检查层级与缩进。
+    /// 仅用于调试验证：`-AIReaderOpenContents` 打开当前格式的导航面板
+    /// （TXT/EPUB 是目录，PDF 是页码与缩略图），方便没有 UI 自动化时截图。
     private func openDebugContentsIfRequested() {
         #if DEBUG
-        guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenContents"),
-              !displayContents.isEmpty else { return }
-        isShowingContents = true
+        guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenContents") else { return }
+        if book.format == .pdf {
+            isShowingPDFPages = true
+        } else if !displayContents.isEmpty {
+            isShowingContents = true
+        }
         #endif
     }
 
