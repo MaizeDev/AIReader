@@ -15,6 +15,7 @@ struct AudioCache: Sendable {
 
     private let rootDirectory: URL
     private let totalBytes: Int64
+    private let removeAudioFile: @Sendable (URL) throws -> Void
 
     /// 每次访问都取当前实例：`FileManager.default` 不是 `Sendable`，不能存成属性。
     private var fileManager: FileManager { .default }
@@ -30,9 +31,14 @@ struct AudioCache: Sendable {
         return base.appending(path: "SentenceAudio", directoryHint: .isDirectory)
     }
 
-    init(rootDirectory: URL? = nil, totalBytes: Int64 = defaultTotalBytes) {
+    init(
+        rootDirectory: URL? = nil,
+        totalBytes: Int64 = defaultTotalBytes,
+        removeAudioFile: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
+    ) {
         self.rootDirectory = rootDirectory ?? Self.defaultRootDirectory
         self.totalBytes = max(totalBytes, 0)
+        self.removeAudioFile = removeAudioFile
     }
 
     /// 缓存文件路径。只拼接 `AudioCacheKey` 生成的十六进制文件名。
@@ -158,12 +164,13 @@ struct AudioCache: Sendable {
     /// 只按算术结果判断会漏删，尤其是在刚写完文件的同一轮里。
     private func evictIfNeeded() throws {
         guard totalBytes > 0 else { return }
-        var budget = totalBytes
+        let budget = totalBytes
         while budget > 0 {
             let currentSize = totalSize()
             guard currentSize > budget else { return }
             guard let victim = allAudioFilesByAccessTime().first else { return }
-            try? fileManager.removeItem(at: victim)
+            // 音频文件删不掉时必须终止并把错误交给写入方，不能在下一轮重复选择同一个文件。
+            try removeAudioFile(victim)
             try? fileManager.removeItem(at: metadataURL(for: victim.lastPathComponent))
         }
     }

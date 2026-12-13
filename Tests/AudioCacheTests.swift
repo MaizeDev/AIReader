@@ -187,6 +187,23 @@ final class AudioCacheTests: XCTestCase {
         XCTAssertLessThanOrEqual(cache.totalSize(), 400)
     }
 
+    func testEvictionPropagatesAudioDeletionFailureInsteadOfRetryingForever() throws {
+        enum RemovalFailure: Error { case denied }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "AudioCacheRemovalFailure-\(UUID().uuidString)", directoryHint: .isDirectory)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let cache = AudioCache(rootDirectory: directory, totalBytes: 400) { _ in
+            throw RemovalFailure.denied
+        }
+        try cache.store(audioAt: try makeSourceAudio(bytes: 300), for: makeKey(text: "甲。"), durationSeconds: 1)
+
+        XCTAssertThrowsError(
+            try cache.store(audioAt: try makeSourceAudio(bytes: 300), for: makeKey(text: "乙。"), durationSeconds: 1)
+        )
+        XCTAssertEqual(cache.cachedCount(), 2, "删除失败时应明确返回错误，而不是无限重试同一 victim")
+    }
+
     func testZeroBudgetCacheStoresNothing() throws {
         let (cache, _) = makeCache(totalBytes: 0)
         try cache.store(audioAt: try makeSourceAudio(), for: makeKey(), durationSeconds: 1)

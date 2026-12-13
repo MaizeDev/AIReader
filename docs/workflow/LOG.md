@@ -396,3 +396,7 @@
 - 说明：这轮"崩溃"全部来自测试宿主，正式 App 从未崩溃；但旧代码里那条「谓词更省」的注释是错的，已改回实事求是的说明。
 - 运行验证：模拟器打开 PDF 后 `default.store` 出现 `ZPROCESSINGTASK` 表，行内容为 `documentParsing / succeeded / progress 1.0 / attempt 2`（两次打开书各一次尝试），App 连续运行 12 秒无新崩溃报告。
 - `./scripts/verify.sh` 构建成功，196 项单元测试全部通过（新增 `ProcessingTaskRulesTests` 11 项 + `ProcessingTaskStoreTests` 6 项）。
+
+## 2026-12-13 — 音频缓存淘汰删除失败保护
+- `evictIfNeeded()` 不再吞掉音频文件删除错误；错误传播给写入方，确保淘汰循环退出。
+- 新增删除失败注入回归测试；定向 `AudioCacheTests` 通过。完整验证脚本尚未运行。
