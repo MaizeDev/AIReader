@@ -414,3 +414,7 @@
 - `TTSRequest` 携带每次播放唯一 ID，Provider 将 `AVSpeechUtterance` 身份映射到该 ID；取消/停止时清除映射。
 - 控制器忽略非当前播放 ID 的迟到完成回调，防止跳句竞态造成重复推进。
 - 新增跳句后注入旧完成事件的测试；定向 `PlaybackTransportTests` 通过。
+
+## 2026-12-13 — 锁定 PDF 导入校验
+- 导入元数据读取和 PDF 文本提取均检查 PDFKit 的 `isLocked`；锁定文档抛出明确密码保护错误。
+- 用 PDFKit 生成带用户密码的测试 PDF，确认文本服务拒绝将它当作空文档；`PDFDocumentServiceTests` 定向通过。

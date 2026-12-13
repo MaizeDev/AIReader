@@ -1,8 +1,32 @@
 import XCTest
+import PDFKit
 
 @testable import AIReader
 
 final class PDFDocumentServiceTests: XCTestCase {
+    func testLockedPDFIsRejectedInsteadOfBecomingAnEmptyDocument() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "LockedPDFTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "locked.pdf")
+
+        let document = PDFDocument()
+        let page = PDFPage(image: UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100)).image { _ in })!
+        document.insert(page, at: 0)
+        let options: [PDFDocumentWriteOption: Any] = [
+            PDFDocumentWriteOption.ownerPasswordOption: "owner",
+            PDFDocumentWriteOption.userPasswordOption: "secret",
+        ]
+        XCTAssertTrue(document.write(to: url, withOptions: options))
+
+        XCTAssertThrowsError(try PDFDocumentService().document(at: url, bookID: UUID(), title: "locked")) { error in
+            guard case PDFDocumentServiceError.passwordProtected = error else {
+                return XCTFail("应明确拒绝受密码保护的 PDF，实际错误：\(error)")
+            }
+        }
+    }
+
     func testLinesAreMergedIntoParagraphs() {
         let pageText = """
         他在门口停了很久，像是在等什么人。后来他终于

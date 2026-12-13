@@ -75,6 +75,7 @@ struct BookImportService {
                 guard let document = PDFDocument(url: destinationURL) else {
                     throw BookImportError.unableToReadPDF
                 }
+                guard !document.isLocked else { throw PDFDocumentServiceError.passwordProtected }
                 let title = document.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String
                 let author = document.documentAttributes?[PDFDocumentAttribute.authorAttribute] as? String
                 return (title, author ?? "", document.pageCount)

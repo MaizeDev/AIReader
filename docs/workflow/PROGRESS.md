@@ -214,3 +214,8 @@
 1. 为每次 TTS 请求生成独立播放 ID；utterance 完成回调携带 ID，控制器仅接受当前请求的完成事件。
 2. 增加跳句后旧请求迟到完成的回归测试；定向 `PlaybackTransportTests` 通过。
 3. 完整验证脚本尚未运行。
+
+## 2026-12-13 拒绝锁定的加密 PDF（本轮）
+1. 导入时识别 `PDFDocument.isLocked` 并明确提示密码保护，不再插入零页书目。
+2. PDF 朗读文本提取也增加锁定检查，避免后续形成空文档。
+3. 新增 PDFKit 加密样本回归测试；定向 `PDFDocumentServiceTests` 通过。

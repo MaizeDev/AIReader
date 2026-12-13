@@ -1,6 +1,14 @@
 import Foundation
 import PDFKit
 
+enum PDFDocumentServiceError: LocalizedError {
+    case passwordProtected
+
+    var errorDescription: String? {
+        "这个 PDF 受密码保护，请先移除密码后重新导入。"
+    }
+}
+
 /// PDF 文本抽取。
 ///
 /// PDF 的 `page.string` 是「按视觉行」换行，直接按行切段会让句子在行尾断开。
@@ -10,6 +18,7 @@ struct PDFDocumentService: Sendable {
 
     func document(at url: URL, bookID: UUID, title: String) throws -> PublicationDocument {
         guard let pdf = PDFDocument(url: url) else { throw CocoaError(.fileReadCorruptFile) }
+        guard !pdf.isLocked else { throw PDFDocumentServiceError.passwordProtected }
         let chapters = (0..<pdf.pageCount).compactMap { pageIndex -> SourceChapter? in
             guard let page = pdf.page(at: pageIndex),
                   let pageText = page.string?.trimmingCharacters(in: .whitespacesAndNewlines),
