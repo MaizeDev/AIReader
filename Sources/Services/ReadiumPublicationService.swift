@@ -13,7 +13,26 @@ struct ReadiumPublicationService {
         lineHeight: Double? = nil,
         theme: ReadiumNavigator.Theme = .light
     ) async throws -> EPUBReaderSession {
-        let publication = try await Self.openPublication(at: fileURL)
+        let httpClient = DefaultHTTPClient()
+        let assetRetriever = AssetRetriever(httpClient: httpClient)
+        let publicationOpener = PublicationOpener(
+            parser: DefaultPublicationParser(
+                httpClient: httpClient,
+                assetRetriever: assetRetriever,
+                pdfFactory: DefaultPDFDocumentFactory()
+            )
+        )
+
+        guard let absoluteURL = fileURL.anyURL.absoluteURL else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        let asset = try await assetRetriever.retrieve(url: absoluteURL).get()
+        let publication = try await publicationOpener
+            .open(asset: asset, allowUserInteraction: false)
+            .get()
+        guard publication.conforms(to: .epub) else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
 
         var initialLocation: Locator?
         if let savedLocation {
@@ -40,40 +59,6 @@ struct ReadiumPublicationService {
             publication: publication,
             contents: contents
         )
-    }
-
-    /// 只读取导入所需元数据与封面，不创建 EPUBNavigatorViewController。
-    func importMetadata(at fileURL: URL) async throws -> EPUBImportMetadata {
-        let publication = try await Self.openPublication(at: fileURL)
-        let image = try? await publication.cover().get()
-        return EPUBImportMetadata(
-            title: publication.metadata.title,
-            authors: publication.metadata.authors.map(\.name),
-            coverImage: image
-        )
-    }
-
-    fileprivate static func openPublication(at fileURL: URL) async throws -> Publication {
-        let httpClient = DefaultHTTPClient()
-        let assetRetriever = AssetRetriever(httpClient: httpClient)
-        let publicationOpener = PublicationOpener(
-            parser: DefaultPublicationParser(
-                httpClient: httpClient,
-                assetRetriever: assetRetriever,
-                pdfFactory: DefaultPDFDocumentFactory()
-            )
-        )
-        guard let absoluteURL = fileURL.anyURL.absoluteURL else {
-            throw CocoaError(.fileReadInvalidFileName)
-        }
-        let asset = try await assetRetriever.retrieve(url: absoluteURL).get()
-        let publication = try await publicationOpener
-            .open(asset: asset, allowUserInteraction: false)
-            .get()
-        guard publication.conforms(to: .epub) else {
-            throw CocoaError(.fileReadUnsupportedScheme)
-        }
-        return publication
     }
 
     /// 把 Readium 的目录树摘成可跨任务传递的节点，再交给纯函数摊平。
@@ -118,12 +103,6 @@ struct ReadiumPublicationService {
     }
 }
 
-struct EPUBImportMetadata {
-    let title: String?
-    let authors: [String]
-    let coverImage: UIImage?
-}
-
 struct EPUBReaderSession {
     let navigator: EPUBNavigatorViewController
     let publication: Publication
@@ -147,7 +126,25 @@ enum EPUBTextExtractionError: LocalizedError {
 
 struct EPUBTextExtractionService {
     func document(at fileURL: URL, bookID: UUID, title: String) async throws -> PublicationDocument {
-        let publication = try await ReadiumPublicationService.openPublication(at: fileURL)
+        let httpClient = DefaultHTTPClient()
+        let assetRetriever = AssetRetriever(httpClient: httpClient)
+        let publicationOpener = PublicationOpener(
+            parser: DefaultPublicationParser(
+                httpClient: httpClient,
+                assetRetriever: assetRetriever,
+                pdfFactory: DefaultPDFDocumentFactory()
+            )
+        )
+        guard let absoluteURL = fileURL.anyURL.absoluteURL else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        let asset = try await assetRetriever.retrieve(url: absoluteURL).get()
+        let publication = try await publicationOpener
+            .open(asset: asset, allowUserInteraction: false)
+            .get()
+        guard publication.conforms(to: .epub) else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
 
         guard let content = publication.content() else {
             throw EPUBTextExtractionError.contentServiceUnavailable
