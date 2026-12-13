@@ -43,15 +43,19 @@ struct PublicationDocumentCacheService: Sendable {
         try? FileManager.default.removeItem(at: cacheURL)
     }
 
-    private func cacheFileURL(bookID: UUID) throws -> URL {
-        try FileManager.default.url(
+    /// 缓存目录。供存储管理统计与清理使用，避免每次打开书都重新解析。
+    var directoryURL: URL {
+        let base = (try? FileManager.default.url(
             for: .cachesDirectory,
             in: .userDomainMask,
             appropriateFor: nil,
             create: true
-        )
-        .appending(path: "ParsedDocuments", directoryHint: .isDirectory)
-        .appending(path: "\(bookID.uuidString).plist")
+        )) ?? FileManager.default.temporaryDirectory
+        return base.appending(path: "ParsedDocuments", directoryHint: .isDirectory)
+    }
+
+    private func cacheFileURL(bookID: UUID) throws -> URL {
+        directoryURL.appending(path: "\(bookID.uuidString).plist")
     }
 
     private func fingerprint(for sourceURL: URL) throws -> SourceFingerprint {

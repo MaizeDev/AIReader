@@ -19,18 +19,19 @@ struct AudioCache: Sendable {
     /// 每次访问都取当前实例：`FileManager.default` 不是 `Sendable`，不能存成属性。
     private var fileManager: FileManager { .default }
 
+    /// 默认缓存目录，供存储管理统计与清理复用。
+    static var defaultRootDirectory: URL {
+        let base = (try? FileManager.default.url(
+            for: .cachesDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )) ?? FileManager.default.temporaryDirectory
+        return base.appending(path: "SentenceAudio", directoryHint: .isDirectory)
+    }
+
     init(rootDirectory: URL? = nil, totalBytes: Int64 = defaultTotalBytes) {
-        if let rootDirectory {
-            self.rootDirectory = rootDirectory
-        } else {
-            let base = (try? FileManager.default.url(
-                for: .cachesDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )) ?? FileManager.default.temporaryDirectory
-            self.rootDirectory = base.appending(path: "SentenceAudio", directoryHint: .isDirectory)
-        }
+        self.rootDirectory = rootDirectory ?? Self.defaultRootDirectory
         self.totalBytes = max(totalBytes, 0)
     }
 

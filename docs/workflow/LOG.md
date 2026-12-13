@@ -349,3 +349,12 @@
 - 新增 `PublicationContentsSheet`：层级缩进、无标题分组不占行、定位失败的条目置灰不可点并显示 `location.slash`。
 - 出版物没有 nav/NCX 时退回切句得到的章节列表（用 `chapter.sourceLocator` 跳转），目录按钮不再对 EPUB 隐藏。
 - 验证：`./scripts/verify.sh` 构建成功，153 项单元测试全部通过（新增 `PublicationContentsTests` 9 项：扁平顺序、嵌套缩进、无标题分组、空白标题、条目上限、深度夹紧、locator 透传、值模型夹紧、空树）。模拟器用 `-AIReaderOpenContents` 打开目录 sheet，示例 EPUB 的 nav（1 条「第一章」）正确列出；点击跳转未做 UI 自动化验证。
+
+## 2026-12-13 — 存储与缓存管理
+- Phase 6 要求「存储管理」，之前只有 `AudioCache.totalSize()/removeAll()` 这类能力，没有任何入口。
+- 新增 `StorageUsageService`：分别统计书籍文件（Application Support/Books）、解析缓存（Caches/ParsedDocuments）、朗读音频（Caches/SentenceAudio）的字节数与文件数，并提供「只清内容、保留目录」的清理方法。目录可注入，测试跑在临时目录上。
+- `AudioCache.defaultRootDirectory` 与 `PublicationDocumentCacheService.directoryURL` 提取出来，存储统计与清理共用同一路径，避免两边各拼一份字符串。
+- 新增 `StorageSettingsView`：三段列表（本机书籍只读 / 解析缓存 / 朗读音频），每段有说明文字与 destructive 清理按钮；空缓存时按钮禁用。统计与清理都放到 `Task.detached`，不阻塞主线程。
+- 入口放在书架右上角菜单「存储与缓存」，新增 DEBUG 参数 `-AIReaderOpenStorage` 便于截图。
+- 清理只针对可再生成的数据；书籍文件、阅读进度、书签都不在这里删除。
+- 验证：`./scripts/verify.sh` 构建成功，162 项单元测试全部通过（新增 `StorageUsageTests` 9 项：递归统计、缺失目录、三段独立统计、分别清空互不影响、保留目录本身、缺失目录不抛错、零字节文案、可回收字节）。模拟器截图确认三段卡片与禁用态正确（书籍 87 KB / 解析缓存 14 KB / 朗读音频 0 KB）。

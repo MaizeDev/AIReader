@@ -19,6 +19,7 @@ struct LibraryView: View {
     @State private var isNamingGroup = false
     @State private var newGroupName = ""
     @State private var pendingGroupDeletion: ShelfGroup?
+    @State private var isShowingStorage = false
     /// 正在改名的分组；非 nil 时弹出改名输入框。
     @State private var groupBeingRenamed: ShelfGroup?
     @AppStorage("library.sortOrder") private var sortOrderRaw = LibrarySortOrder.recentlyRead.rawValue
@@ -112,8 +113,12 @@ struct LibraryView: View {
             .navigationDestination(item: $selectedBook) { book in
                 BookDetailView(book: book)
             }
+            .sheet(isPresented: $isShowingStorage) {
+                StorageSettingsView()
+            }
             .task {
                 openDebugReaderIfRequested()
+                openDebugStorageIfRequested()
             }
         }
         .tint(Palette.accent)
@@ -423,10 +428,18 @@ struct LibraryView: View {
                 }
             }
             .pickerStyle(.inline)
+
+            Divider()
+
+            Button {
+                isShowingStorage = true
+            } label: {
+                Label("存储与缓存", systemImage: "internaldrive")
+            }
         } label: {
             Label("排序与筛选", systemImage: "line.3.horizontal.decrease.circle")
         }
-        .accessibilityHint("调整书架排序方式，或只显示某种格式")
+        .accessibilityHint("调整书架排序与格式筛选，或查看存储占用")
     }
 
     /// 仅在手动排序下接受拖拽，其它情况返回 false 让系统不显示放置提示。
@@ -538,6 +551,14 @@ struct LibraryView: View {
             try? await Task.sleep(for: .milliseconds(400))
             selectedBook = firstBook
         }
+        #endif
+    }
+
+    /// 仅用于调试验证：`-AIReaderOpenStorage` 直接打开存储与缓存页，方便截图。
+    private func openDebugStorageIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenStorage") else { return }
+        isShowingStorage = true
         #endif
     }
 
