@@ -219,3 +219,8 @@
 1. 导入时识别 `PDFDocument.isLocked` 并明确提示密码保护，不再插入零页书目。
 2. PDF 朗读文本提取也增加锁定检查，避免后续形成空文档。
 3. 新增 PDFKit 加密样本回归测试；定向 `PDFDocumentServiceTests` 通过。
+
+## 2026-12-13 播放详情缓存状态移出渲染 I/O（本轮）
+1. 缓存命中检查提供不刷新 LRU 的只读选项；真正起播仍刷新访问时间。
+2. 控制器在起播时发布当前句缓存状态，播放详情的状态读取不再读写磁盘。
+3. `AudioCacheTests` 与 `PlaybackTransportTests` 定向测试通过。

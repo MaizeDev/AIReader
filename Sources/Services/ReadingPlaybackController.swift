@@ -10,6 +10,7 @@ final class ReadingPlaybackController: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var isPaused = false
     @Published private(set) var activeSentenceID: UUID?
+    @Published private(set) var currentSentenceIsCached = false
     @Published private(set) var rate: Float
     @Published private(set) var errorMessage: String?
     /// 当前系统可用的声音。阅读页出现时扫描一次；增强音质下载完成后下次进入即可见。
@@ -69,6 +70,8 @@ final class ReadingPlaybackController: ObservableObject {
             self.isPlaying = false
             self.isPaused = false
             self.activeSentenceID = nil
+            self.activePlaybackID = nil
+            self.currentSentenceIsCached = false
             self.errorMessage = message
             self.onPlaybackStateChange?()
         }
@@ -78,6 +81,7 @@ final class ReadingPlaybackController: ObservableObject {
                   self.sentences.indices.contains(self.currentIndex),
                   self.sentences[self.currentIndex].id == request.sentenceID else { return }
             self.audioCache.remove(for: self.cacheKey(for: request))
+            self.currentSentenceIsCached = false
         }
         provider.onInterruptionBegan = { [weak self] in
             guard let self, self.isPlaying else { return }
@@ -160,6 +164,7 @@ final class ReadingPlaybackController: ObservableObject {
         isPaused = false
         activeSentenceID = nil
         activePlaybackID = nil
+        currentSentenceIsCached = false
         errorMessage = nil
         updateNowPlayingInfo()
         onPlaybackStateChange?()
@@ -354,18 +359,9 @@ final class ReadingPlaybackController: ObservableObject {
         )
     }
 
-    /// 当前句是否已经有缓存音频，供界面提示离线可用状态。
+    /// 当前句缓存状态在起播时读取一次并发布；供视图读取，不执行磁盘 I/O。
     func isCurrentSentenceCached() -> Bool {
-        guard sentences.indices.contains(currentIndex) else { return false }
-        let sentence = sentences[currentIndex]
-        let request = TTSRequest(
-            sentenceID: sentence.id,
-            text: sentence.originalText,
-            languageCode: sentence.languageCode,
-            rate: rate,
-            voiceIdentifier: voiceIdentifier(for: sentence.languageCode)
-        )
-        return audioCache.existingAudioURL(for: cacheKey(for: request)) != nil
+        currentSentenceIsCached
     }
 
     /// 句子的朗读声音：用户为这门语言选的声音；声音列表还没扫描时直接交给系统按 identifier 解析。
@@ -386,6 +382,7 @@ final class ReadingPlaybackController: ObservableObject {
             isPlaying = false
             isPaused = false
             activeSentenceID = nil
+            currentSentenceIsCached = false
             updateNowPlayingInfo()
             onPlaybackStateChange?()
             return

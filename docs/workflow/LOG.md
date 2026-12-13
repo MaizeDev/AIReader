@@ -418,3 +418,8 @@
 ## 2026-12-13 — 锁定 PDF 导入校验
 - 导入元数据读取和 PDF 文本提取均检查 PDFKit 的 `isLocked`；锁定文档抛出明确密码保护错误。
 - 用 PDFKit 生成带用户密码的测试 PDF，确认文本服务拒绝将它当作空文档；`PDFDocumentServiceTests` 定向通过。
+
+## 2026-12-13 — 缓存状态查询不再触碰渲染期磁盘 I/O
+- `AudioCache.existingAudioURL` 增加不刷新访问时间的查询方式；播放前默认刷新 LRU。
+- 控制器将起播时的缓存命中结果发布为状态，缓存失败时同步清空；详情页每次渲染读取内存状态，不再重复解码/写回 JSON，也不改变 LRU。
+- 定向 `AudioCacheTests`、`PlaybackTransportTests` 通过。
