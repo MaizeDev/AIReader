@@ -18,7 +18,7 @@ struct AIReaderApp: App {
         WindowGroup {
             Group {
                 if let container = bootstrap.container {
-                    LibraryView()
+                    MainTabView()
                         .modelContainer(container)
                         .environmentObject(playbackController)
                 } else {

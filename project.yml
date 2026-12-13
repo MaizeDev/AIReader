@@ -2,7 +2,7 @@ name: AIReader
 options:
   bundleIdPrefix: com.maizedev
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "26.1"
   createIntermediateGroups: true
   # 与 Xcode 27 "Update to recommended settings" 的升级结果保持一致：
   # 工程文件由 xcodegen 每次重新生成，在这里声明才不会让 Xcode 的升级被覆盖后又弹窗。
@@ -39,6 +39,9 @@ targets:
           - audio
     sources:
       - path: Sources
+        type: syncedFolder
+        excludes:
+          - Info.plist
     dependencies:
       - package: Readium
         product: ReadiumShared
@@ -49,10 +52,12 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maizedev.aireader
+        DEVELOPMENT_TEAM: 6N54G8P95S
+        CODE_SIGN_STYLE: Automatic
         PRODUCT_NAME: AIReader
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "26.1"
         SWIFT_STRICT_CONCURRENCY: complete
 
   AIReaderTests:
@@ -60,11 +65,14 @@ targets:
     platform: iOS
     sources:
       - path: Tests
+        type: syncedFolder
     dependencies:
       - target: AIReader
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maizedev.aireader.tests
+        DEVELOPMENT_TEAM: 6N54G8P95S
+        CODE_SIGN_STYLE: Automatic
         SWIFT_VERSION: "6.0"
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/AIReader.app/AIReader
         BUNDLE_LOADER: $(BUILT_PRODUCTS_DIR)/AIReader.app/AIReader

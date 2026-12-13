@@ -68,12 +68,27 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
     override init() {
         super.init()
         synthesizer.delegate = self
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(receiveAudioInterruption(_:)),
-            name: AVAudioSession.interruptionNotification,
-            object: AVAudioSession.sharedInstance()
-        )
+        if #available(iOS 27.0, *) {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(receiveSessionDidBecomeInactive(_:)),
+                name: AVAudioSession.didBecomeInactiveNotification,
+                object: AVAudioSession.sharedInstance()
+            )
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(receiveResumptionRecommendation(_:)),
+                name: AVAudioSession.resumptionRecommendationNotification,
+                object: AVAudioSession.sharedInstance()
+            )
+        } else {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(receiveLegacyAudioInterruption(_:)),
+                name: AVAudioSession.interruptionNotification,
+                object: AVAudioSession.sharedInstance()
+            )
+        }
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(receiveAudioRouteChange(_:)),
@@ -240,36 +255,58 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
         onOutputRouteDisconnected?()
     }
 
-    @objc nonisolated private func receiveAudioInterruption(_ notification: Notification) {
-        guard let userInfo = notification.userInfo,
-              let rawType = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
-              AVAudioSession.InterruptionType(rawValue: rawType) != nil else { return }
-        let rawOptions = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-
+    /// iOS 27 生命周期通知：会话被系统停用 = 中断开始。自己主动关闭会话（source == .app）不算中断。
+    @available(iOS 27.0, *)
+    @objc nonisolated private func receiveSessionDidBecomeInactive(_ notification: Notification) {
+        guard let context = notification.userInfo?[AVAudioSession.deactivationContextKey]
+                as? AVAudioSession.DeactivationContext,
+              context.source == .system else { return }
         Task { @MainActor [weak self] in
-            self?.handleAudioInterruption(rawType: rawType, rawOptions: rawOptions)
+            self?.handleInterruptionBegan()
         }
     }
 
-    private func handleAudioInterruption(rawType: UInt, rawOptions: UInt) {
-        guard let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
-        switch type {
-        case .began:
-            guard synthesizer.isSpeaking || cachePlayer?.isPlaying == true else { return }
-            awaitingInterruptionEnd = true
-            if let cachePlayer {
-                cachePlayer.pause()
-            } else {
-                synthesizer.pauseSpeaking(at: .word)
-            }
-            onInterruptionBegan?()
-        case .ended:
-            guard awaitingInterruptionEnd else { return }
-            awaitingInterruptionEnd = false
-            let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
-            onInterruptionEnded?(options.contains(.shouldResume))
-        @unknown default:
-            break
+    /// 系统建议是否恢复播放。不依赖对方 App 发出"结束"信号，所以不会一直卡在中断状态。
+    @available(iOS 27.0, *)
+    @objc nonisolated private func receiveResumptionRecommendation(_ notification: Notification) {
+        guard let context = notification.userInfo?[AVAudioSession.resumptionContextKey]
+                as? AVAudioSession.ResumptionContext else { return }
+        let shouldResume = context.recommendation == .shouldResume
+        Task { @MainActor [weak self] in
+            self?.handleInterruptionEnded(shouldResume: shouldResume)
         }
+    }
+
+    /// iOS 26 沿用旧的中断通知（iOS 27 起已废弃，改用上面的生命周期通知）。
+    @objc nonisolated private func receiveLegacyAudioInterruption(_ notification: Notification) {
+        guard let userInfo = notification.userInfo,
+              let rawType = userInfo[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+        let rawOptions = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+        let shouldResume = AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume)
+        Task { @MainActor [weak self] in
+            switch type {
+            case .began: self?.handleInterruptionBegan()
+            case .ended: self?.handleInterruptionEnded(shouldResume: shouldResume)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func handleInterruptionBegan() {
+        guard synthesizer.isSpeaking || cachePlayer?.isPlaying == true else { return }
+        awaitingInterruptionEnd = true
+        if let cachePlayer {
+            cachePlayer.pause()
+        } else {
+            synthesizer.pauseSpeaking(at: .word)
+        }
+        onInterruptionBegan?()
+    }
+
+    private func handleInterruptionEnded(shouldResume: Bool) {
+        guard awaitingInterruptionEnd else { return }
+        awaitingInterruptionEnd = false
+        onInterruptionEnded?(shouldResume)
     }
 }

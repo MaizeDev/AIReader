@@ -42,6 +42,13 @@ enum Palette {
             : UIColor(red: 0.25, green: 0.39, blue: 0.30, alpha: 1)
     })
 
+    /// 底部 Tab 栏选中色（Apple Music 红）。只用于 Tab 栏，页面内容仍用 `accent`。
+    static let tabHighlight = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1.0, green: 0.27, blue: 0.33, alpha: 1)
+            : UIColor(red: 0.98, green: 0.14, blue: 0.24, alpha: 1)
+    })
+
     /// 生成式占位封面使用的配色。
     private static let coverPalette: [Color] = [
         Color(uiColor: UIColor(red: 0.25, green: 0.36, blue: 0.31, alpha: 1)),

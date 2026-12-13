@@ -1,3 +1,4 @@
+import SwiftData
 import XCTest
 
 @testable import AIReader
@@ -282,5 +283,33 @@ final class LibraryFilteringTests: XCTestCase {
         )
 
         XCTAssertEqual(sorted.map(\.displayTitle), ["乙", "甲"])
+    }
+}
+
+extension LibraryFilteringTests {
+    func testBatchRemovalPreservesHiddenBookAndItsData() throws {
+        let container = try ModelContainer(
+            for: Book.self, ReadingProgress.self, ReadingBookmark.self, ProcessingTask.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        let hidden = makeBook(title: "保留", format: .pdf)
+        let keptID = hidden.id
+        let books = [makeBook(title: "甲"), hidden, makeBook(title: "乙")]
+        for book in books {
+            context.insert(book)
+            context.insert(ReadingProgress(bookID: book.id))
+            context.insert(ReadingBookmark(bookID: book.id, title: "标记"))
+            context.insert(ProcessingTask(bookID: book.id, kind: .documentParsing))
+        }
+        try context.save()
+        let visible = LibraryFiltering.apply(books: books, searchText: "", formatFilter: .epub, sortOrder: .recentlyRead)
+        try LibraryRemoval.remove(visible, in: context)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Book>()).map(\.id), [keptID])
+        XCTAssertEqual(try context.fetch(FetchDescriptor<ReadingProgress>()).map(\.bookID), [keptID])
+        XCTAssertEqual(try context.fetch(FetchDescriptor<ReadingBookmark>()).map(\.bookID), [keptID])
+        XCTAssertEqual(try context.fetch(FetchDescriptor<ProcessingTask>()).compactMap(\.bookID), [keptID])
+        try LibraryRemoval.remove([hidden], in: context)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Book>()), 0)
     }
 }

@@ -13,6 +13,8 @@ struct ReadingPlayerBar: View {
     let startingSentenceID: UUID?
     let chapterTitle: String?
     let onOpenDetail: () -> Void
+    /// 放进系统 Tab 栏的 bottom accessory 时为 true：由系统提供玻璃底，这里不再自绘。
+    var isInAccessory = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -85,7 +87,7 @@ struct ReadingPlayerBar: View {
         // 只有播放/暂停、下一句两个按钮拦截自己的点击。
         .contentShape(.rect)
         .onTapGesture(perform: onOpenDetail)
-        .modifier(MiniPlayerSurface(reduceTransparency: reduceTransparency))
+        .modifier(MiniPlayerSurface(reduceTransparency: reduceTransparency, isEmbedded: isInAccessory))
         // 夜间阅读时播放条也要跟着变暗；纸白跟随系统，暖黄固定浅色。
         .modifier(ColorSchemeOverride(scheme: theme.chromeColorScheme))
     }
@@ -119,9 +121,12 @@ struct ReadingPlayerBar: View {
     /// 降低透明度开启时用实色胶囊代替玻璃，保证对比度。
     private struct MiniPlayerSurface: ViewModifier {
         let reduceTransparency: Bool
+        let isEmbedded: Bool
 
         func body(content: Content) -> some View {
-            if reduceTransparency {
+            if isEmbedded {
+                content
+            } else if reduceTransparency {
                 content.background(Palette.playerSurface, in: Capsule())
                     .overlay { Capsule().strokeBorder(.secondary, lineWidth: 1).allowsHitTesting(false) }
             } else {
