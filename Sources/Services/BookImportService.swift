@@ -107,13 +107,12 @@ struct BookImportService {
             }
 
         case .epub:
-            let session = try await ReadiumPublicationService().makeEPUBReader(for: destinationURL, savedLocation: nil)
-            let metadata = session.publication.metadata
+            let metadata = try await ReadiumPublicationService().importMetadata(at: destinationURL)
             if let epubTitle = metadata.title, !epubTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 title = epubTitle
             }
-            author = metadata.authors.map(\.name).joined(separator: "、")
-            if let image = try? await session.publication.cover().get(),
+            author = metadata.authors.joined(separator: "、")
+            if let image = metadata.coverImage,
                let data = image.jpegData(compressionQuality: 0.85) {
                 let filename = "\(UUID().uuidString).jpg"
                 let destinationCoverURL = booksDirectory.appending(path: filename)
