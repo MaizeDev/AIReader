@@ -213,10 +213,19 @@ struct BookReaderView: View {
             }
             .padding(.vertical, Spacing.sm)
         } else if let speechAvailabilityMessage {
-            Label(speechAvailabilityMessage, systemImage: "speaker.slash")
+            HStack(spacing: Spacing.sm) {
+                Label(speechAvailabilityMessage, systemImage: "speaker.slash")
+                    .font(Typography.playerLabel)
+                    .foregroundStyle(theme.secondaryForeground)
+                Button("重试") {
+                    prepareSpeechDocument()
+                }
                 .font(Typography.playerLabel)
-                .foregroundStyle(theme.secondaryForeground)
-                .padding(.vertical, Spacing.sm)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .accessibilityHint("重新解析这本书，成功后即可朗读")
+            }
+            .padding(.vertical, Spacing.sm)
         } else if progressError != nil {
             Label("阅读进度暂时无法保存", systemImage: "exclamationmark.triangle")
                 .font(Typography.playerLabel)
@@ -811,6 +820,10 @@ struct BookReaderView: View {
         isPreparingSpeechContent = true
         speechAvailabilityMessage = nil
 
+        // 解析任务落一条记录：失败时能带原因，额度内可以重试。
+        let taskStore = ProcessingTaskStore(context: modelContext)
+        let parseTask = taskStore.begin(kind: .documentParsing, bookID: book.id)
+
         let url = bookFileURL
         let bookID = book.id
         let title = book.title
@@ -850,6 +863,7 @@ struct BookReaderView: View {
                 speechPreparationTask = nil
                 isPreparingSpeechContent = false
                 speechAvailabilityMessage = nil
+                taskStore.succeed(parseTask)
 
                 if !wasCached {
                     Task.detached(priority: .utility) {
@@ -861,6 +875,7 @@ struct BookReaderView: View {
                 speechPreparationTask = nil
                 isPreparingSpeechContent = false
                 speechAvailabilityMessage = error.localizedDescription
+                taskStore.fail(parseTask, error: error.localizedDescription)
             }
         }
     }

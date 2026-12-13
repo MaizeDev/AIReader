@@ -381,3 +381,18 @@
 - 新增 `ImportReport`（纯值模型）与 `ImportReportView`：按「已导入 / 已在书架 / 失败（原因）」分组列出，标题在有失败时明确写「部分书籍导入失败」，只有一本且是重复时才沿用原来的轻提示。
 - 新增 DEBUG 参数 `-AIReaderOpenImportReport`，用样板报告检查排版（不参与真实导入）。
 - 验证：`./scripts/verify.sh` 构建成功，181 项单元测试全部通过（新增 `ImportReportTests` 8 项：分类计数、概要文案、三种标题、空报告、单条标记、失败回退文件名、顺序保持）。模拟器截图确认三段分组、图标与原因换行排版正常；真实多选导入仍需要文件选择器交互，未做 UI 自动化验证。
+
+## 2026-12-13 — ProcessingTask 任务模型与重试规则（附一次测试崩溃排查）
+- 架构规则要求「任务必须支持状态、进度、失败原因和安全重试」，`docs/DATA_MODEL.md` 也早就列了 `ProcessingTask`，但代码里一直没有。本轮补上：
+  - `ProcessingTask`（SwiftData）：类型、状态、进度、尝试次数/上限、错误信息、下次重试时间；类型覆盖正文解析、翻译、人物识别、语音合成。
+  - `ProcessingTaskRules`（纯函数）：进度夹紧、失败后回队列或终态、可重试判定、指数退避（2/4/8/16/32，上限 60 秒）、退避到期判定。
+  - `ProcessingTaskStore`：同书同类任务复用一条记录，`begin/succeed/fail/cancel` 写库，失败按额度排重试。
+  - 接入阅读页：解析正文时记录任务；失败时把原因写进记录，并在提示条旁给「重试」按钮（此前失败只能退出重进）。
+- **崩溃排查**：新增测试跑起来后 App 与测试宿主反复 SIGTRAP，弹出多次崩溃提示。逐步二分：
+  1. 谓词版 `FetchDescriptor` 曾被认为有问题，改内存过滤；仍崩。
+  2. 单独建「只含 ProcessingTask 的容器」通过；「包含全部 5 个模型的容器」也通过；「容器 + store.begin」也通过。
+  3. 差异在测试写法：`let (store, _, bookID) = try makeStore()` 把 `ModelContainer` 解构到 `_`，容器随即释放，而 `ModelContext` 仍被使用 → fetch 时 trap。
+  4. 改为 `Harness` 结构体持有容器，测试结束前容器一直存活；196 项测试全部通过，宿主不再崩溃。
+- 说明：这轮"崩溃"全部来自测试宿主，正式 App 从未崩溃；但旧代码里那条「谓词更省」的注释是错的，已改回实事求是的说明。
+- 运行验证：模拟器打开 PDF 后 `default.store` 出现 `ZPROCESSINGTASK` 表，行内容为 `documentParsing / succeeded / progress 1.0 / attempt 2`（两次打开书各一次尝试），App 连续运行 12 秒无新崩溃报告。
+- `./scripts/verify.sh` 构建成功，196 项单元测试全部通过（新增 `ProcessingTaskRulesTests` 11 项 + `ProcessingTaskStoreTests` 6 项）。

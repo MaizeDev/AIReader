@@ -7,7 +7,7 @@ struct AIReaderApp: App {
 
     init() {
         do {
-            container = try ModelContainer(for: Book.self, ReadingProgress.self, ReadingBookmark.self, ShelfGroup.self)
+            container = try ModelContainer(for: Book.self, ReadingProgress.self, ReadingBookmark.self, ShelfGroup.self, ProcessingTask.self)
         } catch {
             fatalError("无法创建数据容器：\(error)")
         }
