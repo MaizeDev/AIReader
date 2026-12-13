@@ -13,6 +13,7 @@ struct ReadingPlayerBar: View {
     let startingSentenceID: UUID?
     let chapterTitle: String?
     let onOpenDetail: () -> Void
+    var onStartPlayback: ((UUID?) -> Void)? = nil
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -44,11 +45,15 @@ struct ReadingPlayerBar: View {
             .accessibilityAddTraits(.isButton)
 
             Button {
-                controller.togglePlayback(sentences: sentences, startingAt: startingSentenceID)
+                if let onStartPlayback {
+                    onStartPlayback(startingSentenceID)
+                } else {
+                    controller.togglePlayback(sentences: sentences, startingAt: startingSentenceID)
+                }
             } label: {
                 Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
                     .foregroundStyle(.primary)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -59,7 +64,7 @@ struct ReadingPlayerBar: View {
             } label: {
                 Image(systemName: "forward.end.fill")
                     .foregroundStyle(.primary)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)

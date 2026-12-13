@@ -105,6 +105,45 @@ final class PlaybackTransportTests: XCTestCase {
         XCTAssertEqual(changes, 1)
     }
 
+    func testPlaybackSurvivesReaderBecomingHidden() {
+        let (controller, provider) = makeController()
+        let book = Book(
+            title: "背景播放测试",
+            format: .txt,
+            storedFileName: "background.txt"
+        )
+        let sentences = makeSentences(["离开阅读页后仍在朗读。", "下一句。"])
+        let index = DocumentIndex(document: PublicationDocument(
+            bookID: book.id,
+            chapters: []
+        ))
+        controller.setPlaybackContext(book: book, index: index, theme: .paper, replacingCurrent: true)
+        controller.setReaderVisible(true)
+        controller.play(sentences: sentences)
+
+        controller.setReaderVisible(false)
+
+        XCTAssertFalse(controller.isReaderVisible)
+        XCTAssertTrue(controller.isPlaying)
+        XCTAssertEqual(controller.activeBook?.id, book.id)
+        XCTAssertEqual(provider.requests.count, 1)
+    }
+
+    func testPlaybackContextDoesNotReplaceBookWhileSpeaking() {
+        let (controller, _) = makeController()
+        let firstBook = Book(title: "当前书", format: .txt, storedFileName: "first.txt")
+        let nextBook = Book(title: "另一书", format: .txt, storedFileName: "next.txt")
+        let sentences = makeSentences(["朗读中。"])
+        let firstIndex = DocumentIndex(document: PublicationDocument(bookID: firstBook.id, chapters: []))
+        let nextIndex = DocumentIndex(document: PublicationDocument(bookID: nextBook.id, chapters: []))
+        controller.setPlaybackContext(book: firstBook, index: firstIndex, theme: .paper, replacingCurrent: true)
+        controller.play(sentences: sentences)
+
+        controller.setPlaybackContext(book: nextBook, index: nextIndex, theme: .night)
+
+        XCTAssertEqual(controller.activeBook?.id, firstBook.id)
+    }
+
     func testReplayCurrentSpeaksTheSameSentenceAgain() {
         let (controller, provider) = makeController()
         let sentences = makeSentences(["第一句。", "第二句。"])
@@ -131,6 +170,18 @@ final class PlaybackTransportTests: XCTestCase {
         XCTAssertFalse(controller.isPaused)
         XCTAssertTrue(controller.isPlaying)
         XCTAssertEqual(provider.requests.count, 2)
+    }
+
+    /// 音频会话准备必须发生在每次起播之前，否则首句会在会话未激活时开始朗读并直接失败。
+    func testEverySpeakIsPrecededBySessionPreparation() {
+        let (controller, provider) = makeController()
+        let sentences = makeSentences(["第一句。", "第二句。"])
+
+        controller.play(sentences: sentences, startingAt: sentences[0].id)
+        controller.next()
+
+        XCTAssertEqual(provider.requests.count, 2)
+        XCTAssertEqual(provider.prepareCount, provider.requests.count)
     }
 
     func testResumeFailureRestartsCurrentSentenceInsteadOfStayingPaused() {
@@ -174,10 +225,30 @@ final class PlaybackTransportTests: XCTestCase {
         let secondPlaybackID = provider.requests[1].playbackID
 
         provider.finish(playbackID: firstPlaybackID)
-        XCTAssertEqual(controller.currentIndex, 1, "已跳过句子的迟到完成回调不能推进当前播放队列")
 
+        XCTAssertEqual(controller.currentIndex, 1, "已跳过句子的迟到完成回调不能推进当前播放队列")
         provider.finish(playbackID: secondPlaybackID)
         XCTAssertEqual(controller.currentIndex, 2)
+    }
+
+    func testOutputRouteDisconnectPausesActiveSpeech() {
+        let (controller, provider) = makeController()
+        controller.play(sentences: makeSentences(["耳机朗读。", "下一句。"]))
+
+        provider.onOutputRouteDisconnected?()
+
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertEqual(provider.requests.count, 1)
+    }
+
+    func testOutputRouteDisconnectDoesNotCreatePausedStateWhenIdle() {
+        let (controller, provider) = makeController()
+
+        provider.onOutputRouteDisconnected?()
+
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertFalse(controller.isPaused)
     }
 
     func testReplayingEmptyQueueDoesNothing() {
@@ -265,10 +336,14 @@ private final class FakeTransportProvider: TTSProvider {
     var onCachedAudioFailure: ((TTSRequest) -> Void)?
     var onInterruptionBegan: (() -> Void)?
     var onInterruptionEnded: ((Bool) -> Void)?
+    var onOutputRouteDisconnected: (() -> Void)?
 
     private(set) var requests: [TTSRequest] = []
     private(set) var pauseCount = 0
+    private(set) var prepareCount = 0
     var resumeResult = true
+
+    func prepareForPlayback() { prepareCount += 1 }
 
     func speak(_ request: TTSRequest) {
         requests.append(request)

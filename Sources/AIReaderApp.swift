@@ -4,6 +4,7 @@ import SwiftUI
 @main
 struct AIReaderApp: App {
     @StateObject private var bootstrap: AppModelContainerBootstrap
+    @StateObject private var playbackController = ReadingPlaybackController()
 
     init() {
         let bootstrap = AppModelContainerBootstrap()
@@ -19,6 +20,7 @@ struct AIReaderApp: App {
                 if let container = bootstrap.container {
                     LibraryView()
                         .modelContainer(container)
+                        .environmentObject(playbackController)
                 } else {
                     ModelContainerRecoveryView(
                         errorMessage: bootstrap.errorMessage,

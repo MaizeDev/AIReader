@@ -15,6 +15,10 @@ final class ReadingPlaybackController: ObservableObject {
     @Published private(set) var errorMessage: String?
     /// 当前系统可用的声音。阅读页出现时扫描一次；增强音质下载完成后下次进入即可见。
     @Published private(set) var availableVoices: [SpeechVoice] = []
+    @Published private(set) var activeBook: Book?
+    @Published private(set) var documentIndex = DocumentIndex.empty
+    @Published private(set) var readerTheme: ReaderTheme = .paper
+    @Published private(set) var isReaderVisible = false
 
     /// 倍速显示。AVSpeechSynthesizer 的 0.5 是正常语速，对应 1.0x。
     var rateLabel: String {
@@ -80,6 +84,7 @@ final class ReadingPlaybackController: ObservableObject {
                   self.activeSentenceID == request.sentenceID,
                   self.sentences.indices.contains(self.currentIndex),
                   self.sentences[self.currentIndex].id == request.sentenceID else { return }
+            // 用失败播放时的原始请求构造键，避免速率/声音设置变化时删错缓存项。
             self.audioCache.remove(for: self.cacheKey(for: request))
             self.currentSentenceIsCached = false
         }
@@ -88,6 +93,10 @@ final class ReadingPlaybackController: ObservableObject {
             self.isPlaying = false
             self.isPaused = true
             self.onPlaybackStateChange?()
+        }
+        provider.onOutputRouteDisconnected = { [weak self] in
+            guard let self, self.isPlaying else { return }
+            self.pause()
         }
         provider.onInterruptionEnded = { [weak self] shouldResume in
             guard let self, self.isPaused else { return }
@@ -105,6 +114,23 @@ final class ReadingPlaybackController: ObservableObject {
                 self.restartCurrentSentenceAfterResumeFailure()
             }
         }
+    }
+
+    func setReaderVisible(_ visible: Bool) { isReaderVisible = visible }
+
+    func ownsPlaybackContext(for bookID: UUID) -> Bool { activeBook?.id == bookID }
+
+    func setPlaybackContext(book: Book, index: DocumentIndex, theme: ReaderTheme, replacingCurrent: Bool = false) {
+        guard replacingCurrent || (!isPlaying && !isPaused) || activeBook?.id == book.id || sentences.isEmpty else { return }
+        activeBook = book
+        documentIndex = index
+        readerTheme = theme
+        activateRemoteControls(title: book.displayTitle, author: book.displayAuthor)
+    }
+
+    func startPlayback(book: Book, index: DocumentIndex, theme: ReaderTheme, startingAt sentenceID: UUID?) {
+        setPlaybackContext(book: book, index: index, theme: theme, replacingCurrent: true)
+        play(sentences: index.sentences, startingAt: sentenceID)
     }
 
     func togglePlayback(sentences: [Sentence], startingAt sentenceID: UUID?) {
@@ -166,6 +192,8 @@ final class ReadingPlaybackController: ObservableObject {
         activeSentenceID = nil
         activePlaybackID = nil
         currentSentenceIsCached = false
+        activeBook = nil
+        documentIndex = .empty
         errorMessage = nil
         updateNowPlayingInfo()
         onPlaybackStateChange?()
@@ -346,7 +374,10 @@ final class ReadingPlaybackController: ObservableObject {
             voiceIdentifier: voiceIdentifier(for: sentence.languageCode)
         )
         request.cachedAudioURL = audioCache.existingAudioURL(for: cacheKey(for: request))
+        currentSentenceIsCached = request.cachedAudioURL != nil
         activePlaybackID = request.playbackID
+        // 会话已就绪时这次调用是空转，每句都调一次也只为兜住「上一句被外部打断后会话失效」。
+        provider.prepareForPlayback()
         provider.speak(request)
     }
 

@@ -13,6 +13,7 @@ struct PlaybackDetailView: View {
     let index: DocumentIndex
     let sentences: [Sentence]
     let startingSentenceID: UUID?
+    var onStartPlayback: ((UUID?) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -276,7 +277,11 @@ struct PlaybackDetailView: View {
             }
 
             Button {
-                controller.togglePlayback(sentences: sentences, startingAt: startingSentenceID)
+                if let onStartPlayback {
+                    onStartPlayback(startingSentenceID)
+                } else {
+                    controller.togglePlayback(sentences: sentences, startingAt: startingSentenceID)
+                }
             } label: {
                 Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 40, weight: .semibold))

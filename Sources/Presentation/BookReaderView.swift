@@ -10,6 +10,7 @@ import UIKit
 /// 不在 `ForEach` 里重复 `flatMap` 整本书。
 struct BookReaderView: View {
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var playbackController: ReadingPlaybackController
     @Environment(\.scenePhase) private var scenePhase
     @Bindable var book: Book
     @AppStorage("reader.fontScale") private var fontScale = 1.0
@@ -48,8 +49,6 @@ struct BookReaderView: View {
     @State private var isLoading = true
     @State private var pendingProgressCheckpoint: ProgressCheckpoint?
     @State private var progressSaveTask: Task<Void, Never>?
-    @StateObject private var playbackController = ReadingPlaybackController()
-
     private let readiumService = ReadiumPublicationService()
 
     /// zoom 过渡的配对标识，播放条与播放详情页共用。
@@ -152,13 +151,14 @@ struct BookReaderView: View {
             Text(bookmarkError ?? "请稍后重试。")
         }
         .onAppear {
-            playbackController.activateRemoteControls(title: book.displayTitle, author: book.displayAuthor)
+            playbackController.setReaderVisible(true)
+            updatePlaybackSentenceCallback()
         }
         .onDisappear {
             flushProgressSave()
             speechPreparationTask?.cancel()
-            playbackController.stop()
-            playbackController.deactivateRemoteControls()
+            playbackController.setReaderVisible(false)
+            playbackController.onSentenceChange = nil
         }
         .onChange(of: scenePhase) { _, phase in
             // .inactive 也要保存：来电、下拉控制中心或系统直接挂起时可能不会先经过 .background。
@@ -172,12 +172,18 @@ struct BookReaderView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             bottomInset
         }
-        .task(id: book.id) {
+        .task(id: book.id.uuidString) {
             applyDebugThemeIfRequested()
             applyDebugMarginIfRequested()
             prepareProgress()
-            playbackController.onSentenceChange = handleSentenceChange
             await loadBook()
+            playbackController.setPlaybackContext(book: book, index: index, theme: theme)
+            updatePlaybackSentenceCallback()
+            if playbackController.ownsPlaybackContext(for: book.id),
+               let sentenceID = playbackController.activeSentenceID,
+               let sentence = index.sentences.first(where: { $0.id == sentenceID }) {
+                handleSentenceChange(sentence)
+            }
             // 声音目录不参与首屏布局：等正文出来再去后台扫描，避免首帧被枚举语音资源卡住。
             await playbackController.reloadVoices()
             openDebugPlaybackIfRequested()
@@ -401,6 +407,7 @@ struct BookReaderView: View {
                         .contextMenu {
                             if let firstSentenceID = paragraph.sentences.first?.id {
                                 Button("从这里朗读", systemImage: "play.circle") {
+                                    playbackController.setPlaybackContext(book: book, index: index, theme: theme, replacingCurrent: true)
                                     playbackController.play(
                                         sentences: index.sentences,
                                         jumpingTo: firstSentenceID
@@ -632,6 +639,14 @@ struct BookReaderView: View {
 
     // MARK: - 朗读联动
 
+    private func updatePlaybackSentenceCallback() {
+        if playbackController.ownsPlaybackContext(for: book.id) {
+            playbackController.onSentenceChange = handleSentenceChange
+        } else {
+            playbackController.onSentenceChange = nil
+        }
+    }
+
     private func handleSentenceChange(_ sentence: Sentence) {
         let location = index.location(of: sentence.id)
         queueProgressSave(ProgressCheckpoint(
@@ -690,6 +705,7 @@ struct BookReaderView: View {
     /// 已经在朗读/暂停时先继续当前句，不从头重来；否则按 `startingSentenceID` 起读，
     /// 它已经优先取用界面上正在看的位置，而不是 4 秒节流后才落盘的旧进度。
     private func startPlaybackFromVisiblePosition() {
+        playbackController.setPlaybackContext(book: book, index: index, theme: theme, replacingCurrent: true)
         let target = startingSentenceID
         if let activeID = playbackController.activeSentenceID {
             playbackController.play(sentences: index.sentences, jumpingTo: activeID)

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var playbackController: ReadingPlaybackController
     @Query(sort: \Book.importedAt, order: .reverse) private var books: [Book]
     @Query private var allProgress: [ReadingProgress]
     @Query private var allBookmarks: [ReadingBookmark]
@@ -12,6 +13,7 @@ struct LibraryView: View {
     @State private var importError: String?
     @State private var pendingBookRemoval: Book?
     @State private var selectedBook: Book?
+    @State private var isShowingPlaybackDetail = false
     @State private var searchText = ""
     @State private var duplicateMessage: String?
     /// 当前有拖拽悬停在其上的书，用于给出轻量的放置反馈。
@@ -128,6 +130,28 @@ struct LibraryView: View {
             .sheet(isPresented: $isShowingStorage) {
                 StorageSettingsView()
             }
+            .sheet(isPresented: $isShowingPlaybackDetail) {
+                if let book = playbackController.activeBook {
+                    PlaybackDetailView(
+                        controller: playbackController,
+                        book: book,
+                        index: playbackController.documentIndex,
+                        sentences: playbackController.sentences,
+                        startingSentenceID: playbackController.activeSentenceID,
+                        onStartPlayback: { sentenceID in
+                            playbackController.startPlayback(
+                                book: book,
+                                index: playbackController.documentIndex,
+                                theme: playbackController.readerTheme,
+                                startingAt: sentenceID
+                            )
+                        }
+                    )
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                globalPlayerBar
+            }
             .sheet(isPresented: importReportPresented) {
                 if let importReport {
                     ImportReportView(report: importReport)
@@ -140,6 +164,36 @@ struct LibraryView: View {
             }
         }
         .tint(Palette.accent)
+    }
+
+    @ViewBuilder
+    private var globalPlayerBar: some View {
+        if !playbackController.isReaderVisible,
+           let book = playbackController.activeBook,
+           !playbackController.sentences.isEmpty {
+            ReadingPlayerBar(
+                controller: playbackController,
+                book: book,
+                theme: playbackController.readerTheme,
+                sentences: playbackController.sentences,
+                startingSentenceID: playbackController.activeSentenceID,
+                chapterTitle: playbackController.activeSentenceID.flatMap {
+                    playbackController.documentIndex.chapterTitle(for: $0)
+                },
+                onOpenDetail: { isShowingPlaybackDetail = true },
+                onStartPlayback: { sentenceID in
+                    playbackController.startPlayback(
+                        book: book,
+                        index: playbackController.documentIndex,
+                        theme: playbackController.readerTheme,
+                        startingAt: sentenceID
+                    )
+                }
+            )
+            .padding(.horizontal, Spacing.playerHorizontal)
+            .padding(.top, Spacing.xxs)
+            .padding(.bottom, Spacing.playerBottom)
+        }
     }
 
     private var emptyLibrary: some View {
@@ -504,7 +558,7 @@ struct LibraryView: View {
               let toIndex = ids.firstIndex(of: target.id) else { return false }
         ids.remove(at: fromIndex)
         ids.insert(draggedUUID, at: toIndex)
-        LibraryFiltering.applyingManualOrder(books, orderedIDs: ids)
+        _ = LibraryFiltering.applyingManualOrder(books, orderedIDs: ids)
         do {
             try modelContext.save()
             return true
@@ -566,6 +620,9 @@ struct LibraryView: View {
     }
 
     private func removeBook(_ book: Book) {
+        if playbackController.activeBook?.id == book.id {
+            playbackController.stop()
+        }
         let bookFiles = [book.storedFileName, book.coverFileName].compactMap { $0 }
         do {
             for progress in allProgress where progress.bookID == book.id {
