@@ -70,6 +70,13 @@ final class ReadingPlaybackController: ObservableObject {
             self.errorMessage = message
             self.onPlaybackStateChange?()
         }
+        provider.onCachedAudioFailure = { [weak self] request in
+            guard let self,
+                  self.activeSentenceID == request.sentenceID,
+                  self.sentences.indices.contains(self.currentIndex),
+                  self.sentences[self.currentIndex].id == request.sentenceID else { return }
+            self.audioCache.remove(for: self.cacheKey(for: request))
+        }
         provider.onInterruptionBegan = { [weak self] in
             guard let self, self.isPlaying else { return }
             self.isPlaying = false

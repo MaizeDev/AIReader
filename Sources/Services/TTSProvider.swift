@@ -21,6 +21,7 @@ struct TTSRequest: Sendable {
 protocol TTSProvider: AnyObject {
     var onDidFinish: (() -> Void)? { get set }
     var onFailure: ((String) -> Void)? { get set }
+    var onCachedAudioFailure: ((TTSRequest) -> Void)? { get set }
     var onInterruptionBegan: (() -> Void)? { get set }
     var onInterruptionEnded: ((Bool) -> Void)? { get set }
     func speak(_ request: TTSRequest)
@@ -43,6 +44,7 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
 
     var onDidFinish: (() -> Void)?
     var onFailure: ((String) -> Void)?
+    var onCachedAudioFailure: ((TTSRequest) -> Void)?
     var onInterruptionBegan: (() -> Void)?
     var onInterruptionEnded: ((Bool) -> Void)?
 
@@ -50,6 +52,7 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
     private var awaitingInterruptionEnd = false
     /// 播放缓存音频用的播放器。缓存音频命中时走它，不再交给合成器。
     private var cachePlayer: AVAudioPlayer?
+    private var cacheFallbackRequest: TTSRequest?
 
     override init() {
         super.init()
@@ -71,9 +74,18 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
             onFailure?("无法启动朗读音频：\(error.localizedDescription)")
             return
         }
-        if let cachedAudioURL = request.cachedAudioURL, playCachedAudio(at: cachedAudioURL) {
+        if let cachedAudioURL = request.cachedAudioURL {
+            guard playCachedAudio(at: cachedAudioURL, request: request) else {
+                onCachedAudioFailure?(request)
+                speakLive(request)
+                return
+            }
             return
         }
+        speakLive(request)
+    }
+
+    private func speakLive(_ request: TTSRequest) {
         let utterance = AVSpeechUtterance(string: request.speakableText)
         // 选中的声音可能已被系统删除（例如增强音质被卸载），此时退回语言默认声音。
         if let identifier = request.voiceIdentifier,
@@ -115,27 +127,37 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
     // MARK: - 缓存音频播放
 
     /// 播放已缓存的句子音频。返回 false 时调用方回退到实时合成。
-    private func playCachedAudio(at url: URL) -> Bool {
-        guard let player = try? AVAudioPlayer(contentsOf: url) else { return false }
+    private func playCachedAudio(at url: URL, request: TTSRequest) -> Bool {
+        guard let player = try? AVAudioPlayer(contentsOf: url), player.prepareToPlay() else { return false }
         player.delegate = self
-        player.prepareToPlay()
         // 先替换实例，否则 stopCachePlayer 会把新播放器一起停掉。
         stopCachePlayer()
         cachePlayer = player
-        return player.play()
+        cacheFallbackRequest = request
+        guard player.play() else {
+            stopCachePlayer()
+            return false
+        }
+        return true
     }
 
     private func stopCachePlayer() {
         cachePlayer?.stop()
         cachePlayer = nil
+        cacheFallbackRequest = nil
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
             guard let self, self.cachePlayer === player else { return }
+            let fallbackRequest = self.cacheFallbackRequest
             self.cachePlayer = nil
+            self.cacheFallbackRequest = nil
             if flag {
                 self.onDidFinish?()
+            } else if let fallbackRequest {
+                self.onCachedAudioFailure?(fallbackRequest)
+                self.speakLive(fallbackRequest)
             } else {
                 self.onFailure?("播放已缓存的朗读音频失败。")
             }

@@ -106,6 +106,43 @@ final class PlaybackTransportTests: XCTestCase {
         XCTAssertFalse(controller.isPlaying)
     }
 
+    func testCachedAudioFailureRemovesCacheAndRetriesSameSentenceLive() throws {
+        let provider = FakeTransportProvider()
+        let cache = AudioCache(
+            rootDirectory: FileManager.default.temporaryDirectory.appending(path: "transport-retry-\(UUID().uuidString)"),
+            totalBytes: 10_000
+        )
+        let controller = ReadingPlaybackController(
+            provider: provider,
+            preferencesStore: SpeechPreferencesStore(defaults: makeDefaults()),
+            audioCache: cache
+        )
+        let sentence = makeSentences(["损坏缓存句。"])[0]
+        let request = TTSRequest(
+            sentenceID: sentence.id,
+            text: sentence.originalText,
+            languageCode: sentence.languageCode,
+            rate: controller.rate,
+            voiceIdentifier: nil
+        )
+        let sourceURL = FileManager.default.temporaryDirectory.appending(path: "bad-audio-\(UUID().uuidString).caf")
+        try Data([0x00, 0x01, 0x02]).write(to: sourceURL)
+        defer { try? FileManager.default.removeItem(at: sourceURL) }
+        try cache.store(audioAt: sourceURL, for: controller.cacheKey(for: request), durationSeconds: 1)
+
+        controller.play(sentences: [sentence])
+        XCTAssertNotNil(provider.requests.last?.cachedAudioURL)
+
+        provider.failCachedRequest(request)
+
+        XCTAssertEqual(provider.requests.count, 2)
+        XCTAssertEqual(provider.requests.last?.sentenceID, sentence.id)
+        XCTAssertNil(provider.requests.last?.cachedAudioURL)
+        XCTAssertNil(cache.existingAudioURL(for: controller.cacheKey(for: request)))
+        XCTAssertTrue(controller.isPlaying)
+        XCTAssertNil(controller.errorMessage)
+    }
+
     func testReplayPassesEmptyCacheKeyWhenNothingCached() {
         let (controller, provider) = makeController()
         let sentences = makeSentences(["缓存句。"])
@@ -122,6 +159,7 @@ final class PlaybackTransportTests: XCTestCase {
 private final class FakeTransportProvider: TTSProvider {
     var onDidFinish: (() -> Void)?
     var onFailure: ((String) -> Void)?
+    var onCachedAudioFailure: ((TTSRequest) -> Void)?
     var onInterruptionBegan: (() -> Void)?
     var onInterruptionEnded: ((Bool) -> Void)?
 
@@ -129,6 +167,13 @@ private final class FakeTransportProvider: TTSProvider {
 
     func speak(_ request: TTSRequest) {
         requests.append(request)
+    }
+
+    func failCachedRequest(_ request: TTSRequest) {
+        onCachedAudioFailure?(request)
+        var liveRequest = request
+        liveRequest.cachedAudioURL = nil
+        speak(liveRequest)
     }
 
     func pause() {}
