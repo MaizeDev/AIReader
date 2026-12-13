@@ -42,6 +42,7 @@ final class ReadingPlaybackController: ObservableObject {
     @Published private(set) var currentIndex = 0
     /// 本次进入阅读页时的起点，用于锁屏恢复。
     private var sessionStartSentenceID: UUID?
+    private var activePlaybackID: UUID?
     private var remoteCommandTargets: [(MPRemoteCommand, Any)] = []
     private var nowPlayingTitle = ""
     private var nowPlayingAuthor = ""
@@ -59,8 +60,9 @@ final class ReadingPlaybackController: ObservableObject {
         self.preferences = preferences
         self.rate = preferences.rate
         self.availableVoices = voices
-        provider.onDidFinish = { [weak self] in
-            self?.advanceAfterCurrentSentence()
+        provider.onDidFinish = { [weak self] playbackID in
+            guard let self, self.activePlaybackID == playbackID else { return }
+            self.advanceAfterCurrentSentence()
         }
         provider.onFailure = { [weak self] message in
             guard let self else { return }
@@ -157,6 +159,7 @@ final class ReadingPlaybackController: ObservableObject {
         isPlaying = false
         isPaused = false
         activeSentenceID = nil
+        activePlaybackID = nil
         errorMessage = nil
         updateNowPlayingInfo()
         onPlaybackStateChange?()
@@ -337,6 +340,7 @@ final class ReadingPlaybackController: ObservableObject {
             voiceIdentifier: voiceIdentifier(for: sentence.languageCode)
         )
         request.cachedAudioURL = audioCache.existingAudioURL(for: cacheKey(for: request))
+        activePlaybackID = request.playbackID
         provider.speak(request)
     }
 

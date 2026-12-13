@@ -230,7 +230,7 @@ final class SpeechSettingsTests: XCTestCase {
 
 @MainActor
 private final class FakeTTSProvider: TTSProvider {
-    var onDidFinish: (() -> Void)?
+    var onDidFinish: ((UUID) -> Void)?
     var onFailure: ((String) -> Void)?
     var onCachedAudioFailure: ((TTSRequest) -> Void)?
     var onInterruptionBegan: (() -> Void)?

@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 
 struct TTSRequest: Sendable {
+    let playbackID = UUID()
     let sentenceID: UUID
     let text: String
     let languageCode: String
@@ -19,7 +20,7 @@ struct TTSRequest: Sendable {
 
 @MainActor
 protocol TTSProvider: AnyObject {
-    var onDidFinish: (() -> Void)? { get set }
+    var onDidFinish: ((UUID) -> Void)? { get set }
     var onFailure: ((String) -> Void)? { get set }
     var onCachedAudioFailure: ((TTSRequest) -> Void)? { get set }
     var onInterruptionBegan: (() -> Void)? { get set }
@@ -42,7 +43,7 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
         return "iOS\(version.majorVersion).\(version.minorVersion)"
     }
 
-    var onDidFinish: (() -> Void)?
+    var onDidFinish: ((UUID) -> Void)?
     var onFailure: ((String) -> Void)?
     var onCachedAudioFailure: ((TTSRequest) -> Void)?
     var onInterruptionBegan: (() -> Void)?
@@ -53,6 +54,7 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
     /// 播放缓存音频用的播放器。缓存音频命中时走它，不再交给合成器。
     private var cachePlayer: AVAudioPlayer?
     private var cacheFallbackRequest: TTSRequest?
+    private var utterancePlaybackIDs: [ObjectIdentifier: UUID] = [:]
 
     override init() {
         super.init()
@@ -95,6 +97,7 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
             utterance.voice = AVSpeechSynthesisVoice(language: voiceLanguage(for: request.languageCode))
         }
         utterance.rate = SpeechRate.clamped(request.rate)
+        utterancePlaybackIDs[ObjectIdentifier(utterance)] = request.playbackID
         synthesizer.speak(utterance)
     }
 
@@ -115,11 +118,13 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
 
     func cancel() {
         stopCachePlayer()
+        utterancePlaybackIDs.removeAll()
         synthesizer.stopSpeaking(at: .immediate)
     }
 
     func stop() {
         stopCachePlayer()
+        utterancePlaybackIDs.removeAll()
         synthesizer.stopSpeaking(at: .immediate)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
@@ -153,8 +158,8 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
             let fallbackRequest = self.cacheFallbackRequest
             self.cachePlayer = nil
             self.cacheFallbackRequest = nil
-            if flag {
-                self.onDidFinish?()
+            if flag, let fallbackRequest {
+                self.onDidFinish?(fallbackRequest.playbackID)
             } else if let fallbackRequest {
                 self.onCachedAudioFailure?(fallbackRequest)
                 self.speakLive(fallbackRequest)
@@ -165,8 +170,11 @@ final class AppleSystemTTSProvider: NSObject, TTSProvider, AVSpeechSynthesizerDe
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        let utteranceID = ObjectIdentifier(utterance)
         Task { @MainActor [weak self] in
-            self?.onDidFinish?()
+            guard let self,
+                  let playbackID = self.utterancePlaybackIDs.removeValue(forKey: utteranceID) else { return }
+            self.onDidFinish?(playbackID)
         }
     }
 

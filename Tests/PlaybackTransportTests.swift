@@ -107,6 +107,23 @@ final class PlaybackTransportTests: XCTestCase {
         XCTAssertTrue(controller.isPlaying)
     }
 
+    func testLateFinishFromSkippedUtteranceDoesNotAdvanceAgain() {
+        let (controller, provider) = makeController()
+        let sentences = makeSentences(["第一句。", "第二句。", "第三句。"])
+        controller.play(sentences: sentences)
+        let firstPlaybackID = provider.requests[0].playbackID
+
+        controller.next()
+        XCTAssertEqual(controller.currentIndex, 1)
+        let secondPlaybackID = provider.requests[1].playbackID
+
+        provider.finish(playbackID: firstPlaybackID)
+        XCTAssertEqual(controller.currentIndex, 1, "已跳过句子的迟到完成回调不能推进当前播放队列")
+
+        provider.finish(playbackID: secondPlaybackID)
+        XCTAssertEqual(controller.currentIndex, 2)
+    }
+
     func testReplayingEmptyQueueDoesNothing() {
         let (controller, provider) = makeController()
 
@@ -187,7 +204,7 @@ final class PlaybackTransportTests: XCTestCase {
 
 @MainActor
 private final class FakeTransportProvider: TTSProvider {
-    var onDidFinish: (() -> Void)?
+    var onDidFinish: ((UUID) -> Void)?
     var onFailure: ((String) -> Void)?
     var onCachedAudioFailure: ((TTSRequest) -> Void)?
     var onInterruptionBegan: (() -> Void)?
@@ -198,6 +215,10 @@ private final class FakeTransportProvider: TTSProvider {
 
     func speak(_ request: TTSRequest) {
         requests.append(request)
+    }
+
+    func finish(playbackID: UUID) {
+        onDidFinish?(playbackID)
     }
 
     func failCachedRequest(_ request: TTSRequest) {
