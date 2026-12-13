@@ -190,6 +190,21 @@ final class ProcessingTaskStoreTests: XCTestCase {
         XCTAssertFalse(harness.store.canRetry(succeeded))
     }
 
+    func testDeleteTasksRemovesOnlyTasksBelongingToBook() throws {
+        let harness = try makeHarness()
+        let otherBookID = UUID()
+        let first = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
+        let second = harness.store.begin(kind: .speechSynthesis, bookID: harness.bookID)
+        let other = harness.store.begin(kind: .translation, bookID: otherBookID)
+
+        harness.store.deleteTasks(for: harness.bookID)
+
+        XCTAssertNil(first.modelContext)
+        XCTAssertNil(second.modelContext)
+        XCTAssertNotNil(other.modelContext)
+        XCTAssertEqual(harness.store.task(for: .translation, bookID: otherBookID)?.id, other.id)
+    }
+
     func testCreationFailureIsRecoverableAndRetryCanSucceed() throws {
         var attempt = 0
         let bootstrap = AppModelContainerBootstrap {
@@ -235,4 +250,5 @@ final class ProcessingTaskStoreTests: XCTestCase {
 
         var errorDescription: String? { "test container unavailable" }
     }
+
 }

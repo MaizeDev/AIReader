@@ -72,6 +72,15 @@ struct ProcessingTaskStore {
         save()
     }
 
+    /// 删除书籍时同步删除其任务历史，避免留下无法归属的任务记录。
+    func deleteTasks(for bookID: UUID) {
+        let tasks = (try? context.fetch(FetchDescriptor<ProcessingTask>())) ?? []
+        for task in tasks where task.bookID == bookID {
+            context.delete(task)
+        }
+        save()
+    }
+
     /// 是否还能重试，供界面决定要不要显示「重试」。
     func canRetry(_ task: ProcessingTask) -> Bool {
         ProcessingTaskRules.canRetry(

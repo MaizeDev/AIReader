@@ -574,6 +574,7 @@ struct LibraryView: View {
             for bookmark in allBookmarks where bookmark.bookID == book.id {
                 modelContext.delete(bookmark)
             }
+            ProcessingTaskStore(context: modelContext).deleteTasks(for: book.id)
             modelContext.delete(book)
             try modelContext.save()
             for fileName in bookFiles {
