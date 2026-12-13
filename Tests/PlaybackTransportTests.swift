@@ -77,6 +77,36 @@ final class PlaybackTransportTests: XCTestCase {
         XCTAssertEqual(provider.requests.count, 2)
     }
 
+    func testResumeFailureRestartsCurrentSentenceInsteadOfStayingPaused() {
+        let (controller, provider) = makeController()
+        let sentences = makeSentences(["当前句。", "下一句。"])
+        controller.play(sentences: sentences)
+        controller.pause()
+        provider.resumeResult = false
+
+        controller.resume()
+
+        XCTAssertEqual(provider.requests.count, 2)
+        XCTAssertEqual(provider.requests.last?.sentenceID, sentences[0].id)
+        XCTAssertFalse(controller.isPaused)
+        XCTAssertTrue(controller.isPlaying)
+    }
+
+    func testInterruptionResumeFailureRestartsCurrentSentence() {
+        let (controller, provider) = makeController()
+        let sentences = makeSentences(["中断恢复句。", "下一句。"])
+        controller.play(sentences: sentences)
+        provider.onInterruptionBegan?()
+        provider.resumeResult = false
+
+        provider.onInterruptionEnded?(true)
+
+        XCTAssertEqual(provider.requests.count, 2)
+        XCTAssertEqual(provider.requests.last?.sentenceID, sentences[0].id)
+        XCTAssertFalse(controller.isPaused)
+        XCTAssertTrue(controller.isPlaying)
+    }
+
     func testReplayingEmptyQueueDoesNothing() {
         let (controller, provider) = makeController()
 
@@ -164,6 +194,7 @@ private final class FakeTransportProvider: TTSProvider {
     var onInterruptionEnded: ((Bool) -> Void)?
 
     private(set) var requests: [TTSRequest] = []
+    var resumeResult = true
 
     func speak(_ request: TTSRequest) {
         requests.append(request)
@@ -177,7 +208,7 @@ private final class FakeTransportProvider: TTSProvider {
     }
 
     func pause() {}
-    func resume() -> Bool { true }
+    func resume() -> Bool { resumeResult }
     func cancel() {}
     func stop() {}
 }

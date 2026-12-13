@@ -85,15 +85,19 @@ final class ReadingPlaybackController: ObservableObject {
         }
         provider.onInterruptionEnded = { [weak self] shouldResume in
             guard let self, self.isPaused else { return }
-            guard shouldResume, self.provider.resume() else {
+            guard shouldResume else {
                 self.isPlaying = false
                 self.isPaused = true
                 self.onPlaybackStateChange?()
                 return
             }
-            self.isPaused = false
-            self.isPlaying = true
-            self.onPlaybackStateChange?()
+            if self.provider.resume() {
+                self.isPaused = false
+                self.isPlaying = true
+                self.onPlaybackStateChange?()
+            } else {
+                self.restartCurrentSentenceAfterResumeFailure()
+            }
         }
     }
 
@@ -133,7 +137,19 @@ final class ReadingPlaybackController: ObservableObject {
             isPlaying = true
             updateNowPlayingInfo()
             onPlaybackStateChange?()
+        } else {
+            restartCurrentSentenceAfterResumeFailure()
         }
+    }
+
+    /// 引擎可能已丢失暂停中的 utterance/player；恢复失败时重新合成当前句，避免卡死。
+    private func restartCurrentSentenceAfterResumeFailure() {
+        provider.cancel()
+        isPaused = false
+        isPlaying = false
+        speakCurrentSentence()
+        updateNowPlayingInfo()
+        onPlaybackStateChange?()
     }
 
     func stop() {
