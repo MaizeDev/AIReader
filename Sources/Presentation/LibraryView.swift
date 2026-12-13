@@ -136,16 +136,8 @@ struct LibraryView: View {
                         controller: playbackController,
                         book: book,
                         index: playbackController.documentIndex,
-                        sentences: playbackController.sentences,
-                        startingSentenceID: playbackController.activeSentenceID,
-                        onStartPlayback: { sentenceID in
-                            playbackController.startPlayback(
-                                book: book,
-                                index: playbackController.documentIndex,
-                                theme: playbackController.readerTheme,
-                                startingAt: sentenceID
-                            )
-                        }
+                        theme: playbackController.readerTheme,
+                        startingSentenceID: playbackController.activeSentenceID
                     )
                 }
             }
@@ -175,20 +167,12 @@ struct LibraryView: View {
                 controller: playbackController,
                 book: book,
                 theme: playbackController.readerTheme,
-                sentences: playbackController.sentences,
+                index: playbackController.documentIndex,
                 startingSentenceID: playbackController.activeSentenceID,
                 chapterTitle: playbackController.activeSentenceID.flatMap {
                     playbackController.documentIndex.chapterTitle(for: $0)
                 },
-                onOpenDetail: { isShowingPlaybackDetail = true },
-                onStartPlayback: { sentenceID in
-                    playbackController.startPlayback(
-                        book: book,
-                        index: playbackController.documentIndex,
-                        theme: playbackController.readerTheme,
-                        startingAt: sentenceID
-                    )
-                }
+                onOpenDetail: { isShowingPlaybackDetail = true }
             )
             .padding(.horizontal, Spacing.playerHorizontal)
             .padding(.top, Spacing.xxs)

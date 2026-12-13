@@ -38,6 +38,52 @@ final class PlaybackTransportTests: XCTestCase {
         return (controller, provider)
     }
 
+    private func makeIndex(_ book: Book) -> DocumentIndex {
+        let chapter = SourceChapter(title: book.title, locator: nil, paragraphs: [
+            SourceTextBlock(text: "第一句。第二句。", locator: SourceLocator.txtParagraph(0))
+        ])
+        return DocumentIndex(document: SentenceSegmentationService().makeDocument(bookID: book.id, chapters: [chapter]))
+    }
+
+    func testShelfTogglePausesAndContinuesWithoutRestarting() {
+        let (controller, provider) = makeController()
+        let book = Book(title: "甲", format: .txt, storedFileName: "a.txt")
+        let index = makeIndex(book)
+        defer { controller.stop() }
+        controller.startPlayback(book: book, index: index, theme: .paper, startingAt: index.sentences.last?.id)
+        controller.setReaderVisible(false)
+        controller.togglePlayback(book: book, index: index, theme: .paper, startingAt: nil)
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertEqual(provider.pauseCount, 1)
+        controller.togglePlayback(book: book, index: index, theme: .paper, startingAt: nil)
+        XCTAssertTrue(controller.isPlaying)
+        XCTAssertEqual(controller.currentIndex, 1)
+        XCTAssertEqual(provider.requests.count, 1)
+    }
+
+    func testSwitchBookRequiresPreparedMatchingIndexAndReplacesPausedQueue() {
+        let (controller, provider) = makeController()
+        let first = Book(title: "甲", format: .txt, storedFileName: "a.txt")
+        let second = Book(title: "乙", format: .txt, storedFileName: "b.txt")
+        let index = makeIndex(second)
+        controller.startPlayback(book: first, index: makeIndex(first), theme: .paper, startingAt: nil)
+        controller.pause()
+        for invalid in [DocumentIndex.empty, makeIndex(first)] {
+            controller.togglePlayback(book: second, index: invalid, theme: .night, startingAt: nil)
+            XCTAssertTrue(controller.isPaused)
+            XCTAssertEqual(controller.activeBook?.id, first.id)
+        }
+        controller.togglePlayback(book: second, index: index, theme: .night, startingAt: index.sentences.last?.id)
+        XCTAssertEqual(controller.activeBook?.id, second.id)
+        XCTAssertEqual(provider.requests.last?.sentenceID, index.sentences.last?.id)
+        XCTAssertTrue(controller.isPlaying)
+        controller.stop()
+        controller.next()
+        controller.replayCurrent()
+        XCTAssertTrue(controller.sentences.isEmpty)
+        XCTAssertEqual(provider.requests.count, 2)
+    }
+
     func testPlayStartsFromRequestedSentence() {
         let (controller, provider) = makeController()
         let sentences = makeSentences(["第一句。", "第二句。", "第三句。"])

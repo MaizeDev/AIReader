@@ -140,7 +140,7 @@ struct BookReaderView: View {
                 controller: playbackController,
                 book: book,
                 index: index,
-                sentences: index.sentences,
+                theme: theme,
                 startingSentenceID: startingSentenceID
             )
             .navigationTransition(.zoom(sourceID: Self.playerTransitionID, in: playerTransition))
@@ -152,7 +152,7 @@ struct BookReaderView: View {
         }
         .onAppear {
             playbackController.setReaderVisible(true)
-            updatePlaybackSentenceCallback()
+            playbackController.onSentenceChange = handleSentenceChange
         }
         .onDisappear {
             flushProgressSave()
@@ -177,13 +177,6 @@ struct BookReaderView: View {
             applyDebugMarginIfRequested()
             prepareProgress()
             await loadBook()
-            playbackController.setPlaybackContext(book: book, index: index, theme: theme)
-            updatePlaybackSentenceCallback()
-            if playbackController.ownsPlaybackContext(for: book.id),
-               let sentenceID = playbackController.activeSentenceID,
-               let sentence = index.sentences.first(where: { $0.id == sentenceID }) {
-                handleSentenceChange(sentence)
-            }
             // 声音目录不参与首屏布局：等正文出来再去后台扫描，避免首帧被枚举语音资源卡住。
             await playbackController.reloadVoices()
             openDebugPlaybackIfRequested()
@@ -200,7 +193,7 @@ struct BookReaderView: View {
                 controller: playbackController,
                 book: book,
                 theme: theme,
-                sentences: index.sentences,
+                index: index,
                 startingSentenceID: startingSentenceID,
                 chapterTitle: currentChapterTitle,
                 onOpenDetail: { isShowingPlaybackDetail = true }
@@ -407,10 +400,8 @@ struct BookReaderView: View {
                         .contextMenu {
                             if let firstSentenceID = paragraph.sentences.first?.id {
                                 Button("从这里朗读", systemImage: "play.circle") {
-                                    playbackController.setPlaybackContext(book: book, index: index, theme: theme, replacingCurrent: true)
-                                    playbackController.play(
-                                        sentences: index.sentences,
-                                        jumpingTo: firstSentenceID
+                                    playbackController.startPlayback(
+                                        book: book, index: index, theme: theme, startingAt: firstSentenceID
                                     )
                                 }
                             }
@@ -518,7 +509,8 @@ struct BookReaderView: View {
 
     /// 当前朗读句所在章节标题，迷你播放条用它替代作者行。
     private var currentChapterTitle: String? {
-        guard let sentenceID = playbackController.activeSentenceID ?? startingSentenceID else { return nil }
+        let activeID = playbackController.ownsPlaybackContext(for: book.id) ? playbackController.activeSentenceID : nil
+        guard let sentenceID = activeID ?? startingSentenceID else { return nil }
         return index.chapterTitle(for: sentenceID)
     }
 
@@ -639,28 +631,21 @@ struct BookReaderView: View {
 
     // MARK: - 朗读联动
 
-    private func updatePlaybackSentenceCallback() {
-        if playbackController.ownsPlaybackContext(for: book.id) {
-            playbackController.onSentenceChange = handleSentenceChange
-        } else {
-            playbackController.onSentenceChange = nil
-        }
-    }
-
     private func handleSentenceChange(_ sentence: Sentence) {
-        let location = index.location(of: sentence.id)
+        guard playbackController.ownsPlaybackContext(for: book.id),
+              let location = index.location(of: sentence.id) else { return }
         queueProgressSave(ProgressCheckpoint(
-            chapterID: location?.chapterID,
+            chapterID: location.chapterID,
             sentenceID: sentence.id,
             sourceLocator: sentence.sourceLocator,
-            txtParagraphIndex: book.format == .txt ? location?.paragraphIndex : nil,
+            txtParagraphIndex: book.format == .txt ? location.paragraphIndex : nil,
             pdfPageIndex: book.format == .pdf ? SourceLocator.pdfPageNumber(from: sentence.sourceLocator) : nil
         ))
 
         switch book.format {
         case .txt:
-            if let paragraphIndex = location?.paragraphIndex, paragraphIndex != currentParagraphID {
-                currentParagraphID = paragraphIndex
+            if location.paragraphIndex != currentParagraphID {
+                currentParagraphID = location.paragraphIndex
             }
         case .pdf:
             guard let page = SourceLocator.pdfPageNumber(from: sentence.sourceLocator) else { return }
@@ -700,21 +685,9 @@ struct BookReaderView: View {
         epubNavigator.apply(decorations: [decoration], in: "tts")
     }
 
-    /// 从当前可见位置开始朗读。
-    ///
-    /// 已经在朗读/暂停时先继续当前句，不从头重来；否则按 `startingSentenceID` 起读，
-    /// 它已经优先取用界面上正在看的位置，而不是 4 秒节流后才落盘的旧进度。
     private func startPlaybackFromVisiblePosition() {
-        playbackController.setPlaybackContext(book: book, index: index, theme: theme, replacingCurrent: true)
-        let target = startingSentenceID
-        if let activeID = playbackController.activeSentenceID {
-            playbackController.play(sentences: index.sentences, jumpingTo: activeID)
-            return
-        }
-        playbackController.play(
-            sentences: index.sentences,
-            startingAt: target ?? index.sentences.first?.id
-        )
+        followsPlayback = true
+        playbackController.startPlayback(book: book, index: index, theme: theme, startingAt: startingSentenceID)
     }
 
     /// 朗读跟随：只在目标句子不在可见区域时跳转，避免每句都拉动用户正在看的位置。
@@ -829,6 +802,11 @@ struct BookReaderView: View {
                 max(index.paragraphs.count - 1, 0)
             )
         }
+        if playbackController.ownsPlaybackContext(for: book.id),
+           let id = playbackController.activeSentenceID,
+           let sentence = index.sentences.first(where: { $0.id == id }) {
+            handleSentenceChange(sentence)
+        }
     }
 
     private func prepareSpeechDocument(cacheIsKnownMiss: Bool = false) {
@@ -867,15 +845,7 @@ struct BookReaderView: View {
 
                 guard !Task.isCancelled else { return }
                 let (prepared, wasCached) = result
-                index = prepared.index
-                epubSentenceAnchors = prepared.epubAnchors
-                textPreview = nil
-                if format == .txt {
-                    currentParagraphID = min(
-                        readingProgress?.txtParagraphIndex ?? 0,
-                        max(index.paragraphs.count - 1, 0)
-                    )
-                }
+                apply(prepared)
                 speechPreparationTask = nil
                 isPreparingSpeechContent = false
                 speechAvailabilityMessage = nil

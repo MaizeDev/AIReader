@@ -134,8 +134,18 @@ final class ReadingPlaybackController: ObservableObject {
     }
 
     func startPlayback(book: Book, index: DocumentIndex, theme: ReaderTheme, startingAt sentenceID: UUID?) {
+        guard !index.isEmpty, index.document?.bookID == book.id else { return }
         setPlaybackContext(book: book, index: index, theme: theme, replacingCurrent: true)
         play(sentences: index.sentences, startingAt: sentenceID)
+    }
+
+    /// 浏览另一本书不会接管队列；只有明确按下播放时才切换书籍。
+    func togglePlayback(book: Book, index: DocumentIndex, theme: ReaderTheme, startingAt sentenceID: UUID?) {
+        if ownsPlaybackContext(for: book.id), isPlaying || isPaused {
+            togglePlayback(sentences: sentences, startingAt: sentenceID)
+        } else {
+            startPlayback(book: book, index: index, theme: theme, startingAt: sentenceID)
+        }
     }
 
     func togglePlayback(sentences: [Sentence], startingAt sentenceID: UUID?) {
@@ -197,6 +207,10 @@ final class ReadingPlaybackController: ObservableObject {
         activeSentenceID = nil
         activePlaybackID = nil
         currentSentenceIsCached = false
+        sentences = []
+        currentIndex = 0
+        sessionStartSentenceID = nil
+        deactivateRemoteControls()
         activeBook = nil
         documentIndex = .empty
         errorMessage = nil

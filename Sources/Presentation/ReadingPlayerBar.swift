@@ -9,13 +9,16 @@ struct ReadingPlayerBar: View {
     @ObservedObject var controller: ReadingPlaybackController
     let book: Book
     let theme: ReaderTheme
-    let sentences: [Sentence]
+    let index: DocumentIndex
     let startingSentenceID: UUID?
     let chapterTitle: String?
     let onOpenDetail: () -> Void
-    var onStartPlayback: ((UUID?) -> Void)? = nil
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var ownsQueue: Bool { controller.ownsPlaybackContext(for: book.id) }
+    private var isPlaying: Bool { ownsQueue && controller.isPlaying }
+    private var isPaused: Bool { ownsQueue && controller.isPaused }
 
     var body: some View {
         HStack(spacing: 15) {
@@ -45,13 +48,9 @@ struct ReadingPlayerBar: View {
             .accessibilityAddTraits(.isButton)
 
             Button {
-                if let onStartPlayback {
-                    onStartPlayback(startingSentenceID)
-                } else {
-                    controller.togglePlayback(sentences: sentences, startingAt: startingSentenceID)
-                }
+                controller.togglePlayback(book: book, index: index, theme: theme, startingAt: startingSentenceID)
             } label: {
-                Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .foregroundStyle(.primary)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
@@ -68,6 +67,7 @@ struct ReadingPlayerBar: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .disabled(!ownsQueue)
             .accessibilityLabel("下一句")
         }
         .padding(.horizontal, 15)
@@ -85,12 +85,12 @@ struct ReadingPlayerBar: View {
     private var subtitle: String {
         if let chapterTitle, !chapterTitle.isEmpty { return chapterTitle }
         if !book.displayAuthor.isEmpty { return book.displayAuthor }
-        return controller.isPlaying || controller.isPaused ? "正在朗读" : "点击查看播放详情"
+        return isPlaying || isPaused ? "正在朗读" : "点击查看播放详情"
     }
 
     private var playAccessibilityLabel: String {
-        if controller.isPlaying { return "暂停朗读" }
-        if controller.isPaused { return "继续朗读" }
+        if isPlaying { return "暂停朗读" }
+        if isPaused { return "继续朗读" }
         return "开始朗读"
     }
 

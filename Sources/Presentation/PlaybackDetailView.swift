@@ -11,9 +11,9 @@ struct PlaybackDetailView: View {
     @ObservedObject var controller: ReadingPlaybackController
     let book: Book
     let index: DocumentIndex
-    let sentences: [Sentence]
+    let theme: ReaderTheme
+    private var sentences: [Sentence] { index.sentences }
     let startingSentenceID: UUID?
-    var onStartPlayback: ((UUID?) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,6 +21,10 @@ struct PlaybackDetailView: View {
     /// 先放已知的占位渐变，取色完成后替换，避免打开瞬间闪一下纯黑。
     @State private var gradientColors: [Color] = []
     @State private var dragOffset: CGFloat = 0
+
+    private var ownsQueue: Bool { controller.ownsPlaybackContext(for: book.id) }
+    private var isPlaying: Bool { ownsQueue && controller.isPlaying }
+    private var isPaused: Bool { ownsQueue && controller.isPaused }
 
     var body: some View {
         GeometryReader { proxy in
@@ -159,8 +163,8 @@ struct PlaybackDetailView: View {
         artworkCard(width: width)
             .shadow(color: .black.opacity(0.32), radius: 20, x: 0, y: 12)
             // Apple Music 暂停时封面略微缩小，播放时回弹到原尺寸。
-            .scaleEffect(controller.isPlaying ? 1 : 0.92)
-            .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.25), value: controller.isPlaying)
+            .scaleEffect(isPlaying ? 1 : 0.92)
+            .animation(reduceMotion ? nil : .spring(duration: 0.45, bounce: 0.25), value: isPlaying)
             .padding(.top, Spacing.sm)
             .accessibilityHidden(true)
     }
@@ -261,11 +265,11 @@ struct PlaybackDetailView: View {
     }
 
     private var cacheStatusLabel: String {
-        controller.isCurrentSentenceCached() ? "已缓存" : "现场合成"
+        ownsQueue && controller.isCurrentSentenceCached() ? "已缓存" : "现场合成"
     }
 
     private var cacheStatusSymbol: String {
-        controller.isCurrentSentenceCached() ? "arrow.down.circle.fill" : "waveform"
+        ownsQueue && controller.isCurrentSentenceCached() ? "arrow.down.circle.fill" : "waveform"
     }
 
     // MARK: - 走带控制
@@ -277,13 +281,9 @@ struct PlaybackDetailView: View {
             }
 
             Button {
-                if let onStartPlayback {
-                    onStartPlayback(startingSentenceID)
-                } else {
-                    controller.togglePlayback(sentences: sentences, startingAt: startingSentenceID)
-                }
+                controller.togglePlayback(book: book, index: index, theme: theme, startingAt: startingSentenceID)
             } label: {
-                Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 40, weight: .semibold))
                     .foregroundStyle(.white)
                     .contentTransition(.symbolEffect(.replace))
@@ -315,6 +315,7 @@ struct PlaybackDetailView: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
+        .disabled(!ownsQueue)
         .accessibilityLabel(label)
     }
 
@@ -449,12 +450,13 @@ struct PlaybackDetailView: View {
         return book.format.displayName
     }
 
+    private var displayIndex: Int {
+        if ownsQueue, controller.activeSentenceID != nil { return controller.currentIndex }
+        return startingSentenceID.flatMap { id in sentences.firstIndex { $0.id == id } } ?? 0
+    }
+
     private var currentSentence: Sentence? {
-        if let activeID = controller.activeSentenceID,
-           let sentence = sentences.first(where: { $0.id == activeID }) {
-            return sentence
-        }
-        return sentences.indices.contains(controller.currentIndex) ? sentences[controller.currentIndex] : nil
+        sentences.indices.contains(displayIndex) ? sentences[displayIndex] : nil
     }
 
     private var currentSentenceText: String {
@@ -470,13 +472,13 @@ struct PlaybackDetailView: View {
     private var positionLabel: String {
         let total = sentences.count
         guard total > 0 else { return "" }
-        let position = min(controller.currentIndex + 1, total)
+        let position = min(displayIndex + 1, total)
         return "第 \(position) / \(total) 句"
     }
 
     private var playbackProgress: Double {
         guard !sentences.isEmpty else { return 0 }
-        return Double(min(controller.currentIndex, sentences.count - 1)) / Double(max(sentences.count - 1, 1))
+        return Double(min(displayIndex, sentences.count - 1)) / Double(max(sentences.count - 1, 1))
     }
 
     private var voiceLanguages: [String] {
@@ -486,8 +488,8 @@ struct PlaybackDetailView: View {
     }
 
     private var playAccessibilityLabel: String {
-        if controller.isPlaying { return "暂停朗读" }
-        if controller.isPaused { return "继续朗读" }
+        if isPlaying { return "暂停朗读" }
+        if isPaused { return "继续朗读" }
         return "开始朗读"
     }
 }
