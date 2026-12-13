@@ -49,6 +49,62 @@ final class PlaybackTransportTests: XCTestCase {
         XCTAssertTrue(controller.isPlaying)
     }
 
+    func testPauseWhileIdleDoesNotCreatePausedState() {
+        let (controller, provider) = makeController()
+        var changes = 0
+        controller.onPlaybackStateChange = { changes += 1 }
+
+        controller.pause()
+        controller.resume()
+
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertFalse(controller.isPaused)
+        XCTAssertEqual(provider.pauseCount, 0)
+        XCTAssertEqual(changes, 0)
+        XCTAssertTrue(provider.requests.isEmpty)
+    }
+
+    func testPauseAfterStopDoesNotResumeOldQueue() {
+        let (controller, provider) = makeController()
+        controller.play(sentences: makeSentences(["停止后不要重播。 "]))
+        controller.stop()
+
+        controller.pause()
+        controller.resume()
+
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertFalse(controller.isPaused)
+        XCTAssertEqual(provider.pauseCount, 0)
+        XCTAssertEqual(provider.requests.count, 1)
+    }
+
+    func testPauseAfterQueueFinishesDoesNotCreatePausedState() {
+        let (controller, provider) = makeController()
+        controller.play(sentences: makeSentences(["最后一句。 "]))
+        provider.finish(playbackID: provider.requests[0].playbackID)
+
+        controller.pause()
+
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertFalse(controller.isPaused)
+        XCTAssertEqual(provider.pauseCount, 0)
+    }
+
+    func testRepeatedPauseOnlyPausesActivePlaybackOnce() {
+        let (controller, provider) = makeController()
+        controller.play(sentences: makeSentences(["正在朗读。 "]))
+        var changes = 0
+        controller.onPlaybackStateChange = { changes += 1 }
+
+        controller.pause()
+        controller.pause()
+
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertEqual(provider.pauseCount, 1)
+        XCTAssertEqual(changes, 1)
+    }
+
     func testReplayCurrentSpeaksTheSameSentenceAgain() {
         let (controller, provider) = makeController()
         let sentences = makeSentences(["第一句。", "第二句。"])
@@ -211,6 +267,7 @@ private final class FakeTransportProvider: TTSProvider {
     var onInterruptionEnded: ((Bool) -> Void)?
 
     private(set) var requests: [TTSRequest] = []
+    private(set) var pauseCount = 0
     var resumeResult = true
 
     func speak(_ request: TTSRequest) {
@@ -228,7 +285,7 @@ private final class FakeTransportProvider: TTSProvider {
         speak(liveRequest)
     }
 
-    func pause() {}
+    func pause() { pauseCount += 1 }
     func resume() -> Bool { resumeResult }
     func cancel() {}
     func stop() {}

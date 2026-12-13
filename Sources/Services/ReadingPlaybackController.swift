@@ -129,6 +129,7 @@ final class ReadingPlaybackController: ObservableObject {
     }
 
     func pause() {
+        guard isPlaying else { return }
         provider.pause()
         isPlaying = false
         isPaused = true
