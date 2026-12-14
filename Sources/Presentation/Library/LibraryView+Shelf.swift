@@ -63,6 +63,7 @@ extension LibraryView {
                     .padding(.top, Spacing.md)
                     .padding(.bottom, Spacing.xl + Spacing.xs)
                 }
+                .modifier(ShelfNavigationBar(isSelecting: isSelecting))
             }
         }
     }

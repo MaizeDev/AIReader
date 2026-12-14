@@ -1,9 +1,24 @@
 import SwiftUI
 import UIKit
 
-/// 让所在的导航栏随滑动隐藏（往上滑隐藏，往回滑显示），用的是 UIKit 自带的 `hidesBarsOnSwipe`。
-/// 离开当前页（进入书籍详情等）时会关闭，避免影响其他页面。
-struct HidesBarsOnSwipe: UIViewControllerRepresentable {
+struct ShelfNavigationBar: ViewModifier {
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    let isSelecting: Bool
+
+    func body(content: Content) -> some View {
+        let canHide = !isSelecting && !voiceOverEnabled
+        if #available(iOS 27.0, *) {
+            content.toolbarMinimizationBehavior(canHide ? .onScrollDown : .never, for: .navigationBar)
+        } else {
+            content.background {
+                if canHide { HidesBarsOnSwipe() }
+            }
+        }
+    }
+}
+
+/// iOS 26 的滑动隐藏由导航控制器管理，只在书架可见时启用。
+private struct HidesBarsOnSwipe: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
 
     func updateUIViewController(_ controller: Controller, context: Context) {}

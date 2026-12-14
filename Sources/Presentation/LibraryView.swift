@@ -49,5 +49,13 @@ struct LibraryView: View {
             withNavigation(withDialogs(withAlerts(shelfContent)))
         }
         .tint(Palette.accent)
+        // 标题栏收起时，避免书名和封面滚到系统时间下方。
+        .overlay(alignment: .top) {
+            if selectedBook == nil {
+                Color.clear.frame(height: 0)
+                    .background(Palette.canvas, ignoresSafeAreaEdges: .top)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
