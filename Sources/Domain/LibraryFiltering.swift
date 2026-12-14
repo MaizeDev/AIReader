@@ -1,4 +1,5 @@
 import Foundation
+import ReadiumShared
 
 /// 书架排序方式。
 enum LibrarySortOrder: String, CaseIterable, Identifiable {
@@ -231,5 +232,26 @@ enum LibraryEmptyState: Equatable {
 
     var offersResetAction: Bool {
         self != .noBooks && self != .noSearchResults
+    }
+}
+
+extension Book {
+    func shelfProgress(_ progress: ReadingProgress?) -> String {
+        guard let progress else { return "未读" }
+        let fraction: Double
+        switch format {
+        case .pdf:
+            let page = max(0, progress.pdfPageIndex) + 1
+            guard let pageCount, pageCount > 0 else { return "第 \(page) 页" }
+            fraction = Double(page) / Double(pageCount)
+        case .epub:
+            guard let json = progress.sourceLocator,
+                  let locator = try? Locator(jsonString: json),
+                  let total = locator.locations.totalProgression else { return "阅读中" }
+            fraction = total
+        case .txt:
+            return "第 \(max(0, progress.txtParagraphIndex) + 1) 段"
+        }
+        return min(1, max(0, fraction)).formatted(.percent.precision(.fractionLength(0)))
     }
 }

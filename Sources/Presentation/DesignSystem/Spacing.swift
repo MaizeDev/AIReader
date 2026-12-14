@@ -16,6 +16,7 @@ enum Spacing {
     static let gridRow: CGFloat = 26
     /// 书架卡片的最小列宽。
     static let gridMinimumItemWidth: CGFloat = 150
+    static let listCoverWidth: CGFloat = 52
 
     /// 阅读正文内边距。
     static let readerHorizontal: CGFloat = 24

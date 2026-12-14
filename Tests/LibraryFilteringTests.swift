@@ -5,6 +5,26 @@ import XCTest
 
 @MainActor
 final class LibraryFilteringTests: XCTestCase {
+    func testShelfProgressUsesWholeBookNotChapterPercentage() {
+        let book = makeBook(title: "章节")
+        XCTAssertEqual(book.shelfProgress(nil), "未读")
+        let progress = ReadingProgress(bookID: book.id)
+        progress.sourceLocator = #"{"href":"a.xhtml","type":"application/xhtml+xml","locations":{"progression":0.9}}"#
+        XCTAssertEqual(book.shelfProgress(progress), "阅读中")
+        progress.sourceLocator = #"{"href":"a.xhtml","type":"application/xhtml+xml","locations":{"progression":0.9,"totalProgression":0.25}}"#
+        XCTAssertEqual(book.shelfProgress(progress), 0.25.formatted(.percent))
+    }
+
+    func testShelfProgressUsesOneBasedPositions() {
+        let pdf = makeBook(title: "页", format: .pdf)
+        let progress = ReadingProgress(bookID: pdf.id, pdfPageIndex: 2)
+        XCTAssertEqual(pdf.shelfProgress(progress), "第 3 页")
+        pdf.pageCount = 10
+        XCTAssertEqual(pdf.shelfProgress(progress), 0.3.formatted(.percent))
+        let txt = makeBook(title: "段", format: .txt)
+        XCTAssertEqual(txt.shelfProgress(ReadingProgress(bookID: txt.id, txtParagraphIndex: 4)), "第 5 段")
+    }
+
     private func makeBook(
         title: String,
         author: String = "",

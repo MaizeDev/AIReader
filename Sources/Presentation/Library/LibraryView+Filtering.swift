@@ -8,11 +8,6 @@ extension LibraryView {
         LibrarySortOrder(rawValue: sortOrderRaw) ?? .recentlyRead
     }
 
-    var formatFilter: LibraryFormatFilter {
-        LibraryFormatFilter(rawValue: formatFilterRaw) ?? .all
-    }
-
-    /// 排序与格式筛选，状态持久化在 AppStorage 里。
     var libraryOptionsMenu: some View {
         Menu {
             Button("选择", systemImage: "checkmark.circle") {
@@ -31,10 +26,9 @@ extension LibraryView {
 
             Divider()
 
-            Picker("只看格式", selection: $formatFilterRaw) {
-                ForEach(LibraryFormatFilter.allCases) { filter in
-                    Text(filter.title).tag(filter.rawValue)
-                }
+            Picker("展示方式", selection: $layout) {
+                Label("网格", systemImage: "square.grid.2x2").tag(ShelfLayout.grid)
+                Label("列表", systemImage: "list.bullet").tag(ShelfLayout.list)
             }
             .pickerStyle(.inline)
 
@@ -48,7 +42,7 @@ extension LibraryView {
         } label: {
             Label("更多选项", systemImage: "ellipsis")
         }
-        .accessibilityHint("选择书籍、调整排序与格式筛选，或查看存储占用")
+        .accessibilityHint("选择书籍、调整排序与展示方式，或查看存储占用")
     }
 
     /// 仅在手动排序下接受拖拽，其它情况返回 false 让系统不显示放置提示。

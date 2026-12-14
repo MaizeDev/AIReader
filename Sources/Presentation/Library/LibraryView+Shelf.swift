@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-// 书架网格、空状态与导入进度条。
+// 书架展示、空状态与导入进度条。
 extension LibraryView {
     var emptyLibrary: some View {
         VStack(spacing: 0) {
@@ -40,43 +40,22 @@ extension LibraryView {
     }
 
     var bookshelf: some View {
-        Group {
-            if visibleBooks.isEmpty {
+        let visible = visibleBooks
+        let isList = layout == .list
+        let progress = isList ? Dictionary(uniqueKeysWithValues: readingProgress.map { ($0.bookID, $0) }) : [:]
+        return Group {
+            if visible.isEmpty {
                 libraryEmptyResult
             } else {
                 ScrollView {
-                    LazyVGrid(columns: typeSize.isAccessibilitySize ? [GridItem(.flexible())] : columns, alignment: .leading, spacing: Spacing.gridRow) {
-                        ForEach(visibleBooks) { book in
-                            if isSelecting {
-                                selectionCover(book)
-                            } else {
-                                Button {
-                                    selectedBook = book
-                                } label: {
-                                    BookShelfItem(book: book)
-                                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(
-                                    "\(book.displayTitle)，\(book.format.displayName)"
-                                        + (book.displayAuthor.isEmpty ? "" : "，\(book.displayAuthor)")
-                                )
-                                .contextMenu {
-                                    Button("移除书籍", systemImage: "trash", role: .destructive) {
-                                        pendingRemoval = [book]
-                                    }
-                                }
-                                // 只有手动排序允许拖动；其它排序下顺序由规则决定，拖了也会被覆盖。
-                                .draggable(book.id.uuidString) {
-                                    BookCoverArtwork(book: book, compact: true)
-                                        .frame(width: 96)
-                                }
-                                .dropDestination(for: String.self) { items, _ in
-                                    handleReorder(draggedID: items.first, before: book)
-                                } isTargeted: { isTargeted in
-                                    reorderDropTarget = isTargeted ? book.id : nil
-                                }
-                                .scaleEffect(!reduceMotion && reorderDropTarget == book.id ? 1.04 : 1)
+                    LazyVGrid(
+                        columns: isList || typeSize.isAccessibilitySize ? [GridItem(.flexible())] : columns,
+                        alignment: .leading, spacing: isList ? 0 : Spacing.gridRow
+                    ) {
+                        ForEach(visible) { book in
+                            VStack(spacing: 0) {
+                                shelfEntry(book, progress: progress[book.id])
+                                if isList, book.id != visible.last?.id { Divider() }
                             }
                         }
                     }
@@ -85,6 +64,60 @@ extension LibraryView {
                     .padding(.bottom, Spacing.xl + Spacing.xs)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func shelfEntry(_ book: Book, progress: ReadingProgress?) -> some View {
+        if isSelecting {
+            selectionCover(book, progress: progress)
+        } else {
+            HStack(alignment: .bottom, spacing: 0) {
+                Button {
+                    selectedBook = book
+                } label: {
+                    if layout == .list {
+                        BookShelfRow(book: book, progress: progress)
+                    } else {
+                        BookShelfItem(book: book)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    "\(book.displayTitle)，\(book.format.displayName)"
+                        + (book.displayAuthor.isEmpty ? "" : "，\(book.displayAuthor)")
+                )
+                .accessibilityValue(layout == .list ? book.shelfProgress(progress) : "")
+                .contextMenu { bookActions(book) }
+                .draggable(book.id.uuidString) {
+                    BookCoverArtwork(book: book).frame(width: 96)
+                }
+                .dropDestination(for: String.self) { items, _ in
+                    handleReorder(draggedID: items.first, before: book)
+                } isTargeted: { isTargeted in
+                    reorderDropTarget = isTargeted ? book.id : nil
+                }
+                .scaleEffect(!reduceMotion && reorderDropTarget == book.id ? 1.04 : 1)
+
+                if layout == .list {
+                    Menu {
+                        bookActions(book)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .frame(width: Spacing.minimumTouch, height: Spacing.minimumTouch)
+                            .contentShape(Rectangle())
+                    }
+                    .tint(Palette.secondaryInk)
+                    .accessibilityLabel("\(book.displayTitle)的更多选项")
+                    .padding(.bottom, Spacing.xs)
+                }
+            }
+        }
+    }
+
+    private func bookActions(_ book: Book) -> some View {
+        Button("移除书籍", systemImage: "trash", role: .destructive) {
+            pendingRemoval = [book]
         }
     }
 
@@ -102,7 +135,7 @@ extension LibraryView {
         } actions: {
             if state.offersResetAction {
                 Button("清除筛选并显示全部") {
-                    formatFilterRaw = LibraryFormatFilter.all.rawValue
+                    formatFilter = .all
                     searchText = ""
                 }
                 .buttonStyle(.borderedProminent)

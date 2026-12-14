@@ -34,3 +34,32 @@ struct BookShelfItem: View {
 extension UTType {
     static let epub = UTType(filenameExtension: "epub") ?? .data
 }
+
+struct BookShelfRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let book: Book
+    let progress: ReadingProgress?
+
+    var body: some View {
+        HStack(spacing: Spacing.md) {
+            BookCoverArtwork(book: book, showsFormatBadge: false)
+                .frame(width: Spacing.listCoverWidth)
+                .shadow(color: Palette.shelfShadow, radius: 3, y: 2)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(book.displayTitle)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                if !book.displayAuthor.isEmpty {
+                    Text(book.displayAuthor).font(.subheadline).lineLimit(1)
+                }
+                Text(book.shelfProgress(progress)).font(.footnote.monospacedDigit())
+            }
+            .foregroundStyle(Palette.secondaryInk)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, Spacing.screenMargin)
+        .contentShape(Rectangle())
+    }
+}

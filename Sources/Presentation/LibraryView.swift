@@ -2,6 +2,10 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum ShelfLayout: String {
+    case grid, list
+}
+
 struct LibraryView: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.dynamicTypeSize) var typeSize
@@ -27,7 +31,10 @@ struct LibraryView: View {
     /// 多选导入的结果清单；非 nil 时弹出报告页。
     @State var importReport: ImportReport?
     @AppStorage("library.sortOrder") var sortOrderRaw = LibrarySortOrder.recentlyRead.rawValue
-    @AppStorage("library.formatFilter") var formatFilterRaw = LibraryFormatFilter.all.rawValue
+    @AppStorage("library.layout") var layout: ShelfLayout = .grid
+    // 格式入口隐藏时不恢复旧偏好，避免部分书籍无法找回。
+    @State var formatFilter: LibraryFormatFilter = .all
+    @Query var readingProgress: [ReadingProgress]
 
     let columns = [
         GridItem(

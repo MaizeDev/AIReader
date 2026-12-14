@@ -37,24 +37,35 @@ extension LibraryView {
         }
     }
 
-    func selectionCover(_ book: Book) -> some View {
+    func selectionCover(_ book: Book, progress: ReadingProgress?) -> some View {
         let selected = selectionIDs.contains(book.id)
         return Button {
             if !selectionIDs.insert(book.id).inserted { selectionIDs.remove(book.id) }
         } label: {
-            BookCoverArtwork(book: book, showsFormatBadge: false)
-                .shadow(color: Palette.shelfShadow, radius: 8, x: 2, y: 4)
-                .opacity(selected ? 1 : 0.55)
-                .overlay(alignment: .bottomTrailing) {
+            if layout == .list {
+                HStack(spacing: 0) {
+                    BookShelfRow(book: book, progress: progress)
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .font(.title2)
-                        .foregroundStyle(.white, .black)
-                        .background(selected ? Color.black : Color.clear, in: Circle())
-                        .overlay { Circle().strokeBorder(.white, lineWidth: 1.5) }
-                        .shadow(radius: 2)
-                        .padding(Spacing.xs)
+                        .foregroundStyle(Palette.accent)
+                        .frame(width: Spacing.minimumTouch)
                 }
                 .contentShape(Rectangle())
+            } else {
+                BookCoverArtwork(book: book, showsFormatBadge: false)
+                    .shadow(color: Palette.shelfShadow, radius: 8, x: 2, y: 4)
+                    .opacity(selected ? 1 : 0.55)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .foregroundStyle(.white, .black)
+                            .background(selected ? Color.black : Color.clear, in: Circle())
+                            .overlay { Circle().strokeBorder(.white, lineWidth: 1.5) }
+                            .shadow(radius: 2)
+                            .padding(Spacing.xs)
+                    }
+                    .contentShape(Rectangle())
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(book.displayTitle + "，" + book.format.displayName)
