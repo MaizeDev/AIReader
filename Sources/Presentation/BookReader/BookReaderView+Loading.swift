@@ -74,6 +74,7 @@ extension BookReaderView {
                         errorMessage = message
                     }
                 )
+                observer.onTap = handleTap
                 locationObserver = observer
                 epubNavigator?.delegate = observer
                 isLoading = false
@@ -91,6 +92,10 @@ extension BookReaderView {
         isLoading = false
         textPreview = nil
         if book.format == .txt {
+            guard !index.paragraphs.isEmpty else {
+                errorMessage = "这本书没有可供阅读的文字。"
+                return
+            }
             textAnchor = TextAnchor(
                 paragraph: min(readingProgress?.txtParagraphIndex ?? 0, max(index.paragraphs.count - 1, 0)),
                 locator: readingProgress?.sourceLocator

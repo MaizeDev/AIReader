@@ -23,6 +23,11 @@ struct EPUBNavigatorHost: UIViewControllerRepresentable {
 final class ReadiumLocationObserver: NSObject, EPUBNavigatorDelegate {
     var onLocationChange: (Locator) -> Void
     var onError: (String) -> Void
+    var onTap: ((CGFloat, CGFloat) -> Void)?
+
+    func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
+        onTap?(point.x / max(1, navigator.view.bounds.width), point.y)
+    }
 
     /// 正文与导航栏、播放条之间的最小留白。
     var contentInset = UIEdgeInsets(top: Spacing.xs, left: 0, bottom: Spacing.xs, right: 0)

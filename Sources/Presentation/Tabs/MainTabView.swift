@@ -25,7 +25,7 @@ struct MainTabView: View {
         }
         .tint(Palette.tabHighlight)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory(isEnabled: hasActivePlayback) {
+        .tabViewBottomAccessory(isEnabled: hasActivePlayback && !playbackController.isReaderVisible) {
             playerBar
         }
         .sheet(isPresented: $isShowingPlaybackDetail) {

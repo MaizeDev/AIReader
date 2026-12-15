@@ -54,7 +54,7 @@ struct ReaderPagination: Sendable {
             let style = NSMutableParagraphStyle()
             if !measuring {
                 style.lineSpacing = spacing
-                style.paragraphSpacing = spacing
+                // TextKit 的行距已包含换段处的间距，再加段后距会把最后一行推到页外。
             }
             style.alignment = .justified
             if indent && !continuation { style.firstLineHeadIndent = min(fontSize * 2, size.width / 3) }

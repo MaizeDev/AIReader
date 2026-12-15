@@ -4,6 +4,12 @@ import UIKit
 struct ReaderTextPage: UIViewRepresentable {
     let text: NSAttributedString
 
+    // 禁用滚动后 UITextView 的固有宽度可能是一整段。始终采用分页时的可用矩形。
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView(usingTextLayoutManager: false)
         view.isEditable = false

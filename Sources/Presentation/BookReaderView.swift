@@ -9,6 +9,8 @@ import UIKit
 /// 性能约定：解析完成后一次性建立 `DocumentIndex`，正文渲染、进度、朗读跳转都查索引，
 /// 不在 `ForEach` 里重复 `flatMap` 整本书。
 struct BookReaderView: View {
+    @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityVoiceOverEnabled) var voiceOver
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.modelContext) var modelContext
     @EnvironmentObject var playbackController: ReadingPlaybackController
@@ -16,13 +18,22 @@ struct BookReaderView: View {
     @Bindable var book: Book
     @AppStorage("reader.fontScale") var fontScale = 1.0
     @AppStorage("reader.lineSpacing") var readerLineSpacing = 9.0
-    @AppStorage("reader.margin") var readerMarginRaw = ReaderMargin.default.rawValue
+    @AppStorage("reader.margin") var readerMarginRaw = ReaderMargin.wide.rawValue
     @AppStorage("reader.theme") var readerThemeRaw = ReaderTheme.paper.rawValue
     @ScaledMetric(relativeTo: .body) var baseFontSize = 24.0
     @AppStorage("reader.bold") var boldText = false
     @AppStorage("reader.serif") var serifText = false
     @AppStorage("reader.indent") var indentText = true
     @AppStorage("reader.scroll") var verticalScroll = false
+    @AppStorage("reader.guide") var guideEnabled = false
+    @AppStorage("reader.guideDim") var dimming = GuideDimming.low
+    @State var controlsVisible = true
+    @State var scrubbing = false
+    @State var returnPosition: ReaderPosition?
+    @State var canGoForward = false
+    @State var guideFraction: CGFloat = 0
+    @State var surfaceHeight: CGFloat = 0
+    @State var notice: String?
     @Query var allReadingProgress: [ReadingProgress]
     @Query var allBookmarks: [ReadingBookmark]
 
@@ -31,8 +42,6 @@ struct BookReaderView: View {
     @State var isShowingContents = false
     @State var isShowingPDFPages = false
     @State var isShowingPlaybackDetail = false
-    /// 迷你播放条与播放详情页共用的 zoom 过渡来源。
-    @Namespace var playerTransition
     @State var bookmarkError: String?
     @State var index = DocumentIndex.empty
     @State var textPreview: String?
@@ -58,9 +67,6 @@ struct BookReaderView: View {
     @State var pendingProgressCheckpoint: ProgressCheckpoint?
     @State var progressSaveTask: Task<Void, Never>?
     let readiumService = ReadiumPublicationService()
-
-    /// zoom 过渡的配对标识，播放条与播放详情页共用。
-    static let playerTransitionID = "readingPlayerBar"
 
     var theme: ReaderTheme {
         ReaderTheme(rawValue: readerThemeRaw) ?? .paper
@@ -112,24 +118,21 @@ struct BookReaderView: View {
     }
 
     var body: some View {
-        Group {
-            if let errorMessage {
-                ContentUnavailableView(
-                    "无法打开这本书",
-                    systemImage: "book.closed",
-                    description: Text(errorMessage)
-                )
-            } else if isLoading {
-                ProgressView("正在打开…")
-            } else {
-                readerContent
-            }
+        VStack(spacing: Spacing.xs) {
+            readerHeader
+            readingSurface
+            readerFooter
         }
+        .padding(.vertical, Spacing.xxs)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background.ignoresSafeArea())
-        .toolbarVisibility(.hidden, for: .tabBar)
-        .navigationTitle(book.displayTitle)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { readerToolbar }
+        .toolbarVisibility(.hidden, for: .tabBar, .navigationBar)
+        .navigationBarBackButtonHidden()
+        .task(id: notice) {
+            guard notice != nil else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            if !Task.isCancelled { notice = nil }
+        }
         .sheet(isPresented: $isShowingBookmarks) {
             ReadingBookmarksSheet(bookmarks: bookmarks, onSelect: jump(to:))
         }
@@ -139,7 +142,7 @@ struct BookReaderView: View {
                 pageCount: max(book.pageCount ?? 0, activePDFPageIndex + 1),
                 currentPage: activePDFPageIndex,
                 onSelect: { page in
-                    activePDFPageIndex = page
+                    seek(to: page)
                 }
             )
         }
@@ -150,20 +153,14 @@ struct BookReaderView: View {
                 ReadingContentsSheet(chapters: chapters, onSelect: jump(to:))
             }
         }
-        // 播放详情整页覆盖，和 Apple Music 一样从播放条 zoom 展开。
         .fullScreenCover(isPresented: $isShowingPlaybackDetail) {
-            let detail = PlaybackDetailView(
+            PlaybackDetailView(
                 controller: playbackController,
                 book: book,
                 index: index,
                 theme: theme,
                 startingSentenceID: startingSentenceID
             )
-            if reduceMotion {
-                detail
-            } else {
-                detail.navigationTransition(.zoom(sourceID: Self.playerTransitionID, in: playerTransition))
-            }
         }
         .alert("书签保存失败", isPresented: bookmarkErrorPresented) {
             Button("好", role: .cancel) { bookmarkError = nil }
@@ -176,7 +173,10 @@ struct BookReaderView: View {
         }
         .onDisappear {
             flushProgressSave()
+            guard !isShowingPlaybackDetail else { return }
             speechPreparationTask?.cancel()
+            epubNavigator?.delegate = nil
+            locationObserver = nil
             playbackController.setReaderVisible(false)
             playbackController.onSentenceChange = nil
         }
@@ -189,10 +189,8 @@ struct BookReaderView: View {
         .onChange(of: playbackController.isPlaying) { _, isPlaying in
             if isPlaying { followsPlayback = true }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomInset
-        }
         .task(id: book.id.uuidString) {
+            guard isLoading else { return }
             applyDebugThemeIfRequested()
             applyDebugMarginIfRequested()
             prepareProgress()
