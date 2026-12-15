@@ -189,56 +189,50 @@ extension BookReaderView {
     }
 
     var textDocumentReader: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
-                ForEach(index.paragraphs.indices, id: \.self) { paragraphIndex in
-                    let paragraph = index.paragraphs[paragraphIndex]
-                    Text(attributedText(for: paragraph))
-                        .font(Typography.readerBody(size: baseFontSize * fontScale))
-                        .foregroundStyle(theme.foreground)
-                        .lineSpacing(readerLineSpacing)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                        // 从正文直接开读：长按段落可选中「从这里朗读」。
-                        .contextMenu {
-                            if let firstSentenceID = paragraph.sentences.first?.id {
-                                Button("从这里朗读", systemImage: "play.circle") {
-                                    playbackController.startPlayback(
-                                        book: book, index: index, theme: theme, startingAt: firstSentenceID
-                                    )
-                                }
-                            }
-                        }
-                        .id(paragraphIndex)
+        GeometryReader { proxy in
+            let layout = ReaderPagination.Layout(
+                size: proxy.size, fontSize: baseFontSize * fontScale, spacing: readerLineSpacing,
+                bold: boldText, serif: serifText, indent: indentText
+            )
+            Group {
+                if let pagination, !pagination.pages.isEmpty {
+                    textPages(pagination)
+                } else {
+                    ProgressView("正在分页…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .scrollTargetLayout()
-            .padding(.horizontal, readerMargin.horizontal)
-            .padding(.top, Spacing.readerTop)
-            .padding(.bottom, textBottomPadding)
+            .task(id: layout) {
+                guard layout != pagination?.layout, layout.size.width > 0, layout.size.height > 0 else { return }
+                if pagination != nil { try? await Task.sleep(for: .milliseconds(160)) }
+                guard !Task.isCancelled,
+                      let result = try? await ReaderPagination.paginate(index, layout: layout),
+                      !Task.isCancelled, !result.pages.isEmpty else { return }
+                pagination = result
+            }
         }
-        .background(theme.background)
-        .scrollPosition(id: $currentParagraphID, anchor: .top)
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .onChange(of: currentParagraphID) { _, newValue in
-            guard let newValue, index.paragraphs.indices.contains(newValue) else { return }
-            let sentence = index.progressSentence(
-                inParagraph: newValue,
-                activeSentenceID: playbackController.activeSentenceID
-            )
-            let location = index.locationsBySentenceID[sentence?.id ?? UUID()]
-            queueProgressSave(ProgressCheckpoint(
-                chapterID: location?.chapterID,
-                sentenceID: sentence?.id,
-                sourceLocator: sentence?.sourceLocator ?? index.paragraphs[newValue].sourceLocator,
-                txtParagraphIndex: newValue
-            ))
+        .padding(.horizontal, readerMargin.horizontal)
+    }
+
+    func textPages(_ pagination: ReaderPagination) -> some View {
+        let position = Binding<Int?>(get: { currentPage }, set: { value in
+            guard let value, value != currentPage, pagination.pages.indices.contains(value) else { return }
+            moveToText(pagination.pages[value].start)
+        })
+        let pages = ForEach(pagination.pages.indices, id: \.self) { number in
+            ReaderTextPage(text: pageText(pagination.pages[number], layout: pagination.layout))
+                .frame(width: pagination.layout.size.width, height: pagination.layout.size.height)
+                .id(number)
         }
-        .onChange(of: playbackController.activeSentenceID) { _, sentenceID in
-            guard let sentenceID,
-                  let location = index.location(of: sentenceID),
-                  location.paragraphIndex != currentParagraphID else { return }
-            currentParagraphID = location.paragraphIndex
+        return ScrollView(verticalScroll ? .vertical : .horizontal) {
+            if verticalScroll {
+                LazyVStack(spacing: 0) { pages }.scrollTargetLayout()
+            } else {
+                LazyHStack(spacing: 0) { pages }.scrollTargetLayout()
+            }
         }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: position, anchor: .center)
+        .id(verticalScroll)
     }
 }

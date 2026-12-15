@@ -18,7 +18,11 @@ struct BookReaderView: View {
     @AppStorage("reader.lineSpacing") var readerLineSpacing = 9.0
     @AppStorage("reader.margin") var readerMarginRaw = ReaderMargin.default.rawValue
     @AppStorage("reader.theme") var readerThemeRaw = ReaderTheme.paper.rawValue
-    @ScaledMetric(relativeTo: .body) var baseFontSize = 20.0
+    @ScaledMetric(relativeTo: .body) var baseFontSize = 24.0
+    @AppStorage("reader.bold") var boldText = false
+    @AppStorage("reader.serif") var serifText = false
+    @AppStorage("reader.indent") var indentText = true
+    @AppStorage("reader.scroll") var verticalScroll = false
     @Query var allReadingProgress: [ReadingProgress]
     @Query var allBookmarks: [ReadingBookmark]
 
@@ -38,7 +42,10 @@ struct BookReaderView: View {
     @State var epubSentenceAnchors: [EPUBSentenceAnchor] = []
     /// EPUB 自带目录；为空时退回切句模型里的章节列表。
     @State var epubContents: [PublicationContentsItem] = []
-    @State var currentParagraphID: Int?
+    @State var textAnchor = TextAnchor(0)
+    @State var pagination: ReaderPagination?
+    @State var epubPositions = EPUBPositions()
+    @State var visibleEPUBLocation: Locator?
     @State var activePDFPageIndex = 0
     @State var pdfHighlight: PDFHighlight?
     @State var epubNavigator: EPUBNavigatorViewController?
@@ -73,27 +80,34 @@ struct BookReaderView: View {
     }
 
     var canAddBookmark: Bool {
-        guard let readingProgress else { return false }
+        guard readingProgress != nil else { return false }
         switch book.format {
         case .txt:
-            return !index.paragraphs.isEmpty
+            return pagination != nil
         case .pdf:
             return true
         case .epub:
-            return readingProgress.sourceLocator != nil
+            return visibleEPUBLocation != nil
         }
     }
 
     var currentBookmark: ReadingBookmark? {
         switch book.format {
         case .txt:
-            guard let paragraphIndex = currentParagraphID ?? readingProgress?.txtParagraphIndex else { return nil }
-            return bookmarks.first { $0.positionIndex == paragraphIndex }
+            guard let pagination else { return nil }
+            return bookmarks.first { bookmark in
+                guard let position = bookmark.positionIndex else { return false }
+                return pagination.page(at: TextAnchor(paragraph: position, locator: bookmark.sourceLocator)) == currentPage
+            }
         case .pdf:
             return bookmarks.first { $0.positionIndex == activePDFPageIndex }
         case .epub:
-            guard let locator = readingProgress?.sourceLocator else { return nil }
-            return bookmarks.first { $0.sourceLocator == locator }
+            guard let visibleEPUBLocation else { return nil }
+            return bookmarks.first { bookmark in
+                guard let json = bookmark.sourceLocator, let locator = try? Locator(jsonString: json) else { return false }
+                return locator.href.isEquivalentTo(visibleEPUBLocation.href) &&
+                    abs((locator.locations.progression ?? 0) - (visibleEPUBLocation.locations.progression ?? 0)) < 0.0001
+            }
         }
     }
 

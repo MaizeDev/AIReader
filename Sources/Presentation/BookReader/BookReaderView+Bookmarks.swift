@@ -13,20 +13,19 @@ extension BookReaderView {
             saveBookmarks()
             return
         }
-        guard let progress = readingProgress else { return }
+        guard canAddBookmark else { return }
 
         let position: Int?
         let locator: String?
         var label: String
         switch book.format {
         case .txt:
-            let paragraphIndex = currentParagraphID ?? progress.txtParagraphIndex
+            let anchor = pagination?.pages[currentPage].start ?? textAnchor
+            let paragraphIndex = anchor.paragraph
             position = paragraphIndex
-            locator = index.paragraphs.indices.contains(paragraphIndex)
-                ? index.paragraphs[paragraphIndex].sourceLocator
-                : nil
+            locator = anchor.locator
             let excerpt = index.paragraphs.indices.contains(paragraphIndex)
-                ? index.paragraphs[paragraphIndex].originalText
+                ? (index.paragraphs[paragraphIndex].originalText as NSString).substring(from: anchor.offset)
                 : ""
             label = String(excerpt.prefix(48)).trimmingCharacters(in: .whitespacesAndNewlines)
             if label.isEmpty { label = "段落 \(paragraphIndex + 1)" }
@@ -36,8 +35,8 @@ extension BookReaderView {
             label = "第 \(activePDFPageIndex + 1) 页"
         case .epub:
             position = nil
-            locator = progress.sourceLocator
-            label = "阅读位置"
+            locator = try? visibleEPUBLocation?.jsonString()
+            label = visibleEPUBLocation?.title ?? "位置 \(currentPage + 1)"
         }
 
         modelContext.insert(ReadingBookmark(
@@ -61,7 +60,7 @@ extension BookReaderView {
         switch book.format {
         case .txt:
             guard let position = bookmark.positionIndex else { return }
-            currentParagraphID = min(max(position, 0), max(index.paragraphs.count - 1, 0))
+            moveToText(TextAnchor(paragraph: position, locator: bookmark.sourceLocator))
         case .pdf:
             guard let position = bookmark.positionIndex else { return }
             activePDFPageIndex = position
@@ -92,6 +91,6 @@ extension BookReaderView {
 
     func jump(to chapter: Chapter) {
         guard let firstParagraphIndex = index.firstParagraphIndex(ofChapter: chapter.id) else { return }
-        currentParagraphID = firstParagraphIndex
+        moveToText(TextAnchor(firstParagraphIndex))
     }
 }

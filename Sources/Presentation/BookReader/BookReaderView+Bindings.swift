@@ -46,14 +46,22 @@ extension BookReaderView {
         )
     }
 
-    func updateEPUBPreferences() {
-        epubNavigator?.submitPreferences(
-            EPUBPreferences(
-                fontSize: fontScale,
-                lineHeight: ReaderTypographyRules.epubLineHeight(forPointSpacing: readerLineSpacing),
-                theme: theme.readiumTheme
-            )
+    var epubPreferences: EPUBPreferences {
+        EPUBPreferences(
+            fontFamily: serifText ? .serif : nil,
+            fontSize: baseFontSize / 16 * fontScale,
+            fontWeight: boldText ? 1.5 : nil,
+            lineHeight: ReaderTypographyRules.epubLineHeight(forPointSpacing: readerLineSpacing),
+            pageMargins: readerMargin.horizontal / 24,
+            paragraphIndent: indentText ? 2 : 0,
+            publisherStyles: false,
+            scroll: verticalScroll,
+            theme: theme.readiumTheme
         )
+    }
+
+    func updateEPUBPreferences() {
+        epubNavigator?.submitPreferences(epubPreferences)
     }
 
     var bookmarkErrorPresented: Binding<Bool> {
@@ -109,9 +117,10 @@ extension BookReaderView {
     var startingSentenceID: UUID? {
         switch book.format {
         case .txt:
-            let paragraphIndex = currentParagraphID ?? readingProgress?.txtParagraphIndex ?? 0
-            return index.progressSentence(inParagraph: paragraphIndex, activeSentenceID: nil)?.id
-                ?? index.sentences.first?.id
+            guard index.paragraphs.indices.contains(textAnchor.paragraph) else { return nil }
+            let sentences = index.paragraphs[textAnchor.paragraph].sentences
+            return sentences.first { $0.sourceUTF16Offset + $0.sourceUTF16Length > textAnchor.offset }?.id
+                ?? sentences.last?.id
         case .pdf:
             return index.firstSentenceIDByPDFPage[activePDFPageIndex] ?? index.sentences.first?.id
         case .epub:

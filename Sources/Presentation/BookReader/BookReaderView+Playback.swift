@@ -12,16 +12,16 @@ extension BookReaderView {
         queueProgressSave(ProgressCheckpoint(
             chapterID: location.chapterID,
             sentenceID: sentence.id,
-            sourceLocator: sentence.sourceLocator,
+            sourceLocator: book.format == .txt
+                ? TextAnchor(location.paragraphIndex, offset: sentence.sourceUTF16Offset).locator
+                : sentence.sourceLocator,
             txtParagraphIndex: book.format == .txt ? location.paragraphIndex : nil,
             pdfPageIndex: book.format == .pdf ? SourceLocator.pdfPageNumber(from: sentence.sourceLocator) : nil
         ))
 
         switch book.format {
         case .txt:
-            if location.paragraphIndex != currentParagraphID {
-                currentParagraphID = location.paragraphIndex
-            }
+            textAnchor = TextAnchor(location.paragraphIndex, offset: sentence.sourceUTF16Offset)
         case .pdf:
             guard let page = SourceLocator.pdfPageNumber(from: sentence.sourceLocator) else { return }
             pdfHighlight = PDFHighlight(pageIndex: page, text: sentence.originalText)

@@ -53,14 +53,14 @@ extension BookReaderView {
                 let session = try await readiumService.makeEPUBReader(
                     for: url,
                     savedLocation: readingProgress?.sourceLocator,
-                    fontSize: fontScale,
-                    lineHeight: ReaderTypographyRules.epubLineHeight(forPointSpacing: readerLineSpacing),
-                    theme: theme.readiumTheme
+                    preferences: epubPreferences
                 )
                 epubNavigator = session.navigator
                 epubContents = session.contents
+                epubPositions = session.positions
                 let observer = ReadiumLocationObserver(
                     onLocationChange: { locator in
+                        visibleEPUBLocation = locator
                         if let target = pendingEPUBTarget, target.matches(locator) {
                             pendingEPUBTarget = nil
                         } else if playbackController.isPlaying {
@@ -91,9 +91,9 @@ extension BookReaderView {
         isLoading = false
         textPreview = nil
         if book.format == .txt {
-            currentParagraphID = min(
-                readingProgress?.txtParagraphIndex ?? 0,
-                max(index.paragraphs.count - 1, 0)
+            textAnchor = TextAnchor(
+                paragraph: min(readingProgress?.txtParagraphIndex ?? 0, max(index.paragraphs.count - 1, 0)),
+                locator: readingProgress?.sourceLocator
             )
         }
         if playbackController.ownsPlaybackContext(for: book.id),

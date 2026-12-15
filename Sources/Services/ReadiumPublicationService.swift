@@ -9,9 +9,7 @@ struct ReadiumPublicationService {
     func makeEPUBReader(
         for fileURL: URL,
         savedLocation: String?,
-        fontSize: Double = 1.0,
-        lineHeight: Double? = nil,
-        theme: ReadiumNavigator.Theme = .light
+        preferences: EPUBPreferences = EPUBPreferences()
     ) async throws -> EPUBReaderSession {
         let httpClient = DefaultHTTPClient()
         let assetRetriever = AssetRetriever(httpClient: httpClient)
@@ -34,6 +32,7 @@ struct ReadiumPublicationService {
             throw CocoaError(.fileReadUnsupportedScheme)
         }
 
+        let positions = (try? await publication.positions().get()) ?? []
         var initialLocation: Locator?
         if let savedLocation {
             initialLocation = try? Locator(jsonString: savedLocation)
@@ -49,7 +48,7 @@ struct ReadiumPublicationService {
             publication: publication,
             initialLocation: initialLocation,
             config: .init(
-                preferences: EPUBPreferences(fontSize: fontSize, lineHeight: lineHeight, theme: theme),
+                preferences: preferences,
                 contentInset: contentInset
             )
         )
@@ -57,7 +56,8 @@ struct ReadiumPublicationService {
         return EPUBReaderSession(
             navigator: navigator,
             publication: publication,
-            contents: contents
+            contents: contents,
+            positions: EPUBPositions(positions)
         )
     }
 
@@ -78,7 +78,7 @@ struct ReadiumPublicationService {
         return links.map { link in
             var locatorJSON: String?
             let target = link.url(relativeTo: baseURL)
-            if let index = readingOrder.firstIndex(where: { $0.url(relativeTo: baseURL).isEquivalentTo(target) }) {
+            if let index = readingOrder.firstIndex(where: { $0.url(relativeTo: baseURL).isEquivalentTo(target.removingFragment()) }) {
                 let resource = readingOrder[index]
                 let locator = Locator(
                     href: resource.url(),
@@ -108,6 +108,32 @@ struct EPUBReaderSession {
     let publication: Publication
     /// 出版物自带目录。空数组表示这本书没有可用的 nav/NCX，界面需退回章节列表。
     let contents: [PublicationContentsItem]
+    let positions: EPUBPositions
+}
+
+/// 目录中的 position 是资源序号，不是全书位置。按资源内 progression 映射两者。
+struct EPUBPositions: Sendable {
+    let locations: [Locator]
+    private var resources: [String: Range<Int>] = [:]
+
+    init(_ locations: [Locator] = []) {
+        self.locations = locations
+        for (i, locator) in locations.enumerated() {
+            let key = locator.href.removingFragment().string
+            resources[key] = (resources[key]?.lowerBound ?? i)..<(i + 1)
+        }
+    }
+
+    func index(of locator: Locator) -> Int? {
+        guard let range = resources[locator.href.removingFragment().string] else { return nil }
+        let progress = locator.locations.progression ?? 0
+        var low = range.lowerBound, high = range.upperBound
+        while low < high {
+            let mid = (low + high) / 2
+            if (locations[mid].locations.progression ?? 0) <= progress { low = mid + 1 } else { high = mid }
+        }
+        return max(range.lowerBound, low - 1)
+    }
 }
 
 enum EPUBTextExtractionError: LocalizedError {
