@@ -93,8 +93,12 @@ extension LibraryView {
     func withNavigation(_ content: some View) -> some View {
         content
         .navigationDestination(item: $selectedBook) { book in
-            BookDetailView(book: book)
-                .toolbarVisibility(.hidden, for: .tabBar)
+            if reduceMotion {
+                BookReaderView(book: book)
+            } else {
+                BookReaderView(book: book)
+                    .navigationTransition(.zoom(sourceID: book.id, in: bookTransition))
+            }
         }
         .sheet(isPresented: $isShowingStorage) {
             StorageSettingsView()

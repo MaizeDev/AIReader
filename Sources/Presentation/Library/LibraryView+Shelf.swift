@@ -78,9 +78,9 @@ extension LibraryView {
                     selectedBook = book
                 } label: {
                     if layout == .list {
-                        BookShelfRow(book: book, progress: progress)
+                        BookShelfRow(book: book, progress: progress, transition: bookTransition)
                     } else {
-                        BookShelfItem(book: book)
+                        BookShelfItem(book: book, transition: bookTransition)
                     }
                 }
                 .buttonStyle(.plain)

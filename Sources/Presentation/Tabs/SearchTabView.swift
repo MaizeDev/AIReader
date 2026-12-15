@@ -5,6 +5,8 @@ import SwiftUI
 struct SearchTabView: View {
     @Query(sort: \Book.importedAt, order: .reverse) private var books: [Book]
     @State private var searchText = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var bookTransition
 
     private var results: [Book] {
         LibraryFiltering.apply(
@@ -22,6 +24,7 @@ struct SearchTabView: View {
                 NavigationLink(value: book) {
                     HStack(spacing: Spacing.sm) {
                         BookCoverThumbnail(book: book, side: 44)
+                            .matchedTransitionSource(id: book.id, in: bookTransition)
                         VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text(book.displayTitle).lineLimit(2)
                             if !book.displayAuthor.isEmpty {
@@ -44,8 +47,12 @@ struct SearchTabView: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $searchText, prompt: "搜索书名或作者")
             .navigationDestination(for: Book.self) { book in
-                BookDetailView(book: book)
-                    .toolbarVisibility(.hidden, for: .tabBar)
+                if reduceMotion {
+                    BookReaderView(book: book)
+                } else {
+                    BookReaderView(book: book)
+                        .navigationTransition(.zoom(sourceID: book.id, in: bookTransition))
+                }
             }
         }
         .tint(Palette.accent)

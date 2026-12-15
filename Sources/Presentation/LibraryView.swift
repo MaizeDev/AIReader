@@ -21,6 +21,7 @@ struct LibraryView: View {
     @State var isImporting = false
     @State var importError: String?
     @State var selectedBook: Book?
+    @Namespace var bookTransition
     @State var searchText = ""
     @State var duplicateMessage: String?
     /// 当前有拖拽悬停在其上的书，用于给出轻量的放置反馈。

@@ -44,7 +44,7 @@ extension LibraryView {
         } label: {
             if layout == .list {
                 HStack(spacing: 0) {
-                    BookShelfRow(book: book, progress: progress)
+                    BookShelfRow(book: book, progress: progress, transition: bookTransition)
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                         .font(.title2)
                         .foregroundStyle(Palette.accent)

@@ -112,6 +112,7 @@ struct BookReaderView: View {
             }
         }
         .background(theme.background.ignoresSafeArea())
+        .toolbarVisibility(.hidden, for: .tabBar)
         .navigationTitle(book.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { readerToolbar }
