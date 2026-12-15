@@ -461,3 +461,7 @@
 - 非空书架的滚动视图在 iOS 27 使用导航栏最小化，在 iOS 26 接入已有的 `hidesBarsOnSwipe`。多选和 VoiceOver 模式禁用自动收起，底部标签栏和播放条逻辑保持原样。
 - 滚动时发现书名可能与系统时间重叠，改用书架底色保护顶部安全区，进入书籍后移除。
 - 基于 22f49e2 的独立副本执行 `./scripts/verify.sh`，222 项通过，0 失败、0 跳过。用独立内存样本在 iPhone Air / iOS 27.2 网格与 iPhone 17 Pro Max / iOS 26.5 列表滑动并截图，检查收起、反向恢复、状态栏和底部按钮。深色、动态字体、辅助功能、多选和 iPhone 14 Pro 真机手感待验收。
+
+## 2026-12-15 书架标题栏回滑背景
+- `ShelfNavigationBar` 关闭顶部滚动边缘效果，明确显示导航栏的 `Palette.canvas` 背景。收起和恢复仍使用 iOS 27 的 `toolbarMinimizationBehavior` 和 iOS 26 的 `hidesBarsOnSwipe`，渐隐节奏由系统决定。
+- 基于 c55e3cb 的独立副本执行 `./scripts/verify.sh`，224 项通过，0 失败、0 跳过。使用内存样本检查 iPhone Air / iOS 27.2 深色列表与 iPhone 17 Pro Max / iOS 26.5 浅色网格，回滑停稳后未见书名或封面透出。iPhone 14 Pro 实机待验收。

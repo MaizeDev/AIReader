@@ -7,10 +7,16 @@ struct ShelfNavigationBar: ViewModifier {
 
     func body(content: Content) -> some View {
         let canHide = !isSelecting && !voiceOverEnabled
+        // 回滑时用书架底色挡住书名，收起与恢复仍由系统导航栏负责。
+        let shelf = content
+            .scrollEdgeEffectHidden(true, for: .top)
+            .toolbarBackground(Palette.canvas, for: .navigationBar)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+
         if #available(iOS 27.0, *) {
-            content.toolbarMinimizationBehavior(canHide ? .onScrollDown : .never, for: .navigationBar)
+            shelf.toolbarMinimizationBehavior(canHide ? .onScrollDown : .never, for: .navigationBar)
         } else {
-            content.background {
+            shelf.background {
                 if canHide { HidesBarsOnSwipe() }
             }
         }
