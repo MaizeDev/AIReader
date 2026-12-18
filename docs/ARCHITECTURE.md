@@ -1,73 +1,87 @@
-# 技术架构
+# 系统架构与技术决策
 
-## 1. 总体原则
-采用 iPhone App + 可选 Mac AI 服务。iPhone 是产品主端；Mac 是增强型计算节点，不是阅读器运行的前提。
+iPhone 独立完成导入、阅读和基础朗读。Mac 是规划中的可选计算节点。当前实现以 [工程配置](../project.yml) 和 [应用入口](../Sources/AIReaderApp.swift) 为准。下文以 `186dcd7` 为代码基线，本地未提交功能单独标明。
 
-## 2. iPhone 分层
-- Presentation：SwiftUI 页面与 Design System。
-- Domain：Book、Chapter、Paragraph、Sentence、Character、Voice、Playback 等领域模型。
-- Application：导入、阅读、播放、翻译、任务编排用例。
-- Infrastructure：SwiftData、文件系统、PDFKit、Readium、音频引擎、网络客户端。
-- Providers：TTSProvider、TranslationProvider、CharacterAnalysisProvider 等协议及实现。
+## 从文件到播放
 
-建议协议：
-- `TTSProvider`
-- `BookImportProvider`
-- `TranslationProvider`
-- `CharacterAnalysisProvider`
-- `AudioCache`
-- `AIServiceClient`
+| 环节 | 入口与责任 |
+| --- | --- |
+| 导入 | `LibraryView+Import` 编排选择和保存。`BookBatchImporter` 按指纹去重，并发上限为 3，按选择顺序返回。`BookImportService` 复制文件、检查格式、提取元数据和封面。文件复制与 SwiftData 提交有独立失败路径。 |
+| 解析 | `PlainTextDocumentService`、`PDFDocumentService`、`ReadiumPublicationService` 提取内容。`PublicationDocumentCacheService` 复用解析结果。`ProcessingTaskStore` 跟踪解析任务。 |
+| 定位 | [PublicationDocument](../Sources/Domain/PublicationDocument.swift) → Chapter → Paragraph → Sentence。[DocumentIndex](../Sources/Domain/DocumentIndex.swift) 建立索引，连接阅读、目录、书签与朗读。 |
+| 阅读 | [BookReaderView](../Sources/Presentation/BookReaderView.swift) 与 `Presentation/BookReader/` 下的扩展组织加载、排版、定位、进度和控制层。视图中已有的保存与任务编排逻辑随对应修复逐步移入服务。 |
+| 播放 | [ReadingPlaybackController](../Sources/Services/ReadingPlaybackController.swift) 负责队列、缓存命中、音频会话和系统控制。[TTSProvider](../Sources/Services/TTSProvider.swift) 接入 Apple 系统合成。离开阅读页可继续播放，独立音频进度仍待实现。 |
 
-具体实现不得泄漏到 View 层。
+上述文件分布在 `Sources/Domain`、`Sources/Services`、`Sources/Presentation`。新增能力沿用现有边界，翻译、人物分析和远端客户端按需引入协议。
 
-## 3. iPhone 技术候选
-- Swift 6 / SwiftUI / iOS 26+
-- SwiftData（需评估迁移与大文本存储；音频和原始书籍放文件系统）
-- AVFoundation / AVAudioSession
-- PDFKit
-- Readium Swift Toolkit（EPUB，先验证版本、许可证、集成成本）
-- Vision（扫描 PDF OCR）
-- sherpa-onnx（本地 TTS 候选框架）
-- Apple AVSpeechSynthesizer（fallback，不视为开源引擎）
+### 来源与句子身份
 
-**注意：框架支持某模型，不代表该模型在 iPhone 14 Pro 上可用或音质达标。**
+- TXT 用段落和 UTF-16 偏移定位，排版变化后根据文本锚点重新分页。
+- PDFKit 以从 0 开始的页索引定位，界面页码从 1 开始。无文本页可以阅读，无法靠文本抽取朗读。精确文本块高亮和扫描件 OCR 仍需验证。
+- EPUB 由 Readium 打开，Navigator 展示，Locator JSON 保存位置。positions 表示出版物位置，不能直接解释为物理页。内容提取仍有实验性限制，定位不足时退回章节或位置跟随。
+- [切句服务](../Sources/Services/SentenceSegmentationService.swift) 使用 `NLTokenizer`。句子身份包含书籍、章节、来源定位、段落与句子序号及规范化文本等信息。当前切句版本为 2。跨版本重切句可能改变 ID，变更前需设计基于原始锚点的映射和旧数据测试。
 
-## 4. Mac 服务
-候选基线：
-- Python 3.12+
-- FastAPI + Pydantic
-- SQLite（任务和元数据）
-- 文件系统（书籍中间产物、音频）
-- Qwen3-TTS（候选，必须实机验证）
-- MLX/社区适配（仅在验证兼容性、维护状态、许可证后采用）
-- 可替换的 LLM / 翻译 Provider
+## 持久化边界
 
-M1 Pro 16GB 限制：
-- 不假设 35B 模型与 TTS 可以同时常驻。
-- 优先单任务队列、按需加载和模型卸载。
-- 先测量内存峰值、首包延迟、实时率、热量与长时间稳定性。
-- Mac 睡眠或关机时，手机仍可用本地能力。
+| 位置 | 当前数据与恢复行为 |
+| --- | --- |
+| SwiftData | `Book` 保存书目与文件引用，`ShelfGroup` 保存分组，`ReadingBookmark` 保存书签，`ReadingProgress` 每书一条，`ProcessingTask` 记录任务状态、进度、尝试次数和错误。当前阅读和播放共用进度。 |
+| `Application Support/Books` | 导入的书籍副本与封面。原始来源由用户持有。本地未提交的 `ReaderHighlights` 另存 `<bookID>.highlights.json`，采用原子写入。用户标注不可按缓存清除。 |
+| `Caches/ParsedDocuments` | 可重建的二进制 plist，结合版本、文件大小与修改时间判断有效性。 |
+| `Caches/SentenceAudio` | CAF 与 JSON 元数据，已有读取、写入接口、淘汰与损坏回退。当前生产播放链路没有写入调用。需明确可淘汰缓存与用户选择离线保留的下载之间的边界。 |
+| 用户偏好 | 阅读外观、语速和选声等轻量设置，具体键以源码为准。 |
 
-## 5. 网络
-阶段 1：Tailscale 私有网络。
-阶段 2（按需）：Cloudflare Tunnel + 强身份验证。
-不依赖公网 IP，不开放家庭路由器入站端口。
+**后续数据模型。** 音频位置按书独立保存。译文按句子、目标语言和模型区分，保留状态与人工编辑来源。人物档案保存别名、声音配置和锁定状态。对白归属允许说话人为空，保留情绪、置信度、来源和审核状态。声音配置关联引擎、语言、参数与试听。音频资产记录句子、缓存键、文件引用、格式与时长。大型内容放文件系统，数据库保留引用。人工修改不得被重新分析覆盖。
 
-安全：
-- API Token 或设备身份认证。
-- 默认只绑定 loopback；仅通过受控隧道暴露。
-- 文件路径白名单，拒绝任意路径读取。
-- 上传大小和并发限制。
-- 不在日志记录全文。
-- 不向第三方发送书籍，除非用户明确选择。
+## 技术决策记录
 
-## 6. 数据流
-导入 → 格式解析 → 统一出版物结构 → 章节/段落/句子切分 → 本地阅读/朗读。
-可选 AI 流程：选定章节 → 翻译/人物分析任务 → 结果审核与保存 → TTS → 音频缓存 → iPhone 下载。
+保留原 ADR 编号供代码和历史提交引用。已采纳表示工程方向，设备验证结论单独记录在 [工作日志](workflow/LOG.md) 和 [TTS 评估](TTS_EVALUATION.md)。
 
-## 7. 关键故障原则
-- Mac 不可达：本地阅读与本地 TTS 继续。
-- TTS 模型加载失败：切换已验证 fallback，提示用户。
-- 翻译失败：保留原文，不阻塞阅读。
-- 人物分析不确定：标记待审核，不强行指定。
-- 网络中断：任务状态可恢复，避免重复生成已完成音频。
+| 编号 | 状态 | 选择与依据 |
+| --- | --- | --- |
+| ADR-001 | 已采纳 | Swift 6、SwiftUI 与 iOS 原生框架便于整合后台音频和系统交互。工程由 XcodeGen 生成。 |
+| ADR-002 | 已采纳 | iPhone 独立运行。Mac 增强计算可断开，本地阅读和朗读继续。 |
+| ADR-003 | 候选 | Apple 系统语音已接入。评估 sherpa-onnx 的 Kokoro、Matcha/VITS 等可获得模型。中英文分别选型，是否共用模型待听测。 |
+| ADR-004 | 候选 | Mac 先测 Qwen3-TTS 0.6B。社区 MLX 适配与官方实现分开评估，默认模型、进程隔离和调度待定。 |
+| ADR-005 | 已接入 | EPUB 锁定 Readium Swift Toolkit 3.11.1，使用 Shared、Streamer、Navigator。2026-12-11 核查主库为 BSD 3-Clause，传递依赖和可选适配器需分别核查。不启用 LCP。固定版、长书提取、覆盖率与句级精度待实测。PDF 继续使用 PDFKit。 |
+| ADR-006 | 已采纳 | 先验证 Tailscale 私网。确有跨网需求再评估 Cloudflare Tunnel 和强认证，不开放家庭路由器入站端口。 |
+| ADR-007 | 已采纳 | 稳定句子 ID 关联原文、翻译、人物和播放。[音频键](../Sources/Domain/AudioCacheKey.swift) 应包含实际合成文本哈希、引擎或模型及版本、声音 ID、语言、语速和其他影响输出的参数。长期下载格式待测。 |
+| ADR-008 | 已采纳 | 双语默认关闭，开启后逐句交替，关闭保留译文。 |
+| ADR-009 | 已采纳 | Liquid Glass 用于导航和功能控件，正文与列表保持清晰稳定，见 [UI 指南](UI_GUIDELINES.md)。 |
+
+## Mac 服务与 API 草案
+
+Phase 4 才实施。候选为 Python 3.12+、FastAPI、Pydantic、SQLite 和文件存储。M1 Pro 16 GB 优先单任务队列、按需加载与卸载。先测内存、首包、实时率、热量和长时稳定性，再决定 TTS 与 LLM 能否并行。
+
+用户选择章节并确认数据流向后，客户端提交任务、查询状态、审核结果并下载音频。断线重连复用任务，避免重复合成。默认只绑定 loopback，经受控通道访问。使用令牌或设备身份认证，文件路径限制在允许的目录内。以下契约尚未冻结。
+
+### 基础
+- `GET /api/v1/health`
+- `GET /api/v1/capabilities`
+
+### 书籍与任务
+- `POST /api/v1/books` 按需上传待分析内容，默认不上传整本书。
+- `POST /api/v1/books/{book_id}/chapters/{chapter_id}/translate`
+- `POST /api/v1/books/{book_id}/chapters/{chapter_id}/analyze-characters`
+- `GET /api/v1/tasks/{task_id}`
+- `POST /api/v1/tasks/{task_id}/cancel`
+
+### 人物
+- `GET /api/v1/books/{book_id}/characters`
+- `PATCH /api/v1/characters/{character_id}`
+
+### TTS
+- `POST /api/v1/tts/jobs`
+- `GET /api/v1/audio/{audio_id}`
+- `GET /api/v1/voices`
+
+### 任务响应
+任务响应包含 task_id、status（queued/running/succeeded/failed/cancelled）、progress、created_at、updated_at 和失败时的 error。
+
+### 安全
+- 所有非健康检查端点都需认证。
+- 请求体大小、并发和超时受限。
+- 禁止客户端传入任意文件系统路径。
+- 使用短期音频下载 URL 或认证下载端点。
+- 不记录完整书籍文本、翻译全文或音频数据到普通日志。
+- API 版本化，避免破坏旧客户端。
