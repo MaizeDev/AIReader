@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 import UIKit
 
@@ -14,6 +15,13 @@ struct PlaybackDetailView: View {
     let theme: ReaderTheme
     var sentences: [Sentence] { index.sentences }
     let startingSentenceID: UUID?
+    @Query private var listeningPositions: [ListeningProgress]
+
+    var resumeSentenceID: UUID? {
+        listeningPositions.first { $0.bookID == book.id }?.resumeID(in: index)
+    }
+
+    var playbackStartID: UUID? { resumeSentenceID ?? startingSentenceID }
 
     @Environment(\.dynamicTypeSize) var typeSize
     @Environment(\.dismiss) var dismiss
@@ -45,6 +53,11 @@ struct PlaybackDetailView: View {
                             titleBlock
                             sentencePreview
                             progress
+                            if !isPlaying, !isPaused, resumeSentenceID != nil {
+                                Text("从上次听到的句子继续")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
                             transport
                             speedControl
                             voiceList

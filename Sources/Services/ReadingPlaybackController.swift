@@ -388,8 +388,9 @@ final class ReadingPlaybackController: ObservableObject {
            documentIndex.location(of: sentence.id) != nil {
             do {
                 try listeningStore.record(sentence, for: book)
+                if errorMessage == ListeningProgressStore.failureMessage { errorMessage = nil }
             } catch {
-                errorMessage = "听书进度暂时无法保存。"
+                errorMessage = ListeningProgressStore.failureMessage
             }
         }
         onSentenceChange?(sentence)

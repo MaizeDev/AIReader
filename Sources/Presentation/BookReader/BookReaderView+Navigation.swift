@@ -30,8 +30,12 @@ extension BookReaderView {
         let previous = position
         switch returnPosition {
         case .text(let anchor): moveToText(anchor)
-        case .pdf(let page): activePDFPageIndex = page
-        case .epub(let locator): jumpEPUB(to: locator)
+        case .pdf(let page):
+            followsPlayback = false
+            activePDFPageIndex = page
+        case .epub(let locator):
+            followsPlayback = false
+            jumpEPUB(to: locator)
         case nil: break
         }
         returnPosition = previous
@@ -106,6 +110,7 @@ extension BookReaderView {
 
     func moveToText(_ anchor: TextAnchor) {
         guard index.paragraphs.indices.contains(anchor.paragraph) else { return }
+        followsPlayback = false
         textAnchor = anchor
         let id = startingSentenceID
         queueProgressSave(ProgressCheckpoint(
@@ -120,6 +125,7 @@ extension BookReaderView {
         case .txt:
             if let pagination { moveToText(pagination.pages[page].start) }
         case .pdf:
+            followsPlayback = false
             activePDFPageIndex = page
         case .epub:
             followsPlayback = false

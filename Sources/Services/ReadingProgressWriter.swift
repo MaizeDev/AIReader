@@ -37,8 +37,9 @@ struct ReadingProgressWriter {
         do {
             let progress = try progress ?? Self.load(bookID: bookID, in: context)
             self.progress = progress
-            if let chapterID = checkpoint.chapterID { progress.chapterID = chapterID }
-            if let sentenceID = checkpoint.sentenceID { progress.sentenceID = sentenceID }
+            // 手动翻页可能只有 Locator，不能保留上一位置的句子和章节。
+            progress.chapterID = checkpoint.chapterID
+            progress.sentenceID = checkpoint.sentenceID
             if let sourceLocator = checkpoint.sourceLocator { progress.sourceLocator = sourceLocator }
             if let txtParagraphIndex = checkpoint.txtParagraphIndex { progress.txtParagraphIndex = txtParagraphIndex }
             if let pdfPageIndex = checkpoint.pdfPageIndex { progress.pdfPageIndex = pdfPageIndex }

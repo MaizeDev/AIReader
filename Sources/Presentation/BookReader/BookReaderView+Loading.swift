@@ -63,7 +63,7 @@ extension BookReaderView {
                         visibleEPUBLocation = locator
                         if let target = pendingEPUBTarget, target.matches(locator) {
                             pendingEPUBTarget = nil
-                        } else if playbackController.isPlaying {
+                        } else if playbackController.ownsPlaybackContext(for: book.id) {
                             followsPlayback = false
                         }
                         if let json = try? locator.jsonString() {

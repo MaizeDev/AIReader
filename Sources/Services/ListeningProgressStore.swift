@@ -4,16 +4,19 @@ import SwiftData
 /// 由应用级播放器持有。每次换书重新读取，阅读页退出不会中断记录。
 @MainActor
 final class ListeningProgressStore {
+    static let failureMessage = "听书进度暂时无法保存。"
+    private var currentBookID: UUID?
     private var context: ModelContext?
     private var position: ListeningProgress?
 
     func record(_ sentence: Sentence, for book: Book) throws {
         guard let container = book.modelContext?.container else { return }
         let bookID = book.id
-        if position?.bookID != bookID || context?.container !== container {
+        if currentBookID != bookID || context?.container !== container {
             let writer = ModelContext(container)
             let request = FetchDescriptor<ListeningProgress>(predicate: #Predicate { $0.bookID == bookID })
             let existing = try writer.fetch(request).first
+            currentBookID = bookID
             context = writer
             position = existing
         }

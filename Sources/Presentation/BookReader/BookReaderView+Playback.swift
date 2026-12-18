@@ -9,19 +9,13 @@ extension BookReaderView {
     func handleSentenceChange(_ sentence: Sentence) {
         guard playbackController.ownsPlaybackContext(for: book.id),
               let location = index.location(of: sentence.id) else { return }
-        queueProgressSave(ProgressCheckpoint(
-            chapterID: location.chapterID,
-            sentenceID: sentence.id,
-            sourceLocator: book.format == .txt
-                ? TextAnchor(location.paragraphIndex, offset: sentence.sourceUTF16Offset).locator
-                : sentence.sourceLocator,
-            txtParagraphIndex: book.format == .txt ? location.paragraphIndex : nil,
-            pdfPageIndex: book.format == .pdf ? SourceLocator.pdfPageNumber(from: sentence.sourceLocator) : nil
-        ))
-
+        // 播放器独立保存续听位置。只有实际跟随的阅读页才更新阅读位置。
+        guard followsPlayback else { return }
         switch book.format {
         case .txt:
             textAnchor = TextAnchor(location.paragraphIndex, offset: sentence.sourceUTF16Offset)
+            queueProgressSave(ProgressCheckpoint(chapterID: location.chapterID, sentenceID: sentence.id,
+                                                 sourceLocator: textAnchor.locator, txtParagraphIndex: location.paragraphIndex))
         case .pdf:
             guard let page = SourceLocator.pdfPageNumber(from: sentence.sourceLocator) else { return }
             pdfHighlight = PDFHighlight(pageIndex: page, text: sentence.originalText)
@@ -32,9 +26,7 @@ extension BookReaderView {
             guard let baseLocator = try? Locator(jsonString: sentence.sourceLocator) else { return }
             let locator = Self.locator(withTextQuote: sentence.originalText, from: baseLocator)
             applyEPUBHighlight(locator: locator)
-            if followsPlayback {
-                followEPUB(locator)
-            }
+            followEPUB(locator)
         }
     }
 

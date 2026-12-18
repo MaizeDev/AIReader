@@ -51,6 +51,7 @@ extension BookReaderView {
     }
 
     func jump(to bookmark: ReadingBookmark) {
+        followsPlayback = false
         switch book.format {
         case .txt:
             guard let position = bookmark.positionIndex else { return }

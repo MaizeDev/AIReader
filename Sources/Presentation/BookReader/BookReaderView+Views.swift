@@ -46,7 +46,10 @@ extension BookReaderView {
         case .pdf:
             PDFReaderView(
                 url: bookFileURL,
-                pageIndex: $activePDFPageIndex,
+                pageIndex: Binding(get: { activePDFPageIndex }, set: { page in
+                    followsPlayback = false
+                    activePDFPageIndex = page
+                }),
                 highlight: pdfHighlight,
                 theme: theme,
                 horizontalMargin: readerMargin.horizontal

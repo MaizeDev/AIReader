@@ -65,6 +65,24 @@ final class ReadingProgressWriterTests: XCTestCase {
         XCTAssertEqual(rows.first?.sourceLocator, "p-12")
     }
 
+    func testManualEPUBLocationSupersedesPreviousSentenceAndChapter() throws {
+        let container = try ModelContainer(for: ReadingProgress.self,
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let shared = ModelContext(container)
+        let bookID = UUID()
+        var writer = ReadingProgressWriter()
+        writer.prepare(bookID: bookID, in: shared)
+        writer.pending = ProgressCheckpoint(chapterID: UUID(), sentenceID: UUID(), sourceLocator: "old")
+        writer.flush()
+        writer.pending = ProgressCheckpoint(sourceLocator: "manual")
+        writer.flush()
+        let reopened = ModelContext(container)
+        let saved = try XCTUnwrap(reopened.fetch(FetchDescriptor<ReadingProgress>()).first)
+        XCTAssertEqual(saved.sourceLocator, "manual")
+        XCTAssertNil(saved.sentenceID)
+        XCTAssertNil(saved.chapterID)
+    }
+
     func testFailedCheckpointCannotBeSavedForAnotherBook() throws {
         let container = try ModelContainer(for: ReadingProgress.self,
                                            configurations: ModelConfiguration(isStoredInMemoryOnly: true))

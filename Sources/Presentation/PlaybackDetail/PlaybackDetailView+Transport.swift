@@ -10,7 +10,7 @@ extension PlaybackDetailView {
             }
 
             Button {
-                controller.togglePlayback(book: book, index: index, theme: theme, startingAt: startingSentenceID)
+                controller.togglePlayback(book: book, index: index, theme: theme, startingAt: playbackStartID)
             } label: {
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .font(.largeTitle.weight(.semibold))

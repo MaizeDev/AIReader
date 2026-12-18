@@ -59,7 +59,7 @@ struct BookReaderView: View {
     @State var epubNavigator: EPUBNavigatorViewController?
     @State var locationObserver: ReadiumLocationObserver?
     @State var pendingEPUBTarget: EPUBNavigationTarget?
-    @State var followsPlayback = true
+    @State var followsPlayback = false
     @State var errorMessage: String?
     @State var isLoading = true
     @State var progressSaveTask: Task<Void, Never>?
@@ -182,9 +182,6 @@ struct BookReaderView: View {
             if phase == .background || phase == .inactive {
                 flushProgressSave()
             }
-        }
-        .onChange(of: playbackController.isPlaying) { _, isPlaying in
-            if isPlaying { followsPlayback = true }
         }
         .task(id: book.id.uuidString) {
             guard isLoading else { return }

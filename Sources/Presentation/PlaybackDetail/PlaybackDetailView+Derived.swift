@@ -11,7 +11,7 @@ extension PlaybackDetailView {
 
     var displayIndex: Int {
         if ownsQueue, controller.activeSentenceID != nil { return controller.currentIndex }
-        return startingSentenceID.flatMap { id in sentences.firstIndex { $0.id == id } } ?? 0
+        return playbackStartID.flatMap { id in sentences.firstIndex { $0.id == id } } ?? 0
     }
 
     var currentSentence: Sentence? {
@@ -49,6 +49,6 @@ extension PlaybackDetailView {
     var playAccessibilityLabel: String {
         if isPlaying { return "暂停朗读" }
         if isPaused { return "继续朗读" }
-        return "开始朗读"
+        return resumeSentenceID == nil ? "开始朗读" : "从上次听到的句子继续"
     }
 }
