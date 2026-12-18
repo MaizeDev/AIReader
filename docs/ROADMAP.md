@@ -35,10 +35,12 @@
 
 ## R3 · 高优先级 · 阅读与音频分别续读
 
-[句子切换回调](../Sources/Presentation/BookReader/BookReaderView+Playback.swift) 第 9–39 行先写阅读进度，EPUB 关闭跟随仅阻止页面跳转。[阅读页](../Sources/Presentation/BookReaderView.swift) 第 228–241 行离页清除回调，[播放控制器](../Sources/Services/ReadingPlaybackController.swift) 第 404–425 行没有独立持久化音频位置。离页后播放的新位置可能在重启时丢失。
+**代码与自动化验证已完成，待实机验证手动翻页和后台播放。**
 
-- **R3a** 建立按书保存的音频位置，记录句子 ID 和来源锚点，由应用级播放生命周期触发。测试旧库升级、缺失句子、按书删除、换书隔离及暂停后重启恢复。
-- **R3b** 接入阅读和听书的不同恢复入口。测试 EPUB 关闭跟随后手动翻页，后续朗读不能改写该页。只更新 Locator 时避免沿用不匹配的旧句子。A 书离页继续播、打开 B 书、后台暂停、重启，分别核对两书阅读位置与 A 的最后播放句。
+- [x] R3a [听书位置](../Sources/Services/ListeningProgressStore.swift)随播放器保存。覆盖旧库升级、锚点回退、按书清理与离页播放。
+- [x] R3b 阅读页保留手动位置，播放详情优先续听。覆盖只写 Locator 时清除旧句子、跨书隔离及暂停后重建播放器。EPUB 真实导航回调与锁屏中断待实机检查。
+
+<a id="r4"></a>
 
 ## R4 · 中优先级 · PDF 无文字页的朗读起点
 
