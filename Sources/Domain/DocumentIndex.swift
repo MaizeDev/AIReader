@@ -59,6 +59,10 @@ struct DocumentIndex: Sendable {
         self.paragraphRangeByChapterID = paragraphRanges
     }
 
+    func nextReadablePDFPage(after page: Int) -> Int? {
+        firstSentenceIDByPDFPage.keys.lazy.filter { $0 > page }.min()
+    }
+
     var isEmpty: Bool { sentences.isEmpty }
 
     func location(of sentenceID: UUID) -> SentenceLocation? {

@@ -53,8 +53,13 @@ extension BookReaderView {
     }
 
     func startPlaybackFromVisiblePosition() {
+        let start = startingSentenceID
+        if book.format == .pdf, start == nil {
+            showsUnreadablePDFPage = true
+            return
+        }
         followsPlayback = true
-        playbackController.startPlayback(book: book, index: index, theme: theme, startingAt: startingSentenceID)
+        playbackController.startPlayback(book: book, index: index, theme: theme, startingAt: start)
     }
 
     /// 朗读跟随：只在目标句子不在可见区域时跳转，避免每句都拉动用户正在看的位置。

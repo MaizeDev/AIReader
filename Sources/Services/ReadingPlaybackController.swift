@@ -136,6 +136,9 @@ final class ReadingPlaybackController: ObservableObject {
 
     func startPlayback(book: Book, index: DocumentIndex, theme: ReaderTheme, startingAt sentenceID: UUID?) {
         guard !index.isEmpty, index.document?.bookID == book.id else { return }
+        if book.format == .pdf {
+            guard let sentenceID, index.location(of: sentenceID) != nil else { return }
+        }
         setPlaybackContext(book: book, index: index, theme: theme, replacingCurrent: true)
         play(sentences: index.sentences, startingAt: sentenceID)
     }

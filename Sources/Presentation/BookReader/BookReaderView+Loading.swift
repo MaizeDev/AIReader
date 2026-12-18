@@ -147,7 +147,8 @@ extension BookReaderView {
                 apply(prepared)
                 speechPreparationTask = nil
                 isPreparingSpeechContent = false
-                speechAvailabilityMessage = nil
+                speechAvailabilityMessage = format == .pdf && prepared.index.isEmpty
+                    ? "此 PDF 没有可朗读的文字。" : nil
                 taskStore.succeed(parseTask)
 
                 if !wasCached {

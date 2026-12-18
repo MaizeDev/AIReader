@@ -20,6 +20,7 @@ extension PlaybackDetailView {
                     .contentShape(.circle)
             }
             .buttonStyle(.plain)
+            .disabled(book.format == .pdf && playbackStartID == nil && !isPlaying && !isPaused)
             .accessibilityLabel(playAccessibilityLabel)
 
             transportButton(symbol: "forward.end.fill", label: "下一句") {

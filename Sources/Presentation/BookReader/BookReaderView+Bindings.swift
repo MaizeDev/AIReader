@@ -122,7 +122,7 @@ extension BookReaderView {
             return sentences.first { $0.sourceUTF16Offset + $0.sourceUTF16Length > textAnchor.offset }?.id
                 ?? sentences.last?.id
         case .pdf:
-            return index.firstSentenceIDByPDFPage[activePDFPageIndex] ?? index.sentences.first?.id
+            return index.firstSentenceIDByPDFPage[activePDFPageIndex]
         case .epub:
             if let visible = epubNavigator?.currentLocation,
                let id = EPUBSentenceAnchor.sentenceID(for: visible, in: epubSentenceAnchors) {

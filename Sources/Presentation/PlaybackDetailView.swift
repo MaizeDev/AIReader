@@ -51,8 +51,12 @@ struct PlaybackDetailView: View {
                             artwork(width: artworkWidth(for: proxy.size.width))
                             Spacer(minLength: Spacing.md)
                             titleBlock
-                            sentencePreview
-                            progress
+                            if book.format == .pdf, playbackStartID == nil, !isPlaying, !isPaused {
+                                Text("本页没有可朗读的文字。请返回阅读页选择有文字的页面。")
+                            } else {
+                                sentencePreview
+                                progress
+                            }
                             if !isPlaying, !isPaused, resumeSentenceID != nil {
                                 Text("从上次听到的句子继续")
                                     .font(.subheadline)

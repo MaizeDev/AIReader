@@ -46,6 +46,30 @@ final class PlaybackTransportTests: XCTestCase {
         return DocumentIndex(document: SentenceSegmentationService().makeDocument(bookID: book.id, chapters: [chapter]))
     }
 
+    func testUnreadablePDFPageDoesNotReplaceExistingPlayback() throws {
+        let (controller, provider) = makeController()
+        defer { controller.stop() }
+        let book = Book(title: "混排", format: .pdf, storedFileName: "sample.pdf")
+        let blocks = [0, 2].map {
+            SourceTextBlock(text: "第\($0)页。", locator: SourceLocator.pdfParagraph(page: $0, paragraph: 0))
+        }
+        let document = SentenceSegmentationService().makeDocument(bookID: book.id, chapters: [
+            SourceChapter(title: book.title, locator: nil, paragraphs: blocks)
+        ])
+        let index = DocumentIndex(document: document)
+        let last = try XCTUnwrap(index.firstSentenceIDByPDFPage[2])
+        XCTAssertEqual(index.nextReadablePDFPage(after: 1), 2)
+        XCTAssertNil(index.nextReadablePDFPage(after: 3))
+        XCTAssertNil(DocumentIndex.empty.nextReadablePDFPage(after: 0))
+        controller.startPlayback(book: book, index: index, theme: .paper, startingAt: last)
+        for id in [index.firstSentenceIDByPDFPage[1], index.firstSentenceIDByPDFPage[3], UUID()] {
+            controller.startPlayback(book: book, index: index, theme: .paper, startingAt: id)
+            XCTAssertEqual(controller.activeSentenceID, last)
+        }
+        controller.startPlayback(book: book, index: .empty, theme: .paper, startingAt: nil)
+        XCTAssertEqual(provider.requests.count, 1)
+    }
+
     func testListeningLocationSurvivesReaderExitPauseAndBookSwitch() throws {
         let container = try ModelContainer(for: Book.self, ReadingProgress.self, ListeningProgress.self,
                                            configurations: ModelConfiguration(isStoredInMemoryOnly: true))

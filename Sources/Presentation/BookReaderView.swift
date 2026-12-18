@@ -55,6 +55,7 @@ struct BookReaderView: View {
     @State var epubPositions = EPUBPositions()
     @State var visibleEPUBLocation: Locator?
     @State var activePDFPageIndex = 0
+    @State var showsUnreadablePDFPage = false
     @State var pdfHighlight: PDFHighlight?
     @State var epubNavigator: EPUBNavigatorViewController?
     @State var locationObserver: ReadiumLocationObserver?
@@ -148,6 +149,20 @@ struct BookReaderView: View {
                 PublicationContentsSheet(items: displayContents, onSelect: jump(toContentsItem:))
             } else {
                 ReadingContentsSheet(chapters: chapters, onSelect: jump(to:))
+            }
+        }
+        .alert("本页没有可朗读的文字", isPresented: $showsUnreadablePDFPage) {
+            if let next = index.nextReadablePDFPage(after: activePDFPageIndex),
+               let sentence = index.firstSentenceIDByPDFPage[next] {
+                Button("从第 \(next + 1) 页朗读") {
+                    followsPlayback = true
+                    playbackController.startPlayback(book: book, index: index, theme: theme, startingAt: sentence)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            if index.nextReadablePDFPage(after: activePDFPageIndex) == nil {
+                Text("后面也没有可朗读的文字。请返回有文字的页面。")
             }
         }
         .fullScreenCover(isPresented: $isShowingPlaybackDetail) {
