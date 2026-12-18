@@ -44,3 +44,9 @@
 - `7dbcd2b` 改为独立上下文提交，保存后生成逐项报告。未清理的副本按文件名记录，在下次非空导入时核对引用并重试。新增 6 项测试，覆盖混合结果、目录边界、清理失败、已消失或重新被引用的文件、真实 TXT 批处理重导去重和无需保存的输入。补测发现零成功时仍显示“部分书籍导入失败”，已改为“书籍导入失败”。定向复跑 14 项全部通过。
 - 在当前工作区及 `git archive 7dbcd2b` 隔离副本分别执行 `./scripts/verify.sh`。iPhone Air / iOS 27.2 模拟器均构建通过，`xcrun xcresulttool get test-results summary` 确认分别 257、232 项通过，均无失败或跳过。核对文档链接、`git diff --check` 和原有改动校验值。
 - iPhone 14 Pro 待测混合导入、书架刷新、重启、重导和报告可读性。没有模拟真实磁盘耗尽或进程被强制终止。清理重试依赖下一次非空导入，不扫描历史遗留文件。
+
+## 2026-12-19 · R2 阅读进度与书签
+
+- R2a `6f8e362`。用 `xcodebuild test -only-testing:AIReaderTests/ReadingProgressWriterTests` 复现待写位置丢失、错误残留与无关保存夹带失败进度。另测切书后不能重试上一本的进度。修复后 3 项通过，`./scripts/verify.sh` 260 项通过。
+- R2b `61d313c`。`ReadingBookmarkStoreTests` 两项先复现增删失败的共享查询与持久化结果不一致。隔离写入后两组定向测试共 5 项通过。本地未提交的目录滑删也调用新服务，未把该界面带入提交。
+- 工作区和 `git archive 61d313c` 副本执行 `./scripts/verify.sh`，iPhone Air / iOS 27.2 构建通过。`xcrun xcresulttool get test-results summary` 确认 262、237 项通过，均无失败或跳过。故障注入覆盖共用刷新函数，未操作真机界面。若离页最后一次保存仍失败，进程终止后只能恢复上次成功保存的位置。

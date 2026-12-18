@@ -1,6 +1,6 @@
 # 系统架构与技术决策
 
-iPhone 独立完成导入、阅读和基础朗读。Mac 是规划中的可选计算节点。当前实现以 [工程配置](../project.yml) 和 [应用入口](../Sources/AIReaderApp.swift) 为准。下文以 `7dbcd2b` 为代码基线，本地未提交功能单独标明。
+iPhone 独立完成导入、阅读和基础朗读。Mac 是规划中的可选计算节点。当前实现以 [工程配置](../project.yml) 和 [应用入口](../Sources/AIReaderApp.swift) 为准。下文以 `61d313c` 为代码基线，本地未提交功能单独标明。
 
 ## 从文件到播放
 
@@ -49,6 +49,7 @@ iPhone 独立完成导入、阅读和基础朗读。Mac 是规划中的可选计
 | ADR-008 | 已采纳 | 双语默认关闭，开启后逐句交替，关闭保留译文。 |
 | ADR-009 | 已采纳 | Liquid Glass 用于导航和功能控件，正文与列表保持清晰稳定，见 [UI 指南](UI_GUIDELINES.md)。 |
 | ADR-010 | 已接入 | [批量导入](../Sources/Services/BookImportCommitter.swift) 在同一容器的独立 `ModelContext` 中一次保存，成功后才计入书架。失败只回滚本批，按 UUID 文件名清理 `Books` 内未被引用的副本和封面。`UserDefaults` 的 `library.pendingImportCleanup` 仅保存待清理文件名，下次非空导入重新检查数据库引用并重试。 |
+| ADR-011 | 已接入 | 进度写入使用每书独立且关闭自动保存的上下文，保留待写位置直到显式保存成功。书签使用每次操作独立的上下文，按书和位置防止重复添加，按书和书签 ID 删除。两者均不提交或回滚共享上下文。 |
 
 ## Mac 服务与 API 草案
 

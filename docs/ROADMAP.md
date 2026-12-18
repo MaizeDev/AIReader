@@ -26,10 +26,12 @@
 
 ## R2 · 高优先级 · 进度与书签写入失败
 
-[BookReaderView+Progress.swift](../Sources/Presentation/BookReader/BookReaderView+Progress.swift) 第 43–71 行在保存前清除待写位置。若四秒合并写入失败且没有新滚动，退到后台或离页时缺少显式重试，后续成功也未清除 `progressError`。
+**代码与自动化验证已完成，待实机复测。**
 
-- **R2a** 先测首次保存失败后不滚动，直接触发后台或离页刷新。保留最新位置到保存成功，成功清除错误。连续失败后新位置优先，重开恢复正确，其他编辑不受影响。
-- **R2b** 单独检查 [书签保存](../Sources/Presentation/BookReader/BookReaderView+Bookmarks.swift) 第 51 行附近。新增和删除分别注入失败，确保按钮、列表与重新查询结果一致，重试不重复，不撤销无关修改。
+- [x] **R2a** [进度写入](../Sources/Services/ReadingProgressWriter.swift)失败后保留最新位置，后台或离页无需新滚动即可重试，保存成功清除错误。覆盖连续失败、重开、换书和无关编辑。
+- [x] **R2b** [书签增删](../Sources/Services/ReadingBookmarkChange.swift)失败只回滚本次操作。覆盖阅读页所用查询和独立查询、重复重试、跨书删除与无关编辑。实机检查按钮和列表刷新。
+
+<a id="r3"></a>
 
 ## R3 · 高优先级 · 阅读与音频分别续读
 
