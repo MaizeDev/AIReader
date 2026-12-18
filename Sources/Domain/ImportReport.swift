@@ -21,6 +21,7 @@ enum ImportItemResult: Equatable, Sendable {
 /// 而不是只看到一句「操作失败」。汇总逻辑是纯函数，便于单元测试。
 struct ImportReport: Equatable, Sendable {
     private(set) var results: [ImportItemResult] = []
+    var pendingCleanupCount = 0
 
     var importedTitles: [String] {
         results.compactMap { if case .imported(let title) = $0 { return title } else { return nil } }
@@ -45,7 +46,7 @@ struct ImportReport: Equatable, Sendable {
 
     /// 标题：一次导入里有失败就明确说出来，避免用户以为全成功。
     var title: String {
-        guard failureCount == 0 else { return "部分书籍导入失败" }
+        if failureCount > 0 { return importedCount == 0 ? "书籍导入失败" : "部分书籍导入失败" }
         guard importedCount > 0 else { return "没有导入新书" }
         return "导入完成"
     }
@@ -56,6 +57,9 @@ struct ImportReport: Equatable, Sendable {
         if importedCount > 0 { parts.append("导入 \(importedCount) 本") }
         if duplicateCount > 0 { parts.append("\(duplicateCount) 本已在书架") }
         if failureCount > 0 { parts.append("\(failureCount) 本失败") }
+        if pendingCleanupCount > 0 {
+            parts.append("还有 \(pendingCleanupCount) 个副本未删除，下次导入时重试清理")
+        }
         return parts.joined(separator: " · ")
     }
 
