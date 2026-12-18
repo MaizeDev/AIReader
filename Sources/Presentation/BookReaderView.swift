@@ -34,10 +34,9 @@ struct BookReaderView: View {
     @State var guideFraction: CGFloat = 0
     @State var surfaceHeight: CGFloat = 0
     @State var notice: String?
-    @Query var allReadingProgress: [ReadingProgress]
     @Query var allBookmarks: [ReadingBookmark]
 
-    @State var activeProgress: ReadingProgress?
+    @State var progressWriter = ReadingProgressWriter()
     @State var isShowingBookmarks = false
     @State var isShowingContents = false
     @State var isShowingPDFPages = false
@@ -61,10 +60,8 @@ struct BookReaderView: View {
     @State var locationObserver: ReadiumLocationObserver?
     @State var pendingEPUBTarget: EPUBNavigationTarget?
     @State var followsPlayback = true
-    @State var progressError: String?
     @State var errorMessage: String?
     @State var isLoading = true
-    @State var pendingProgressCheckpoint: ProgressCheckpoint?
     @State var progressSaveTask: Task<Void, Never>?
     let readiumService = ReadiumPublicationService()
 
@@ -78,7 +75,7 @@ struct BookReaderView: View {
     }
 
     var readingProgress: ReadingProgress? {
-        activeProgress ?? allReadingProgress.first { $0.bookID == book.id }
+        progressWriter.progress
     }
 
     var bookmarks: [ReadingBookmark] {
@@ -193,7 +190,7 @@ struct BookReaderView: View {
             guard isLoading else { return }
             applyDebugThemeIfRequested()
             applyDebugMarginIfRequested()
-            prepareProgress()
+            progressWriter.prepare(bookID: book.id, in: modelContext)
             await loadBook()
             // 声音目录不参与首屏布局：等正文出来再去后台扫描，避免首帧被枚举语音资源卡住。
             await playbackController.reloadVoices()
