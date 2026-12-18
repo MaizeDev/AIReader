@@ -1,12 +1,12 @@
 # 系统架构与技术决策
 
-iPhone 独立完成导入、阅读和基础朗读。Mac 是规划中的可选计算节点。当前实现以 [工程配置](../project.yml) 和 [应用入口](../Sources/AIReaderApp.swift) 为准。下文以 `186dcd7` 为代码基线，本地未提交功能单独标明。
+iPhone 独立完成导入、阅读和基础朗读。Mac 是规划中的可选计算节点。当前实现以 [工程配置](../project.yml) 和 [应用入口](../Sources/AIReaderApp.swift) 为准。下文以 `7dbcd2b` 为代码基线，本地未提交功能单独标明。
 
 ## 从文件到播放
 
 | 环节 | 入口与责任 |
 | --- | --- |
-| 导入 | `LibraryView+Import` 编排选择和保存。`BookBatchImporter` 按指纹去重，并发上限为 3，按选择顺序返回。`BookImportService` 复制文件、检查格式、提取元数据和封面。文件复制与 SwiftData 提交有独立失败路径。 |
+| 导入 | `LibraryView+Import` 处理选择并展示最终报告。`BookBatchImporter` 按指纹去重，并发上限为 3，按选择顺序返回。`BookImportService` 复制文件、检查格式、提取元数据和封面。`BookImportCommitter` 隔离批次保存并处理失败清理，见 ADR-010。 |
 | 解析 | `PlainTextDocumentService`、`PDFDocumentService`、`ReadiumPublicationService` 提取内容。`PublicationDocumentCacheService` 复用解析结果。`ProcessingTaskStore` 跟踪解析任务。 |
 | 定位 | [PublicationDocument](../Sources/Domain/PublicationDocument.swift) → Chapter → Paragraph → Sentence。[DocumentIndex](../Sources/Domain/DocumentIndex.swift) 建立索引，连接阅读、目录、书签与朗读。 |
 | 阅读 | [BookReaderView](../Sources/Presentation/BookReaderView.swift) 与 `Presentation/BookReader/` 下的扩展组织加载、排版、定位、进度和控制层。视图中已有的保存与任务编排逻辑随对应修复逐步移入服务。 |
@@ -48,6 +48,7 @@ iPhone 独立完成导入、阅读和基础朗读。Mac 是规划中的可选计
 | ADR-007 | 已采纳 | 稳定句子 ID 关联原文、翻译、人物和播放。[音频键](../Sources/Domain/AudioCacheKey.swift) 应包含实际合成文本哈希、引擎或模型及版本、声音 ID、语言、语速和其他影响输出的参数。长期下载格式待测。 |
 | ADR-008 | 已采纳 | 双语默认关闭，开启后逐句交替，关闭保留译文。 |
 | ADR-009 | 已采纳 | Liquid Glass 用于导航和功能控件，正文与列表保持清晰稳定，见 [UI 指南](UI_GUIDELINES.md)。 |
+| ADR-010 | 已接入 | [批量导入](../Sources/Services/BookImportCommitter.swift) 在同一容器的独立 `ModelContext` 中一次保存，成功后才计入书架。失败只回滚本批，按 UUID 文件名清理 `Books` 内未被引用的副本和封面。`UserDefaults` 的 `library.pendingImportCleanup` 仅保存待清理文件名，下次非空导入重新检查数据库引用并重试。 |
 
 ## Mac 服务与 API 草案
 

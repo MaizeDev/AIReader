@@ -37,3 +37,10 @@
 - 开发文档由 13 份合并为 9 份。架构文档收录数据模型、技术决策、待验证问题和 Mac API 草案。统一开发规则，分开产品要求、当前状态和历史证据。
 - 静态审查导入、保存、解析、播放和本地实验路径。将风险、复现方案与验收条件写入 [R1–R8](../ROADMAP.md)，从批量导入失败开始。未改动应用或测试代码。
 - 在已提交源码 `186dcd7` 与当日本地源码的隔离副本分别执行 `./scripts/verify.sh`。iPhone Air / iOS 27.2 模拟器构建通过，`xcrun xcresulttool get test-results summary` 分别确认 226、251 项通过，均无失败或跳过。检查 Markdown 本地链接、旧文件引用、ADR 编号、接口路径、实验记录与 `git diff --check`。未执行真机、模型听测或故障注入。
+
+## 2026-12-19 · R1 批量导入保存失败
+
+- 先补[混合批次测试](../../Tests/BookImportCommitterTests.swift)，抽出原提交逻辑后注入保存错误。`xcodebuild test -only-testing:AIReaderTests/BookImportCommitterTests -only-testing:AIReaderTests/ImportReportTests` 首次 8 通过、1 失败。新上下文只有旧书，报告却显示成功 2 本，两个副本和一张封面残留，旧书待保存的修改被回滚。
+- `7dbcd2b` 改为独立上下文提交，保存后生成逐项报告。未清理的副本按文件名记录，在下次非空导入时核对引用并重试。新增 6 项测试，覆盖混合结果、目录边界、清理失败、已消失或重新被引用的文件、真实 TXT 批处理重导去重和无需保存的输入。补测发现零成功时仍显示“部分书籍导入失败”，已改为“书籍导入失败”。定向复跑 14 项全部通过。
+- 在当前工作区及 `git archive 7dbcd2b` 隔离副本分别执行 `./scripts/verify.sh`。iPhone Air / iOS 27.2 模拟器均构建通过，`xcrun xcresulttool get test-results summary` 确认分别 257、232 项通过，均无失败或跳过。核对文档链接、`git diff --check` 和原有改动校验值。
+- iPhone 14 Pro 待测混合导入、书架刷新、重启、重导和报告可读性。没有模拟真实磁盘耗尽或进程被强制终止。清理重试依赖下一次非空导入，不扫描历史遗留文件。
