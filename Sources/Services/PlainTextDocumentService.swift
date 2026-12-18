@@ -13,7 +13,9 @@ struct PlainTextDocumentService: Sendable {
                 SourceTextBlock(text: value, locator: SourceLocator.txtParagraph(index))
             }
 
+        try Task.checkCancellation()
         let chapters = splitIntoChapters(blocks, fallbackTitle: title)
+        try Task.checkCancellation()
 
         return segmentationService.makeDocument(
             bookID: bookID,

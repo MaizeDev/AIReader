@@ -188,6 +188,7 @@ struct EPUBTextExtractionService {
         }
 
         for element in elements {
+            try Task.checkCancellation()
             guard let textElement = element as? TextContentElement,
                   let text = textElement.text?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !text.isEmpty,

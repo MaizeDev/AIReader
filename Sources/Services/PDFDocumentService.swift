@@ -19,7 +19,8 @@ struct PDFDocumentService: Sendable {
     func document(at url: URL, bookID: UUID, title: String) throws -> PublicationDocument {
         guard let pdf = PDFDocument(url: url) else { throw CocoaError(.fileReadCorruptFile) }
         guard !pdf.isLocked else { throw PDFDocumentServiceError.passwordProtected }
-        let chapters = (0..<pdf.pageCount).compactMap { pageIndex -> SourceChapter? in
+        let chapters = try (0..<pdf.pageCount).compactMap { pageIndex -> SourceChapter? in
+            try Task.checkCancellation()
             guard let page = pdf.page(at: pageIndex),
                   let pageText = page.string?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !pageText.isEmpty else { return nil }

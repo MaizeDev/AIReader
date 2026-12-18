@@ -26,12 +26,15 @@ extension BookReaderView {
                     guard let cached = try? cache.load(bookID: bookID, sourceURL: url) else { return nil }
                     return PublicationPreparer.prepare(document: cached, format: .txt)
                 }.value
+                guard !Task.isCancelled else { return }
                 if let cachedPrepared {
                     apply(cachedPrepared)
                 } else {
-                    textPreview = try await Task.detached(priority: .userInitiated) {
+                    let preview = try await Task.detached(priority: .userInitiated) {
                         try PlainTextDocumentService().preview(at: url, maximumCharacters: 32_000)
                     }.value
+                    guard !Task.isCancelled else { return }
+                    textPreview = preview
                     isLoading = false
                     prepareSpeechDocument(cacheIsKnownMiss: true)
                 }
@@ -55,6 +58,7 @@ extension BookReaderView {
                     savedLocation: readingProgress?.sourceLocator,
                     preferences: epubPreferences
                 )
+                guard !Task.isCancelled else { return }
                 epubNavigator = session.navigator
                 epubContents = session.contents
                 epubPositions = session.positions
@@ -109,59 +113,50 @@ extension BookReaderView {
     }
 
     func prepareSpeechDocument(cacheIsKnownMiss: Bool = false) {
-        speechPreparationTask?.cancel()
         isPreparingSpeechContent = true
         speechAvailabilityMessage = nil
 
         // 解析任务落一条记录：失败时能带原因，额度内可以重试。
         let taskStore = ProcessingTaskStore(context: modelContext)
-        let parseTask = taskStore.begin(kind: .documentParsing, bookID: book.id)
 
         let url = bookFileURL
         let bookID = book.id
         let title = book.title
         let format = book.format
         let cache = PublicationDocumentCacheService()
-        speechPreparationTask = Task { @MainActor in
-            do {
-                let result = try await Task.detached(priority: .userInitiated) { () -> (PreparedDocument, Bool) in
-                    if !cacheIsKnownMiss,
-                       let cached = try? cache.load(bookID: bookID, sourceURL: url) {
-                        return (PublicationPreparer.prepare(document: cached, format: format), true)
-                    }
+        parsingSession.start(store: taskStore, bookID: bookID) { () async throws -> (PreparedDocument, Bool) in
+            try Task.checkCancellation()
+            if !cacheIsKnownMiss,
+               let cached = try? cache.load(bookID: bookID, sourceURL: url) {
+                return (PublicationPreparer.prepare(document: cached, format: format), true)
+            }
 
-                    let parsedDocument: PublicationDocument
-                    switch format {
-                    case .txt:
-                        parsedDocument = try PlainTextDocumentService().document(at: url, bookID: bookID, title: title)
-                    case .pdf:
-                        parsedDocument = try PDFDocumentService().document(at: url, bookID: bookID, title: title)
-                    case .epub:
-                        parsedDocument = try await EPUBTextExtractionService().document(at: url, bookID: bookID, title: title)
-                    }
-                    return (PublicationPreparer.prepare(document: parsedDocument, format: format), false)
-                }.value
-
-                guard !Task.isCancelled else { return }
-                let (prepared, wasCached) = result
+            let parsedDocument: PublicationDocument
+            switch format {
+            case .txt:
+                parsedDocument = try PlainTextDocumentService().document(at: url, bookID: bookID, title: title)
+            case .pdf:
+                parsedDocument = try PDFDocumentService().document(at: url, bookID: bookID, title: title)
+            case .epub:
+                parsedDocument = try await EPUBTextExtractionService().document(at: url, bookID: bookID, title: title)
+            }
+            try Task.checkCancellation()
+            return (PublicationPreparer.prepare(document: parsedDocument, format: format), false)
+        } completion: { result in
+            isPreparingSpeechContent = false
+            switch result {
+            case .success(let (prepared, wasCached)):
                 apply(prepared)
-                speechPreparationTask = nil
-                isPreparingSpeechContent = false
                 speechAvailabilityMessage = format == .pdf && prepared.index.isEmpty
                     ? "此 PDF 没有可朗读的文字。" : nil
-                taskStore.succeed(parseTask)
 
                 if !wasCached {
                     Task.detached(priority: .utility) {
                         try? cache.store(prepared.document, sourceURL: url)
                     }
                 }
-            } catch {
-                guard !Task.isCancelled else { return }
-                speechPreparationTask = nil
-                isPreparingSpeechContent = false
+            case .failure(let error):
                 speechAvailabilityMessage = error.localizedDescription
-                taskStore.fail(parseTask, error: error.localizedDescription)
             }
         }
     }

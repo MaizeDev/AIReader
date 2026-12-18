@@ -46,7 +46,7 @@ struct BookReaderView: View {
     @State var textPreview: String?
     @State var speechAvailabilityMessage: String?
     @State var isPreparingSpeechContent = false
-    @State var speechPreparationTask: Task<Void, Never>?
+    @State var parsingSession = ParsingSession()
     @State var epubSentenceAnchors: [EPUBSentenceAnchor] = []
     /// EPUB 自带目录；为空时退回切句模型里的章节列表。
     @State var epubContents: [PublicationContentsItem] = []
@@ -186,7 +186,7 @@ struct BookReaderView: View {
         .onDisappear {
             flushProgressSave()
             guard !isShowingPlaybackDetail else { return }
-            speechPreparationTask?.cancel()
+            parsingSession.cancel()
             epubNavigator?.delegate = nil
             locationObserver = nil
             playbackController.setReaderVisible(false)
