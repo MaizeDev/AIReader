@@ -9,8 +9,7 @@ extension BookReaderView {
     func toggleBookmark() {
         flushProgressSave()
         if let existing = currentBookmark {
-            modelContext.delete(existing)
-            saveBookmarks()
+            saveBookmark(.remove(id: existing.id))
             return
         }
         guard canAddBookmark else { return }
@@ -39,18 +38,13 @@ extension BookReaderView {
             label = visibleEPUBLocation?.title ?? "位置 \(currentPage + 1)"
         }
 
-        modelContext.insert(ReadingBookmark(
-            bookID: book.id,
-            title: label,
-            sourceLocator: locator,
-            positionIndex: position
-        ))
-        saveBookmarks()
+        saveBookmark(.add(title: label, locator: locator, position: position))
     }
 
-    func saveBookmarks() {
+    func saveBookmark(_ change: ReadingBookmarkChange) {
         do {
-            try modelContext.save()
+            try change.commit(bookID: book.id, in: modelContext)
+            bookmarkError = nil
         } catch {
             bookmarkError = error.localizedDescription
         }
