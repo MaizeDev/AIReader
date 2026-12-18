@@ -1,3 +1,4 @@
+import SwiftData
 import XCTest
 
 @testable import AIReader
@@ -43,6 +44,37 @@ final class PlaybackTransportTests: XCTestCase {
             SourceTextBlock(text: "第一句。第二句。", locator: SourceLocator.txtParagraph(0))
         ])
         return DocumentIndex(document: SentenceSegmentationService().makeDocument(bookID: book.id, chapters: [chapter]))
+    }
+
+    func testListeningLocationSurvivesReaderExitPauseAndBookSwitch() throws {
+        let container = try ModelContainer(for: Book.self, ReadingProgress.self, ListeningProgress.self,
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let shared = container.mainContext
+        let first = Book(title: "甲", format: .txt, storedFileName: "a.txt")
+        let second = Book(title: "乙", format: .txt, storedFileName: "b.txt")
+        shared.insert(first)
+        shared.insert(second)
+        shared.insert(ReadingProgress(bookID: first.id, txtParagraphIndex: 42))
+        try shared.save()
+        let (controller, provider) = makeController()
+        defer { controller.stop() }
+        let index = makeIndex(first)
+        controller.startPlayback(book: first, index: index, theme: .paper, startingAt: nil)
+        controller.onSentenceChange = nil
+        controller.setReaderVisible(false)
+        provider.finish(playbackID: try XCTUnwrap(provider.requests.last?.playbackID))
+        controller.pause()
+        let reopened = ModelContext(container)
+        let rows = try reopened.fetch(FetchDescriptor<ListeningProgress>())
+        XCTAssertEqual(rows.first?.sentenceID, index.sentences.last?.id)
+        XCTAssertEqual(rows.first?.sourceLocator, index.sentences.last?.sourceLocator)
+        XCTAssertEqual(try reopened.fetch(FetchDescriptor<ReadingProgress>()).first?.txtParagraphIndex, 42)
+        controller.startPlayback(book: second, index: makeIndex(second), theme: .paper, startingAt: nil)
+        let verification = ModelContext(container)
+        let positions = try verification.fetch(FetchDescriptor<ListeningProgress>())
+        XCTAssertEqual(positions.count, 2)
+        XCTAssertEqual(positions.first { $0.bookID == first.id }?.sentenceID, index.sentences.last?.id)
+        XCTAssertEqual(positions.first { $0.bookID == second.id }?.sentenceID, controller.activeSentenceID)
     }
 
     func testShelfTogglePausesAndContinuesWithoutRestarting() {

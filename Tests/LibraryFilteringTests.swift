@@ -309,7 +309,7 @@ final class LibraryFilteringTests: XCTestCase {
 extension LibraryFilteringTests {
     func testBatchRemovalPreservesHiddenBookAndItsData() throws {
         let container = try ModelContainer(
-            for: Book.self, ReadingProgress.self, ReadingBookmark.self, ProcessingTask.self,
+            for: Book.self, ReadingProgress.self, ListeningProgress.self, ReadingBookmark.self, ProcessingTask.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
         )
         let context = container.mainContext
@@ -319,6 +319,10 @@ extension LibraryFilteringTests {
         for book in books {
             context.insert(book)
             context.insert(ReadingProgress(bookID: book.id))
+            let sentence = Sentence(id: UUID(), orderIndex: 0, originalText: "测试", languageCode: "zh-CN",
+                                    sourceLocator: "chapter", sourceUTF16Offset: 0, sourceUTF16Length: 2,
+                                    segmentationVersion: Sentence.segmentationVersion)
+            context.insert(ListeningProgress(bookID: book.id, sentence: sentence))
             context.insert(ReadingBookmark(bookID: book.id, title: "标记"))
             context.insert(ProcessingTask(bookID: book.id, kind: .documentParsing))
         }
@@ -327,6 +331,7 @@ extension LibraryFilteringTests {
         try LibraryRemoval.remove(visible, in: context)
         XCTAssertEqual(try context.fetch(FetchDescriptor<Book>()).map(\.id), [keptID])
         XCTAssertEqual(try context.fetch(FetchDescriptor<ReadingProgress>()).map(\.bookID), [keptID])
+        XCTAssertEqual(try context.fetch(FetchDescriptor<ListeningProgress>()).map(\.bookID), [keptID])
         XCTAssertEqual(try context.fetch(FetchDescriptor<ReadingBookmark>()).map(\.bookID), [keptID])
         XCTAssertEqual(try context.fetch(FetchDescriptor<ProcessingTask>()).compactMap(\.bookID), [keptID])
         try LibraryRemoval.remove([hidden], in: context)

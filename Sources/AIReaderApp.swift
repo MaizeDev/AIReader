@@ -117,6 +117,7 @@ final class AppModelContainerBootstrap: ObservableObject {
         try ModelContainer(
             for: Book.self,
             ReadingProgress.self,
+            ListeningProgress.self,
             ReadingBookmark.self,
             ShelfGroup.self,
             ProcessingTask.self

@@ -39,10 +39,12 @@ enum LibraryRemoval {
         let ids = Set(books.map(\.id))
         let files = books.flatMap { [$0.storedFileName, $0.coverFileName].compactMap { $0 } }
         let progress = try context.fetch(FetchDescriptor<ReadingProgress>())
+        let listening = try context.fetch(FetchDescriptor<ListeningProgress>())
         let bookmarks = try context.fetch(FetchDescriptor<ReadingBookmark>())
         let tasks = try context.fetch(FetchDescriptor<ProcessingTask>())
         do {
             for item in progress where ids.contains(item.bookID) { context.delete(item) }
+            for item in listening where ids.contains(item.bookID) { context.delete(item) }
             for item in bookmarks where ids.contains(item.bookID) { context.delete(item) }
             for task in tasks where task.bookID.map(ids.contains) == true { context.delete(task) }
             for book in books { context.delete(book) }

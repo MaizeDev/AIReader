@@ -35,6 +35,7 @@ final class ReadingPlaybackController: ObservableObject {
         }
     }
 
+    private let listeningStore = ListeningProgressStore()
     var onSentenceChange: ((Sentence) -> Void)?
     var onPlaybackStateChange: (() -> Void)?
 
@@ -383,6 +384,14 @@ final class ReadingPlaybackController: ObservableObject {
         isPaused = false
         isPlaying = true
         updateNowPlayingInfo()
+        if let book = activeBook, documentIndex.document?.bookID == book.id,
+           documentIndex.location(of: sentence.id) != nil {
+            do {
+                try listeningStore.record(sentence, for: book)
+            } catch {
+                errorMessage = "听书进度暂时无法保存。"
+            }
+        }
         onSentenceChange?(sentence)
         onPlaybackStateChange?()
         var request = TTSRequest(
