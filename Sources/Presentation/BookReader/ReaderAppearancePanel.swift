@@ -12,6 +12,7 @@ struct ReaderAppearancePanel: View {
     @Binding var marginRaw: String
     @Binding var serif: Bool
     @Binding var bold: Bool
+    @Binding var indent: Bool
     @Binding var verticalScroll: Bool
     @Binding var brightness: Double
     let baseFontSize: CGFloat
@@ -36,7 +37,9 @@ struct ReaderAppearancePanel: View {
             ScrollView { panelContent }
                 .scrollBounceBehavior(.basedOnSize)
         }
+        .id(isCustomizing)
         .frame(maxWidth: 560)
+        .clipShape(.rect(cornerRadius: 40))
         .background(theme.panelSurface, in: .rect(cornerRadius: 40))
         .glassEffect(.regular, in: .rect(cornerRadius: 40))
         .environment(\.colorScheme, panelScheme)
@@ -170,29 +173,35 @@ struct ReaderAppearancePanel: View {
         .disabled(!available)
         .opacity(available ? 1 : 0.35)
         .accessibilityLabel(larger ? "增大字号" : "减小字号")
-        .accessibilityValue("\(Int(baseFontSize * fontScale)) 点")
+        .accessibilityValue(pointSize)
+    }
+
+    private var pointSize: String {
+        let value = (baseFontSize * fontScale).formatted(.number.precision(.fractionLength(0...1)))
+        return "\(value) 点"
     }
 
     private var brightnessRow: some View {
         HStack(spacing: Spacing.sm) {
             Image(systemName: "sun.min.fill")
-                .font(.body)
-                .foregroundStyle(.primary)
+                .font(.system(size: 15))
+                .accessibilityHidden(true)
             Slider(value: $brightness, in: 0.4...1.0, step: 0.05)
                 .tint(.primary)
-                .accessibilityLabel("亮度")
+                .accessibilityLabel("阅读亮度")
+                .accessibilityHint("只调整阅读页，不改变屏幕亮度")
                 .accessibilityValue("\(Int(brightness * 100))%")
             Image(systemName: "sun.max.fill")
                 .font(.system(size: 19))
-                .foregroundStyle(.primary)
+                .accessibilityHidden(true)
         }
         .frame(minHeight: 44)
     }
 
     /// 六张主题卡片：卡片里直接预览该主题的正文观感（「大小」+ 主题名）。
     private var themeGrid: some View {
-        let columns = [GridItem(.flexible(), spacing: Spacing.xs), GridItem(.flexible(), spacing: Spacing.xs),
-                       GridItem(.flexible(), spacing: Spacing.xs)]
+        let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.xs),
+                            count: typeSize.isAccessibilitySize ? 2 : 3)
         return LazyVGrid(columns: columns, spacing: Spacing.xs) {
             ForEach(ReaderTheme.allCases) { option in
                 themeCard(option)
@@ -216,8 +225,8 @@ struct ReaderAppearancePanel: View {
                 }
                 Text(option.title)
                     .font(.subheadline.weight(option.prefersBold ? .bold : .regular))
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
+            .padding(.vertical, typeSize.isAccessibilitySize ? Spacing.sm : 0)
             .foregroundStyle(option.foreground)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 92)
@@ -239,15 +248,17 @@ struct ReaderAppearancePanel: View {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { isCustomizing = true }
         } label: {
             HStack(spacing: Spacing.xs) {
-                Image(systemName: "gearshape.2")
-                    .font(.body.weight(.semibold))
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: "gearshape.2").font(.body.weight(.semibold))
+                }
                 Text("自定义主题")
                     .font(.body.weight(.semibold))
+                    .padding(.vertical, Spacing.xs)
             }
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 54)
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .background(.primary.opacity(0.07), in: Capsule())
@@ -264,6 +275,7 @@ struct ReaderAppearancePanel: View {
                 }
                 Text("自定义主题")
                     .font(.title3.bold())
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
                 Button {
@@ -282,22 +294,16 @@ struct ReaderAppearancePanel: View {
             }
             .frame(minHeight: 44)
 
-            // 大号「大小」与一段正文预览
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                HStack(alignment: .bottom, spacing: 1) {
-                    Text("大").font(.system(size: 46, weight: bold ? .bold : .regular, design: serif ? .serif : .default))
-                    Text("小").font(.system(size: 23, weight: bold ? .bold : .regular, design: serif ? .serif : .default))
-                }
-                .foregroundStyle(theme.foreground)
-                .padding(.bottom, Spacing.xs)
-
-                Text("尽管它们每天出去觅食，但并不是每一次都有收获，经常有的蝙蝠觅食无果，吃不上东西。")
-                    .font(.system(size: 17, weight: bold ? .bold : .regular, design: serif ? .serif : .default))
-                    .foregroundStyle(theme.foreground)
-                    .lineSpacing(readerPreviewSpacing)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Text("正文预览 · \(pointSize)")
+                    .font(.footnote)
+                    .foregroundStyle(theme.secondaryForeground)
+                ReaderTypeSample(size: baseFontSize * fontScale, spacing: lineSpacing, bold: bold,
+                                 serif: serif, indent: indent, theme: theme)
+                    .accessibilityHidden(true)
             }
-            .padding(Spacing.md)
+            .padding(.horizontal, ReaderMargin.resolved(marginRaw).horizontal)
+            .padding(.vertical, Spacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.background, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
 
@@ -309,22 +315,35 @@ struct ReaderAppearancePanel: View {
                             Text("衬线").tag(true)
                         }.pickerStyle(.inline)
                     } label: {
-                        Text(serif ? "衬线" : "系统")
-                            .font(.body)
-                            .foregroundStyle(.primary)
+                        HStack(spacing: Spacing.xs) {
+                            Text(serif ? "衬线" : "系统")
+                            Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                        }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("字体")
+                    .accessibilityValue(serif ? "衬线" : "系统")
                 }
                 customDivider
                 customRow(title: "粗体文本") {
                     Toggle("粗体文本", isOn: $bold)
                         .labelsHidden()
-                        .tint(.primary)
+                        .tint(panelScheme == .dark ? Palette.accent : .primary)
+                }
+                customDivider
+                customRow(title: "首行缩进") {
+                    Toggle("首行缩进", isOn: $indent)
+                        .labelsHidden()
+                        .tint(panelScheme == .dark ? Palette.accent : .primary)
                 }
                 customDivider
                 customRow(title: "行距") {
                     Slider(value: $lineSpacing, in: 4...20, step: 1)
-                        .frame(maxWidth: 170)
+                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 170, minHeight: 44)
                         .tint(.primary)
+                        .accessibilityLabel("行距")
+                        .accessibilityValue("\(Int(lineSpacing)) 点")
                 }
                 customDivider
                 customRow(title: "左右留白") {
@@ -334,12 +353,10 @@ struct ReaderAppearancePanel: View {
             .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
 
             Button {
-                theme = .original
+                theme = .paper
                 fontScale = 1.0
-                lineSpacing = ReaderTheme.original.prefersLineSpacing
                 marginRaw = ReaderMargin.default.rawValue
-                serif = ReaderTheme.original.prefersSerif
-                bold = false
+                indent = true
                 verticalScroll = false
             } label: {
                 Text("重置主题")
@@ -354,21 +371,21 @@ struct ReaderAppearancePanel: View {
         }
     }
 
-    private var readerPreviewSpacing: CGFloat {
-        CGFloat(min(max(lineSpacing - 4, 0), 12))
-    }
-
     private var customDivider: some View {
         Rectangle().fill(.primary.opacity(0.08)).frame(height: 0.5).padding(.leading, Spacing.md)
     }
 
-    private var marginPicker: some View {
-        Picker("左右留白", selection: $marginRaw) {
+    @ViewBuilder private var marginPicker: some View {
+        let picker = Picker("左右留白", selection: $marginRaw) {
             ForEach(ReaderMargin.allCases) { option in
                 Text(option.title).tag(option.rawValue)
             }
         }
-        .pickerStyle(.segmented)
+        if typeSize.isAccessibilitySize {
+            picker.pickerStyle(.menu).frame(minHeight: 44)
+        } else {
+            picker.pickerStyle(.segmented).frame(minHeight: 44)
+        }
     }
 
     private func customRow<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -379,11 +396,53 @@ struct ReaderAppearancePanel: View {
             Text(title)
                 .font(.body)
                 .foregroundStyle(.primary)
+                .accessibilityHidden(true)
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             content()
         }
         .padding(.horizontal, Spacing.md)
         .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
         .padding(.vertical, typeSize.isAccessibilitySize ? Spacing.sm : 0)
+    }
+}
+
+/// 用正文的字体和段落属性预览，避免缩小字号或把真实行距换算成另一组值。
+private struct ReaderTypeSample: UIViewRepresentable {
+    let size: CGFloat
+    let spacing: CGFloat
+    let bold: Bool
+    let serif: Bool
+    let indent: Bool
+    let theme: ReaderTheme
+
+    func makeUIView(context: Context) -> UILabel {
+        let label = UILabel()
+        label.numberOfLines = 3
+        return label
+    }
+
+    func updateUIView(_ label: UILabel, context: Context) {
+        label.attributedText = sample(width: max(label.bounds.width, 1))
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UILabel, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0 else { return nil }
+        uiView.attributedText = sample(width: width)
+        return CGSize(width: width, height: uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+    }
+
+    private func sample(width: CGFloat) -> NSAttributedString {
+        let layout = ReaderPagination.Layout(size: CGSize(width: width, height: 0), fontSize: size, spacing: spacing,
+                                             bold: bold, serif: serif, indent: indent)
+        // 留两到三行来观察行距；辅助字号改用短句，不用省略号掩盖缩进。
+        let phrase: String = switch width / size {
+        case ..<6: "雾散了。"
+        case ..<10: "清晨，河面上的雾散了。"
+        default: "清晨，雾从河面散开。\u{2028}远处的小船慢慢靠了岸。"
+        }
+        return NSAttributedString(string: phrase, attributes: [
+            .font: layout.font, .foregroundColor: theme.foregroundUIColor,
+            .paragraphStyle: layout.style(continuation: false),
+        ])
     }
 }

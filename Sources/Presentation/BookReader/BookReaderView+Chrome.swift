@@ -146,6 +146,7 @@ extension BookReaderView {
             marginRaw: marginBinding,
             serif: serifBinding,
             bold: boldBinding,
+            indent: $indentText,
             verticalScroll: verticalScrollBinding,
             brightness: $readerBrightness,
             baseFontSize: baseFontSize,

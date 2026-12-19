@@ -24,6 +24,7 @@ struct ReaderMoreMenu: View {
     let retryParsing: () -> Void
     let dismiss: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var systemScheme
 
     private var panelScheme: ColorScheme {
@@ -43,7 +44,7 @@ struct ReaderMoreMenu: View {
                     card.fixedSize(horizontal: false, vertical: true)
                     ScrollView { card }.scrollBounceBehavior(.basedOnSize)
                 }
-                .frame(maxWidth: 300)
+                .frame(maxWidth: typeSize.isAccessibilitySize ? 480 : 300)
                 .padding(.horizontal, ReaderChromeMetrics.horizontalInset)
                 .padding(.top, Spacing.xs)
                 .padding(.bottom, bottomGap)
@@ -66,20 +67,15 @@ struct ReaderMoreMenu: View {
 
     private var card: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            layout {
                 tile(image: "text.alignleft", title: "阅读辅助线", isOn: guideEnabled, action: toggleGuide)
                 ShareLink(item: bookTitle) {
-                    VStack(spacing: Spacing.xs) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 20, weight: .regular))
-                        Text("分享").font(.footnote)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 84)
-                    .contentShape(Rectangle())
+                    tileLabel(image: "square.and.arrow.up", title: "分享")
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.top, typeSize.isAccessibilitySize ? Spacing.md : 0)
             divider
             if guideEnabled {
                 Text("背景调暗")
@@ -89,12 +85,18 @@ struct ReaderMoreMenu: View {
                     .padding(.horizontal, Spacing.md)
                     .padding(.top, Spacing.sm)
                     .accessibilityHidden(true)
-                Picker("背景调暗", selection: $dimming) {
+                let picker = Picker("背景调暗", selection: $dimming) {
                     ForEach(GuideDimming.allCases.reversed(), id: \.self) { level in
                         Text(level.rawValue).tag(level)
                     }
                 }
-                .pickerStyle(.segmented)
+                Group {
+                    if typeSize.isAccessibilitySize {
+                        picker.pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        picker.pickerStyle(.segmented)
+                    }
+                }
                 .accessibilityLabel("背景调暗")
                 .padding(.horizontal, Spacing.md)
                 .frame(minHeight: 50)
@@ -108,6 +110,7 @@ struct ReaderMoreMenu: View {
             menuRow(image: "textformat.size", title: "主题与设置", action: openAppearance)
             divider
             listenRow
+                .padding(.bottom, typeSize.isAccessibilitySize ? Spacing.md : 0)
         }
         .frame(maxWidth: .infinity)
         .background {
@@ -131,19 +134,22 @@ struct ReaderMoreMenu: View {
             .padding(.horizontal, Spacing.md)
     }
 
+    private func tileLabel(image: String, title: String) -> some View {
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(HStackLayout(spacing: Spacing.md)) : AnyLayout(VStackLayout(spacing: Spacing.xs))
+        return layout {
+            Image(systemName: image).font(.system(size: 20)).frame(width: 24)
+            Text(title).font(.footnote)
+            if large { Spacer(minLength: 0) }
+        }
+        .padding(.horizontal, Spacing.md)
+        .frame(maxWidth: .infinity, minHeight: large ? 56 : 84)
+        .contentShape(Rectangle())
+    }
+
     private func tile(image: String, title: String, isOn: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: Spacing.xs) {
-                Image(systemName: isOn ? "checkmark.circle.fill" : image)
-                    .font(.system(size: 20, weight: isOn ? .semibold : .regular))
-                    .symbolRenderingMode(isOn ? .hierarchical : .monochrome)
-                Text(title)
-                    .font(.footnote)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 84)
-            .contentShape(Rectangle())
+            tileLabel(image: isOn ? "checkmark.circle.fill" : image, title: title)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -183,7 +189,7 @@ struct ReaderMoreMenu: View {
             } label: {
                 HStack(spacing: Spacing.md) {
                     Image(systemName: "headphones")
-                        .font(.body)
+                        .font(.system(size: 19))
                         .frame(width: 24)
                     Text("听书").font(.body)
                     Spacer(minLength: 0)
