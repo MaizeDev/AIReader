@@ -33,7 +33,6 @@ struct BookReaderView: View {
     @State var returnPosition: ReaderPosition?
     @State var canGoForward = false
     @State var guideFraction: CGFloat = 0
-    @State var surfaceHeight: CGFloat = 0
     @State var notice: String?
     @State var epubContainer: ReaderEPUBNavigatorContainer?
     @Query var allBookmarks: [ReadingBookmark]

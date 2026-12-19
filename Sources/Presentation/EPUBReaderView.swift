@@ -58,10 +58,10 @@ struct EPUBNavigatorHost: UIViewControllerRepresentable {
 final class ReadiumLocationObserver: NSObject, EPUBNavigatorDelegate {
     var onLocationChange: (Locator) -> Void
     var onError: (String) -> Void
-    var onTap: ((CGFloat, CGFloat) -> Void)?
+    var onTap: ((CGFloat) -> Void)?
 
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
-        onTap?(point.x / max(1, navigator.view.bounds.width), point.y)
+        onTap?(point.x / max(1, navigator.view.bounds.width))
     }
 
     /// 正文与导航栏、播放条之间的最小留白。

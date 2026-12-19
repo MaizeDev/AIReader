@@ -42,21 +42,10 @@ extension BookReaderView {
         canGoForward.toggle()
     }
 
-    var guideHeight: CGFloat { min(surfaceHeight, baseFontSize * fontScale * 1.25 + readerLineSpacing * 0.6) }
+    var guideHeight: CGFloat { baseFontSize * fontScale * 1.25 + readerLineSpacing * 0.6 }
 
-    func handleTap(_ fraction: CGFloat, y: CGFloat) {
+    func handleTap(_ fraction: CGFloat) {
         let side = fraction < 0.22 ? -1 : fraction > 0.78 ? 1 : 0
-        if guideEnabled, !controlsVisible, side == 0, !voiceOver {
-            let travel = max(1, surfaceHeight - guideHeight)
-            let delta = y - (travel * guideFraction + guideHeight / 2)
-            if abs(delta) > guideHeight / 2 {
-                let step = baseFontSize * fontScale * 1.2 + readerLineSpacing
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                    guideFraction = min(1, max(0, guideFraction + (delta > 0 ? step : -step) / travel))
-                }
-                return
-            }
-        }
         if side == 0 || book.format == .pdf || verticalScroll || pageCount == 0 || voiceOver {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { controlsVisible.toggle() }
         } else if let epubNavigator {

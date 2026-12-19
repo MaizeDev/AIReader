@@ -46,19 +46,17 @@ extension BookReaderView {
                     } else {
                         readerContent.contentShape(Rectangle())
                             .simultaneousGesture(SpatialTapGesture().onEnded { event in
-                                handleTap(event.location.x / max(proxy.size.width, 1), y: event.location.y)
+                                handleTap(event.location.x / max(proxy.size.width, 1))
                             })
                     }
                     if guideEnabled {
                         ReaderLineGuide(theme: theme, dimming: dimming,
                                         height: guideHeight, margin: max(Spacing.xs, readerMargin.horizontal - Spacing.sm),
-                                        fraction: $guideFraction)
-                            .onTapGesture { withAnimation(reduceMotion ? nil : .snappy) { controlsVisible.toggle() } }
+                                        topEdge: $guideFraction)
                     }
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { surfaceHeight = $0 }
         }
     }
 
