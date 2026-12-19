@@ -3,6 +3,22 @@ import XCTest
 @testable import AIReader
 
 final class ReaderTypographyRulesTests: XCTestCase {
+    func testFontScaleMovesExactlyOneTickAndStopsAtLimits() {
+        for tick in 8...16 {
+            let scale = Double(tick) / 10
+            XCTAssertEqual(ReaderTypographyRules.steppedFontScale(scale, larger: true), Double(min(tick + 1, 16)) / 10)
+            XCTAssertEqual(ReaderTypographyRules.steppedFontScale(scale, larger: false), Double(max(tick - 1, 8)) / 10)
+        }
+    }
+
+    func testFontScaleRoundTripFromLegacyValue() {
+        var scale = 1.0000000001
+        for _ in 0..<6 { scale = ReaderTypographyRules.steppedFontScale(scale, larger: true) }
+        XCTAssertEqual(scale, 1.6)
+        for _ in 0..<6 { scale = ReaderTypographyRules.steppedFontScale(scale, larger: false) }
+        XCTAssertEqual(scale, 1)
+    }
+
     func testUnknownOrMissingMarginFallsBackToStandard() {
         XCTAssertEqual(ReaderMargin.resolved(nil), .standard)
         XCTAssertEqual(ReaderMargin.resolved(""), .standard)
