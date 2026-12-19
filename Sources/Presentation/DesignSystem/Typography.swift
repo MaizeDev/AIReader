@@ -17,6 +17,10 @@ enum Typography {
         .system(size: size, design: .serif)
     }
 
+    /// Apple Books 的「A / A」字号控件：小号与大号衬线字母并排。
+    static let readerFontStepSmall = Font.system(size: 16, design: .serif)
+    static let readerFontStepLarge = Font.system(size: 23, design: .serif)
+
     /// 正文预览（尚未切句时）。
     static func readerPreview(size: CGFloat) -> Font {
         .system(size: size, design: .serif)

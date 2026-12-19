@@ -13,6 +13,11 @@ final class ReaderPaginationTests: XCTestCase {
         XCTAssertEqual(ReaderProgressBar.target(at: 150, width: 300, count: 1), 0)
     }
 
+    func testProgressNamesEPUBPositionsSeparatelyFromPages() {
+        XCTAssertEqual(ReaderProgressBar.label(for: 2, count: 12, isPosition: true), "位置 3 / 12")
+        XCTAssertEqual(ReaderProgressBar.label(for: 2, count: 12, isPosition: false), "第 3 页，共 12 页")
+    }
+
     private func document(_ texts: [[String]]) -> DocumentIndex {
         let chapters = texts.enumerated().map { number, blocks in
             SourceChapter(title: "第\(number)章", locator: SourceLocator.txtChapter(number),

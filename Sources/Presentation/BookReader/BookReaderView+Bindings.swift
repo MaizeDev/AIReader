@@ -25,7 +25,7 @@ extension BookReaderView {
             get: { theme },
             set: {
                 readerThemeRaw = $0.rawValue
-                applyTypography(of: $0)
+                if book.format != .pdf { applyTypography(of: $0) }
             }
         )
     }
@@ -42,6 +42,27 @@ extension BookReaderView {
         Binding(
             get: { readerMargin.rawValue },
             set: { readerMarginRaw = $0 }
+        )
+    }
+
+    var serifBinding: Binding<Bool> {
+        Binding(
+            get: { serifText },
+            set: { serifText = $0 }
+        )
+    }
+
+    var boldBinding: Binding<Bool> {
+        Binding(
+            get: { boldText },
+            set: { boldText = $0 }
+        )
+    }
+
+    var verticalScrollBinding: Binding<Bool> {
+        Binding(
+            get: { verticalScroll },
+            set: { verticalScroll = $0 }
         )
     }
 
@@ -65,11 +86,6 @@ extension BookReaderView {
         )
     }
 
-    /// 正文底部内边距。`safeAreaInset` 已经为播放条让出空间，这里只补一点视觉缓冲。
-    var textBottomPadding: CGFloat {
-        Spacing.readerBottom + Spacing.sm
-    }
-
     var chapters: [Chapter] {
         index.document?.chapters ?? []
     }
@@ -89,6 +105,24 @@ extension BookReaderView {
         #endif
     }
 
+    /// 仅用于调试验证：`-AIReaderOpenAppearance` 在阅读页加载完成后展开「主题与设置」面板，
+    /// 方便没有 UI 自动化时截图核对面板排版。
+    func openDebugAppearanceIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenAppearance") else { return }
+        isShowingAppearance = true
+        isCustomizingTheme = ProcessInfo.processInfo.arguments.contains("-AIReaderOpenCustomize")
+        #endif
+    }
+
+    /// 仅用于调试验证：`-AIReaderOpenMoreMenu` 直接展开「…」菜单。
+    func openDebugMoreMenuIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenMoreMenu") else { return }
+        isShowingMoreMenu = true
+        #endif
+    }
+
     /// 仅用于调试验证：`-AIReaderOpenContents` 打开当前格式的导航面板
     /// （TXT/EPUB 是目录，PDF 是页码与缩略图），方便没有 UI 自动化时截图。
     func openDebugContentsIfRequested() {
@@ -96,7 +130,7 @@ extension BookReaderView {
         guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenContents") else { return }
         if book.format == .pdf {
             isShowingPDFPages = true
-        } else if !displayContents.isEmpty {
+        } else {
             isShowingContents = true
         }
         #endif

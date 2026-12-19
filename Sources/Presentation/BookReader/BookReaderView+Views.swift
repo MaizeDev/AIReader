@@ -5,36 +5,27 @@ import SwiftUI
 import UIKit
 
 extension BookReaderView {
-    var readingSettingsMenu: some View {
-        Menu {
-            if book.format != .pdf {
-                Section("文字大小") {
-                    Slider(value: fontSizeBinding, in: 0.8...1.6, step: 0.1)
-                        .accessibilityLabel("文字大小")
-                    Text("\(Int(baseFontSize * fontScale)) 点")
-                        .font(.caption)
-                }
-                Section("行距") {
-                    Slider(value: lineSpacingBinding, in: 4...20, step: 1)
-                        .accessibilityLabel("行距")
-                }
-            }
-            if book.format != .epub {
-                Picker("左右留白", selection: marginBinding) {
-                    ForEach(ReaderMargin.allCases) { option in
-                        Text(option.title).tag(option.rawValue)
+    /// 正文区域：满屏铺开，控件浮在它上面，所以正文本身不带任何边框或卡片。
+    var readingSurface: some View {
+        GeometryReader { proxy in
+            ZStack {
+                if let errorMessage {
+                    ContentUnavailableView("无法打开这本书", systemImage: "book.closed", description: Text(errorMessage))
+                } else if isLoading {
+                    ProgressView("正在打开…")
+                } else {
+                    if book.format == .epub {
+                        readerContent
+                    } else {
+                        readerContent
+                            .contentShape(Rectangle())
+                            .simultaneousGesture(SpatialTapGesture().onEnded { event in
+                                handleTap(event.location.x / max(proxy.size.width, 1))
+                            })
                     }
                 }
             }
-            Section("阅读底色") {
-                Picker("阅读底色", selection: themeBinding) {
-                    ForEach(ReaderTheme.allCases) { themeOption in
-                        Text(themeOption.title).tag(themeOption)
-                    }
-                }
-            }
-        } label: {
-            Label("阅读设置", systemImage: "textformat.size")
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
     }
 
@@ -54,7 +45,9 @@ extension BookReaderView {
                 theme: theme,
                 horizontalMargin: readerMargin.horizontal
             )
-            .scrollEdgeEffectStyle(.soft, for: .top)
+            // 上下让出控件区：PDF 是可滚动页面，不预留就会被顶部栏压住、被页码带盖住。
+            .padding(.top, ReaderChromeMetrics.topReserve)
+            .padding(.bottom, ReaderChromeMetrics.bottomReserve)
             .onChange(of: activePDFPageIndex) { _, newValue in
                 let sentenceID = index.firstSentenceIDByPDFPage[newValue]
                 queueProgressSave(ProgressCheckpoint(
@@ -67,7 +60,8 @@ extension BookReaderView {
         case .epub:
             if let epubContainer {
                 EPUBNavigatorHost(container: epubContainer, preferences: epubPreferences)
-                    .scrollEdgeEffectStyle(.soft, for: .top)
+                    .padding(.top, ReaderChromeMetrics.topReserve)
+                    .padding(.bottom, ReaderChromeMetrics.bottomReserve)
             } else {
                 ContentUnavailableView("EPUB 阅读器不可用", systemImage: "book.closed")
             }
@@ -86,12 +80,11 @@ extension BookReaderView {
                         .lineSpacing(readerLineSpacing)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
-                        .padding(.horizontal, readerMargin.horizontal)
-                        .padding(.top, Spacing.readerTop)
-                        .padding(.bottom, textBottomPadding)
+                        .padding(.top, ReaderChromeMetrics.topReserve)
+                        .padding(.bottom, ReaderChromeMetrics.bottomReserve)
                 }
-                .background(theme.background)
-                .scrollEdgeEffectStyle(.soft, for: .top)
+                .scrollIndicators(.hidden)
+                .padding(.horizontal, readerMargin.horizontal)
             } else {
                 ProgressView("正在打开文本…")
             }
@@ -100,17 +93,26 @@ extension BookReaderView {
 
     var textDocumentReader: some View {
         GeometryReader { proxy in
+            let size = CGSize(
+                width: proxy.size.width,
+                height: max(proxy.size.height - ReaderChromeMetrics.topReserve - ReaderChromeMetrics.bottomReserve, 1)
+            )
             let layout = ReaderPagination.Layout(
-                size: proxy.size, fontSize: baseFontSize * fontScale, spacing: readerLineSpacing,
+                size: size, fontSize: baseFontSize * fontScale, spacing: readerLineSpacing,
                 bold: boldText, serif: serifText, indent: indentText
             )
             Group {
                 if let pagination, !pagination.pages.isEmpty {
                     textPages(pagination)
                 } else {
-                    ProgressView("正在分页…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ProgressView("正在分页…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            // 顶部 / 底部功能条直接浮在纸页上，不铺自己的底色；正文按固定让位排版，
+            // 控件显隐时不会重新分页。
+            .padding(.top, ReaderChromeMetrics.topReserve)
+            .padding(.bottom, ReaderChromeMetrics.bottomReserve)
             .task(id: layout) {
                 guard layout != pagination?.layout, layout.size.width > 0, layout.size.height > 0 else { return }
                 if pagination != nil { try? await Task.sleep(for: .milliseconds(160)) }
@@ -129,8 +131,7 @@ extension BookReaderView {
             moveToText(pagination.pages[value].start)
         })
         let pages = ForEach(pagination.pages.indices, id: \.self) { number in
-            ReaderTextPage(text: pageText(pagination.pages[number], layout: pagination.layout))
-                .frame(width: pagination.layout.size.width, height: pagination.layout.size.height)
+            readerPage(number, pagination: pagination)
                 .id(number)
         }
         return ScrollView(verticalScroll ? .vertical : .horizontal) {
@@ -144,5 +145,13 @@ extension BookReaderView {
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: position, anchor: .center)
         .id(verticalScroll)
+    }
+
+    /// 单页版式：只有正文。书名与页码由阅读页的静态浮层负责，页与页之间不再各画一套页眉页脚。
+    @ViewBuilder
+    func readerPage(_ number: Int, pagination: ReaderPagination) -> some View {
+        let layout = pagination.layout
+        ReaderTextPage(text: pageText(pagination.pages[number], layout: layout))
+            .frame(width: layout.size.width, height: layout.size.height)
     }
 }

@@ -1,158 +1,265 @@
 import SwiftUI
 
+// 阅读页浮层：对齐原生 Apple Books —— 正文是一整张圆角纸页，控件只有顶部一条
+// （× / 上下文标题 / 书签）与底部一条（细进度条 + 页码 + 「…」），两条都直接浮在
+// 纸页上，不再各自铺一条背景色带。
 extension BookReaderView {
-    var readerHeader: some View {
+    /// 控件是否可见（VoiceOver 打开时始终可见，否则焦点会被藏起来）。
+    var showsChrome: Bool {
+        controlsVisible || voiceOver || isLoading || errorMessage != nil
+    }
+
+    var readerChrome: some View {
+        VStack(spacing: 0) {
+            readerTopBar
+                .padding(.horizontal, ReaderChromeMetrics.horizontalInset)
+            Spacer(minLength: 0)
+            if !isLoading, errorMessage == nil {
+                readerBottomBar
+                    .padding(.bottom, Spacing.xs)
+            }
+        }
+    }
+
+    // MARK: - 顶部
+
+    var readerTopBar: some View {
         ZStack {
-            Text(headerTitle)
-                .foregroundStyle(theme.secondaryForeground)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1).truncationMode(.middle)
-                .padding(.horizontal, Spacing.minimumTouch + Spacing.sm)
-            HStack {
-                if (controlsVisible && !scrubbing) || errorMessage != nil || isLoading || voiceOver {
-                    Button("关闭阅读", systemImage: "xmark") { dismiss() }
-                }
-                Spacer()
-                if controlsVisible && !scrubbing && errorMessage == nil && !isLoading {
-                    Button {
-                        let adding = currentBookmark == nil
-                        toggleBookmark()
-                        if bookmarkError == nil { notice = adding ? "书签：已添加" : "书签：已移除" }
-                    } label: {
-                        Label(currentBookmark == nil ? "添加书签" : "移除书签",
-                              systemImage: currentBookmark == nil ? "bookmark" : "bookmark.fill")
-                            .foregroundStyle(currentBookmark == nil ? theme.foreground : .red)
-                    }
-                    .disabled(!canAddBookmark)
-                } else if currentBookmark != nil {
-                    Image(systemName: "bookmark.fill").foregroundStyle(.red)
-                        .frame(width: Spacing.minimumTouch).accessibilityLabel("已添加书签")
+            if !isLoading, errorMessage == nil {
+                contextTitle
+                    .padding(.horizontal, ReaderChromeMetrics.button * 2 + Spacing.sm)
+            }
+            HStack(spacing: Spacing.xs) {
+                closeButton
+                Spacer(minLength: 0)
+                if !isLoading, errorMessage == nil {
+                    bookmarkButton
                 }
             }
         }
-        .readerControls()
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(height: ReaderChromeMetrics.topBar)
     }
 
-    var readingSurface: some View {
-        GeometryReader { proxy in
-            ZStack {
-                if let errorMessage {
-                    ContentUnavailableView("无法打开这本书", systemImage: "book.closed", description: Text(errorMessage))
-                } else if isLoading {
-                    ProgressView("正在打开…")
-                } else {
-                    if book.format == .epub {
-                        readerContent
-                    } else {
-                        readerContent.contentShape(Rectangle())
-                            .simultaneousGesture(SpatialTapGesture().onEnded { event in
-                                handleTap(event.location.x / max(proxy.size.width, 1))
-                            })
-                    }
-                    if guideEnabled {
-                        ReaderLineGuide(theme: theme, dimming: dimming,
-                                        height: guideHeight, margin: max(Spacing.xs, readerMargin.horizontal - Spacing.sm),
-                                        topEdge: $guideFraction)
-                    }
-                }
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
+    /// 顶部中间：「本章还剩 N 页」或「书签已添加」这类即时上下文（Apple Books 同款）。
+    var contextTitle: some View {
+        Text(contextTitleText)
+            .font(.headline)
+            .foregroundStyle(notice == nil ? theme.secondaryForeground : theme.foreground)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .multilineTextAlignment(.center)
+            .accessibilityLabel(contextTitleText)
+    }
+
+    var closeButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            Label("关闭阅读", systemImage: "xmark")
         }
+        .readerCircleButton(diameter: ReaderChromeMetrics.button,
+                            tint: theme.foreground,
+                            fill: theme.chromeFill,
+                            ring: theme.chromeRing)
     }
 
-    var readerFooter: some View {
+    var bookmarkButton: some View {
+        Button {
+            let adding = currentBookmark == nil
+            toggleBookmark()
+            if bookmarkError == nil {
+                notice = adding ? "书签已添加" : "书签已移除"
+            }
+        } label: {
+            Label(currentBookmark == nil ? "添加书签" : "移除书签",
+                  systemImage: currentBookmark == nil ? "bookmark" : "bookmark.fill")
+                .foregroundStyle(currentBookmark == nil ? theme.foreground : theme.bookmarkActive)
+        }
+        .disabled(!canAddBookmark)
+        .accessibilityValue(currentBookmark == nil ? "未添加" : "已添加")
+        .readerCircleButton(diameter: ReaderChromeMetrics.button,
+                            tint: theme.foreground,
+                            fill: theme.chromeFill,
+                            ring: theme.chromeRing)
+    }
+
+    // MARK: - 底部
+
+    var readerBottomBar: some View {
         ZStack {
             if pageCount > 0 {
-                if controlsVisible || voiceOver {
-                    ReaderProgressBar(page: currentPage, count: pageCount, title: pageTitle,
-                                      isPosition: book.format == .epub, isScrubbing: $scrubbing, seek: seek)
-                } else {
-                    Text("\(currentPage + 1)").font(.subheadline).foregroundStyle(theme.secondaryForeground)
-                }
+                ReaderProgressBar(
+                    theme: theme,
+                    page: currentPage,
+                    count: pageCount,
+                    title: pageTitle,
+                    isPosition: book.format == .epub,
+                    seek: seek
+                )
+                .padding(.horizontal, ReaderChromeMetrics.moreButton + Spacing.xs)
             } else if isPreparingSpeechContent && book.format == .txt {
-                ProgressView().accessibilityLabel("正在准备全文")
+                ProgressView()
+                    .accessibilityLabel("正在准备全文")
             }
-            if (controlsVisible || voiceOver) && !scrubbing && errorMessage == nil && !isLoading {
-                HStack {
-                    if returnPosition != nil {
-                        Button(canGoForward ? "前往跳转后的位置" : "返回跳转前的位置",
-                               systemImage: canGoForward ? "arrow.uturn.forward" : "arrow.uturn.backward", action: restorePosition)
-                    }
-                    Spacer()
-                    Menu {
-                        readerMenu.labelStyle(.titleAndIcon)
-                    } label: {
-                        Label("更多阅读选项", systemImage: "ellipsis")
-                    }
-                    .menuOrder(.fixed)
+            HStack {
+                if returnPosition != nil {
+                    Button(canGoForward ? "前往跳转后的位置" : "返回跳转前的位置",
+                           systemImage: canGoForward ? "arrow.uturn.forward" : "arrow.uturn.backward",
+                           action: restorePosition)
+                        .readerCircleButton(diameter: ReaderChromeMetrics.button, tint: theme.foreground,
+                                            fill: theme.chromeFill, ring: theme.chromeRing)
                 }
+                Spacer(minLength: 0)
+                moreButton
             }
         }
-        .readerControls()
+        .frame(height: ReaderChromeMetrics.moreButton)
+        .padding(.horizontal, ReaderChromeMetrics.horizontalInset)
     }
 
-    @ViewBuilder var readerMenu: some View {
-        ControlGroup {
-            if guideEnabled {
-                Menu("辅助线", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                    Picker("背景调暗", selection: $dimming) {
-                        ForEach(GuideDimming.allCases, id: \.self) { level in Text(level.rawValue).tag(level) }
-                    }.pickerStyle(.inline)
-                    Button("关闭阅读辅助线") {
-                        guideEnabled = false
-                        notice = "阅读辅助线：已关闭"
-                    }
-                }
-            } else {
-                Button("辅助线", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                    guideEnabled = true
-                    notice = "阅读辅助线：已开启"
-                }
+    var moreButton: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
+                isShowingMoreMenu.toggle()
+                isShowingAppearance = false
             }
-            ShareLink(item: book.displayTitle) { Label("分享", systemImage: "square.and.arrow.up") }
+        } label: {
+            Label("更多阅读选项", systemImage: "ellipsis")
+                .font(.system(size: 18, weight: .bold))
         }
-        .controlGroupStyle(.menu)
-        Section {
-            if book.format == .pdf {
-                Button("页面一览", systemImage: "square.grid.2x2") { isShowingPDFPages = true }
-            } else {
-                Button("目录", systemImage: "book.closed") { isShowingContents = true }
+        .readerCircleButton(diameter: ReaderChromeMetrics.moreButton,
+                            tint: theme.foreground,
+                            fill: theme.chromeFill,
+                            ring: theme.chromeRing)
+        .accessibilityAddTraits(isShowingMoreMenu ? .isSelected : [])
+        .accessibilityValue(isShowingMoreMenu ? "已展开" : "")
+    }
+
+    // MARK: - 外观面板
+
+    var appearancePanel: some View {
+        ReaderAppearancePanel(
+            theme: themeBinding,
+            fontScale: fontSizeBinding,
+            lineSpacing: lineSpacingBinding,
+            marginRaw: marginBinding,
+            serif: serifBinding,
+            bold: boldBinding,
+            verticalScroll: verticalScrollBinding,
+            brightness: $readerBrightness,
+            baseFontSize: baseFontSize,
+            allowsTextLayout: book.format != .pdf,
+            isCustomizing: $isCustomizingTheme,
+            close: closeAppearancePanel
+        )
+    }
+
+    /// 主题与设置面板浮层：正文与顶栏整体压暗，面板从底部盖住底部进度条（原生 Books 的行为）。
+    @ViewBuilder var appearanceOverlay: some View {
+        if isShowingAppearance {
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.20)
+                    .ignoresSafeArea()
+                    .onTapGesture { closeAppearancePanel() }
+                    .accessibilityHidden(true)
+                appearancePanel
+                    .padding(.horizontal, Spacing.xs)
+                    .padding(.bottom, Spacing.xs)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            Button("书签", systemImage: "bookmark") { isShowingBookmarks = true }
-            readingSettingsMenu
         }
-        Section {
-            if !index.isEmpty {
-                Menu("听书", systemImage: "headphones") {
-                    Button("从这里朗读", systemImage: "play.circle", action: startPlaybackFromVisiblePosition)
-                    if playbackController.ownsPlaybackContext(for: book.id) {
-                        if playbackController.isPlaying {
-                            Button("暂停", systemImage: "pause", action: playbackController.pause)
-                        } else if playbackController.isPaused {
-                            Button("继续朗读", systemImage: "play", action: playbackController.resume)
-                        }
-                    }
-                    Button("播放详情", systemImage: "waveform") { isShowingPlaybackDetail = true }
+    }
+
+    func closeAppearancePanel() {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+            isShowingAppearance = false
+            isCustomizingTheme = false
+        }
+    }
+
+    // MARK: - 更多菜单
+
+    @ViewBuilder var guideOverlay: some View {
+        if guideEnabled, !isLoading, errorMessage == nil {
+            ReaderLineGuide(theme: theme, dimming: dimming,
+                            height: guideHeight,
+                            margin: max(Spacing.xs, readerMargin.horizontal - Spacing.sm),
+                            topEdge: $guideFraction)
+                .padding(.top, ReaderChromeMetrics.topReserve)
+                .padding(.bottom, ReaderChromeMetrics.bottomReserve)
+                .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder var moreMenuOverlay: some View {
+        if isShowingMoreMenu && showsChrome {
+            ReaderMoreMenu(
+                theme: theme,
+                guideEnabled: guideEnabled,
+                dimming: $dimming,
+                bookTitle: book.displayTitle,
+                canListen: !index.isEmpty,
+                isPreparingSpeech: isPreparingSpeechContent,
+                speechMessage: speechAvailabilityMessage,
+                transport: playbackController.readerTransportAction(for: book.id),
+                openPDFPages: book.format == .pdf ? {
+                    isShowingMoreMenu = false
+                    isShowingPDFPages = true
+                } : nil,
+                toggleGuide: {
+                    guideEnabled.toggle()
+                    isShowingMoreMenu = false
+                },
+                openContents: {
+                    isShowingMoreMenu = false
+                    isShowingContents = true
+                },
+                openBookmarks: {
+                    isShowingMoreMenu = false
+                    isShowingBookmarks = true
+                },
+                openAppearance: {
+                    isShowingMoreMenu = false
+                    isCustomizingTheme = false
+                    isShowingAppearance = true
+                },
+                startPlayback: {
+                    isShowingMoreMenu = false
+                    startPlaybackFromVisiblePosition()
+                },
+                togglePlayback: { action in
+                    isShowingMoreMenu = false
+                    playbackController.performReaderTransport(action, for: book.id)
+                },
+                openPlaybackDetail: {
+                    isShowingMoreMenu = false
+                    isShowingPlaybackDetail = true
+                },
+                retryParsing: {
+                    isShowingMoreMenu = false
+                    prepareSpeechDocument()
+                },
+                dismiss: {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) { isShowingMoreMenu = false }
                 }
-            } else if isPreparingSpeechContent {
-                Label("正在准备朗读…", systemImage: "hourglass")
-            } else if let speechAvailabilityMessage {
-                Text(speechAvailabilityMessage)
-                Button("重新解析", systemImage: "arrow.clockwise") { prepareSpeechDocument() }
-            }
+            )
+            .zIndex(2)
         }
     }
 }
 
-private extension View {
-    func readerControls() -> some View {
-        self.frame(height: 48)
-            .padding(.horizontal, Spacing.md)
+extension View {
+    /// 阅读页功能层的圆形按钮：原生 Books 的细环浅底圆钮，不用玻璃胶囊。
+    func readerCircleButton(diameter: CGFloat, tint: Color, fill: Color, ring: Color) -> some View {
+        self
             .labelStyle(.iconOnly)
-            .font(.title3.weight(.medium))
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
-            .tint(.primary)
+            .font(.system(size: 17, weight: .semibold))
+            .frame(width: diameter, height: diameter)
+            .foregroundStyle(tint)
+            .background(Circle().fill(fill))
+            .overlay(Circle().strokeBorder(ring, lineWidth: 0.75))
+            .contentShape(Circle())
+            .buttonStyle(.plain)
     }
 }

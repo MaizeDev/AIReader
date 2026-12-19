@@ -45,6 +45,19 @@ extension BookReaderView {
     var guideHeight: CGFloat { baseFontSize * fontScale * 1.25 + readerLineSpacing * 0.6 }
 
     func handleTap(_ fraction: CGFloat) {
+        guard !isLoading, errorMessage == nil else { return }
+        // 菜单 / 面板开着时，点正文先关掉它们（与原生 Books 一致）。
+        if isShowingMoreMenu {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.18)) { isShowingMoreMenu = false }
+            return
+        }
+        if isShowingAppearance {
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+                isShowingAppearance = false
+                isCustomizingTheme = false
+            }
+            return
+        }
         let side = fraction < 0.22 ? -1 : fraction > 0.78 ? 1 : 0
         if side == 0 || book.format == .pdf || verticalScroll || pageCount == 0 || voiceOver {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { controlsVisible.toggle() }
@@ -70,15 +83,29 @@ extension BookReaderView {
         return book.displayTitle
     }
 
-    var headerTitle: String {
-        guard !scrubbing, controlsVisible else { return book.displayTitle }
+    /// 顶部中间的上下文标题：短提示优先，其次「本章还剩 N 页」，
+    /// 再退回章节名或书名（Apple Books 的 “44 pages left in chapter”）。
+    var contextTitleText: String {
         if let notice { return notice }
         if progressError != nil { return "阅读进度暂时无法保存" }
-        if let pagination, let end = pagination.chapterPages[pagination.pages[currentPage].chapter]?.upperBound {
-            return "本章还剩 \(end - currentPage - 1) 页"
+        switch book.format {
+        case .txt:
+            if let pagination, pagination.pages.indices.contains(currentPage) {
+                let chapter = pagination.pages[currentPage].chapter
+                if let range = pagination.chapterPages[chapter] {
+                    // 计法同 Apple Books：含当前页在内的剩余页数。
+                    let left = range.upperBound - currentPage
+                    return "本章还剩 \(left) 页"
+                }
+            }
+            return pageTitle(currentPage)
+        case .pdf:
+            let left = max(0, pageCount - currentPage - 1)
+            return left > 0 ? "还剩 \(left) 页" : "最后一页"
+        case .epub:
+            if let title = visibleEPUBLocation?.title, !title.isEmpty { return title }
+            return pageTitle(currentPage)
         }
-        if book.format == .pdf { return "还剩 \(max(0, pageCount - currentPage - 1)) 页" }
-        return visibleEPUBLocation?.title ?? pageTitle(currentPage)
     }
 
     var pageCount: Int {

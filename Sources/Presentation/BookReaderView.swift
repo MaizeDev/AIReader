@@ -29,16 +29,19 @@ struct BookReaderView: View {
     @AppStorage("reader.guide") var guideEnabled = false
     @AppStorage("reader.guideDim") var dimming = GuideDimming.low
     @State var controlsVisible = true
-    @State var scrubbing = false
     @State var returnPosition: ReaderPosition?
     @State var canGoForward = false
     @State var guideFraction: CGFloat = 0
     @State var notice: String?
+    @State var isShowingAppearance = false
+    @State var isShowingMoreMenu = false
+    @State var isCustomizingTheme = false
+    @State var isShowingBookmarks = false
+    @AppStorage("reader.brightness") var readerBrightness = 1.0
     @State var epubContainer: ReaderEPUBNavigatorContainer?
     @Query var allBookmarks: [ReadingBookmark]
 
     @State var progressWriter = ReadingProgressWriter()
-    @State var isShowingBookmarks = false
     @State var isShowingContents = false
     @State var isShowingPDFPages = false
     @State var isShowingPlaybackDetail = false
@@ -117,16 +120,45 @@ struct BookReaderView: View {
     }
 
     var body: some View {
-        VStack(spacing: Spacing.xs) {
-            readerHeader
-            readingSurface
-            readerFooter
+        ZStack {
+            theme.pageBackdrop.ignoresSafeArea()
+            // 整屏是一张圆角纸页（原生 Books 的纸页观感）：正文与控件都在这张纸页上。
+            RoundedRectangle(cornerRadius: ReaderChromeMetrics.pageCornerRadius, style: .continuous)
+                .fill(theme.background)
+                .ignoresSafeArea()
+                .shadow(color: .black.opacity(0.10), radius: 10, y: 2)
+            ZStack {
+                readingSurface
+                if readerBrightness < 0.999 {
+                    Color.black
+                        .opacity((1 - readerBrightness) * 0.75)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
+                guideOverlay
+                if showsChrome && !isShowingAppearance && !isShowingMoreMenu {
+                    readerChrome
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityHidden(isShowingAppearance || isShowingMoreMenu)
+            .allowsHitTesting(!isShowingAppearance && !isShowingMoreMenu)
+            appearanceOverlay
+                .accessibilityAddTraits(.isModal)
+                .zIndex(3)
+            moreMenuOverlay
+                .accessibilityAddTraits(.isModal)
+                .zIndex(4)
         }
-        .padding(.vertical, Spacing.xxs)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.background.ignoresSafeArea())
+        // Apple Books 阅读时状态栏与 Home 指示条保持可见。
         .toolbarVisibility(.hidden, for: .tabBar, .navigationBar)
         .navigationBarBackButtonHidden()
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsChrome)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: isShowingAppearance)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: isShowingMoreMenu)
         .task(id: notice) {
             guard notice != nil else { return }
             try? await Task.sleep(for: .seconds(1.6))
@@ -209,6 +241,8 @@ struct BookReaderView: View {
             await playbackController.reloadVoices()
             openDebugPlaybackIfRequested()
             openDebugContentsIfRequested()
+            openDebugAppearanceIfRequested()
+            openDebugMoreMenuIfRequested()
         }
     }
 }

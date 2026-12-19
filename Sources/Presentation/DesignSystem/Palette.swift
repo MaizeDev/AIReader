@@ -134,11 +134,11 @@ enum ReaderTheme: String, CaseIterable, Identifiable {
     /// 正文区域的次要文字颜色（页码、提示）。
     var secondaryForeground: Color {
         Color(uiColor: UIColor { traits in
-            if self == .quiet { return UIColor(white: 0.66, alpha: 1) }
-            if self == .calm || self == .focus { return UIColor(white: 0.50, alpha: 1) }
+            if self == .quiet { return UIColor(white: 0.75, alpha: 1) }
+            if self == .calm || self == .focus { return UIColor(white: 0.36, alpha: 1) }
             return traits.userInterfaceStyle == .dark
                 ? UIColor(white: 0.62, alpha: 1)
-                : UIColor(white: 0.542, alpha: 1)
+                : UIColor(white: 0.38, alpha: 1)
         })
     }
 
@@ -275,7 +275,7 @@ enum ReaderTheme: String, CaseIterable, Identifiable {
     var foregroundUIColor: UIColor {
         switch self {
         case .quiet:
-            return UIColor(red: 0.665, green: 0.667, blue: 0.686, alpha: 1)
+            return UIColor(white: 0.84, alpha: 1)
         case .calm:
             return UIColor(red: 0.212, green: 0.173, blue: 0.125, alpha: 1)
         case .focus:
@@ -296,13 +296,13 @@ enum ReaderTheme: String, CaseIterable, Identifiable {
     }
 
     var highlightUIColor: UIColor {
-        switch self {
-        case .original, .paper, .bold, .focus:
+        UIColor { traits in
+            if self.isDarkChrome(traits) {
+                // 浅字不能复用浅色主题的浅绿底；静谧本身比随系统切换的深色纸面更亮。
+                return UIColor(red: 0.22, green: 0.34, blue: 0.28, alpha: 1)
+            }
+            if self == .calm { return UIColor(red: 0.91, green: 0.83, blue: 0.62, alpha: 1) }
             return UIColor(red: 0.82, green: 0.87, blue: 0.76, alpha: 1)
-        case .quiet:
-            return UIColor(red: 0.42, green: 0.48, blue: 0.44, alpha: 1)
-        case .calm:
-            return UIColor(red: 0.91, green: 0.83, blue: 0.62, alpha: 1)
         }
     }
 
