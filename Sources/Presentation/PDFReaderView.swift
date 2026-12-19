@@ -36,7 +36,7 @@ final class PDFContainerView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard bounds.size != lastLayoutSize, bounds.width > 1 else { return }
+        guard bounds.size != lastLayoutSize, bounds.width > 1, bounds.height > 1 else { return }
         lastLayoutSize = bounds.size
         onLayout?()
     }
@@ -75,11 +75,11 @@ struct PDFReaderView: UIViewRepresentable {
         pdfView.document = PDFDocument(url: url)
 
         let coordinator = context.coordinator
+        coordinator.horizontalMargin = horizontalMargin
         coordinator.attach(pdfView)
-        container.onLayout = {
-            context.coordinator.applyLayout(horizontalMargin: horizontalMargin)
+        container.onLayout = { [weak coordinator] in
+            coordinator?.layoutAndNavigate()
         }
-        coordinator.go(to: pageIndex)
         coordinator.applyHighlight(highlight, color: theme.highlightUIColor)
         return container
     }
@@ -92,8 +92,8 @@ struct PDFReaderView: UIViewRepresentable {
             container.backgroundColor = theme.backgroundUIColor
             pdfView.backgroundColor = theme.backgroundUIColor
         }
-        coordinator.applyLayout(horizontalMargin: horizontalMargin)
-        coordinator.go(to: pageIndex)
+        coordinator.horizontalMargin = horizontalMargin
+        coordinator.layoutAndNavigate()
         coordinator.applyHighlight(highlight, color: theme.highlightUIColor)
     }
 
@@ -101,7 +101,8 @@ struct PDFReaderView: UIViewRepresentable {
     final class Coordinator: NSObject {
         var pageIndex: Binding<Int>
         private weak var pdfView: PDFView?
-        private var pageObserver: NSObjectProtocol?
+        var horizontalMargin: CGFloat = 0
+        private var lastPageIndex: Int?
         private var lastHighlightKey: String?
         private var appliedAnnotations: [PDFAnnotation] = []
 
@@ -112,15 +113,25 @@ struct PDFReaderView: UIViewRepresentable {
 
         func attach(_ pdfView: PDFView) {
             self.pdfView = pdfView
-            pageObserver = NotificationCenter.default.addObserver(
-                forName: .PDFViewPageChanged,
-                object: pdfView,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.syncPageIndex()
-                }
-            }
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(pageChanged), name: .PDFViewPageChanged, object: pdfView
+            )
+        }
+
+        @objc nonisolated private func pageChanged() {
+            Task { @MainActor [weak self] in self?.syncPageIndex() }
+        }
+
+        // PDFKit 在零尺寸时也接受跳页，但首次缩放会重置可见页；只在布局完成后定位。
+        func layoutAndNavigate() {
+            guard let pdfView, pdfView.bounds.width > 1, pdfView.bounds.height > 1,
+                  let document = pdfView.document, document.pageCount > 0 else { return }
+            applyLayout(horizontalMargin: horizontalMargin)
+            let target = pageIndex.wrappedValue
+            guard lastPageIndex != target else { return }
+            pdfView.layoutIfNeeded()
+            lastPageIndex = target
+            go(to: target)
         }
 
         /// 上下留一点页间距；左右由阅读设置里的留白决定。
@@ -130,7 +141,7 @@ struct PDFReaderView: UIViewRepresentable {
         ///
         /// 只用 `pageBreakMargins` 控制左右留白，不再叠加 `contentInset`，
         /// 否则可用宽度会被扣两次，页面右侧被裁掉。
-        func applyLayout(horizontalMargin: CGFloat) {
+        private func applyLayout(horizontalMargin: CGFloat) {
             guard let pdfView, let document = pdfView.document, document.pageCount > 0 else { return }
             let side = max(horizontalMargin, 0)
             let insets = UIEdgeInsets(
@@ -160,7 +171,7 @@ struct PDFReaderView: UIViewRepresentable {
             }
         }
 
-        func go(to index: Int) {
+        private func go(to index: Int) {
             guard let pdfView, let document = pdfView.document, document.pageCount > 0 else { return }
             let clamped = min(max(index, 0), document.pageCount - 1)
             if let currentPage = pdfView.currentPage,
@@ -209,7 +220,10 @@ struct PDFReaderView: UIViewRepresentable {
         private func syncPageIndex() {
             guard let pdfView, let page = pdfView.currentPage, let document = pdfView.document else { return }
             let index = document.index(for: page)
-            guard index != pageIndex.wrappedValue else { return }
+            // 旧通知不能覆盖 SwiftUI 刚刚请求、尚未送到 PDFKit 的新位置。
+            guard lastPageIndex == pageIndex.wrappedValue, index != lastPageIndex,
+                  index < document.pageCount else { return }
+            lastPageIndex = index
             pageIndex.wrappedValue = index
         }
     }
