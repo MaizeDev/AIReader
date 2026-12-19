@@ -23,6 +23,25 @@ extension LibraryView {
                     .padding(.bottom, Spacing.lg)
             }
         }
+        .task { removalCleanup = LibraryRemovalCleanup.retry(in: modelContext) }
+        .safeAreaInset(edge: .bottom) {
+            if removalCleanup != .complete {
+                Button(action: retryRemovalCleanup) {
+                    Group {
+                        if case .pending(let count) = removalCleanup {
+                            Text("还有 \(count) 个文件待清理，重试清理")
+                        } else {
+                            Text("无法更新移除清单，重试清理")
+                        }
+                    }
+                    .font(Typography.detailBody)
+                    .frame(maxWidth: .infinity, minHeight: Spacing.minimumTouch)
+                    .contentShape(Rectangle())
+                }
+                .padding(.horizontal, Spacing.screenMargin)
+                .background(Palette.canvas)
+            }
+        }
         .navigationTitle("书架")
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)

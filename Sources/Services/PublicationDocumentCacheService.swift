@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 /// 解析结果缓存。
 ///
@@ -21,7 +22,7 @@ struct PublicationDocumentCacheService: Sendable {
         return entry.document
     }
 
-    func store(_ document: PublicationDocument, sourceURL: URL) throws {
+    func store(_ document: PublicationDocument, sourceURL: URL, in library: ModelContainer) async throws {
         let cacheURL = try cacheFileURL(bookID: document.bookID)
         try FileManager.default.createDirectory(
             at: cacheURL.deletingLastPathComponent(),
@@ -35,7 +36,23 @@ struct PublicationDocumentCacheService: Sendable {
         )
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        try encoder.encode(entry).write(to: cacheURL, options: .atomic)
+        // 整本编码和文件写入留在后台；缓存发布与删书提交在主线程串行，二者之间不可挂起。
+        let temporary = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try encoder.encode(entry).write(to: temporary)
+        try Task.checkCancellation()
+        let id = document.bookID
+        let name = sourceURL.lastPathComponent
+        let original = entry.sourceFingerprint
+        try await MainActor.run {
+            let request = FetchDescriptor<Book>(predicate: #Predicate { $0.id == id && $0.storedFileName == name })
+            guard try ModelContext(library).fetchCount(request) > 0,
+                  try fingerprint(for: sourceURL) == original else { return }
+            // 同一沙盒内原子换名，不把半写文件暴露给打开下一本书的读取任务。
+            guard rename(temporary.path, cacheURL.path) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }
     }
 
     func remove(bookID: UUID) {
@@ -54,7 +71,7 @@ struct PublicationDocumentCacheService: Sendable {
         return base.appending(path: "ParsedDocuments", directoryHint: .isDirectory)
     }
 
-    private func cacheFileURL(bookID: UUID) throws -> URL {
+    func cacheFileURL(bookID: UUID) throws -> URL {
         directoryURL.appending(path: "\(bookID.uuidString).plist")
     }
 

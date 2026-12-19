@@ -3,8 +3,7 @@ import SwiftData
 
 /// 书籍与封面文件的落盘位置。
 ///
-/// 统一放在 Application Support/Books，保证与 SwiftData 记录分离，
-/// 删除书籍时只需要清理这一层。
+/// 统一放在 Application Support/Books，保证与 SwiftData 记录分离。
 enum BookStorage {
     static func directory(createIfNeeded: Bool = false) throws -> URL {
         let base = try FileManager.default.url(
@@ -23,41 +22,38 @@ enum BookStorage {
     static func fileURL(named fileName: String) throws -> URL {
         try directory().appending(path: fileName)
     }
-
-    static func deleteFile(named fileName: String) {
-        guard let url = try? fileURL(named: fileName) else { return }
-        try? FileManager.default.removeItem(at: url)
-    }
 }
-
 
 @MainActor
 enum LibraryRemoval {
-    /// 先一次性提交全部记录，再清理文件，避免逐本保存导致部分删除。
-    static func remove(_ books: [Book], in context: ModelContext) throws {
-        guard !books.isEmpty else { return }
-        let ids = Set(books.map(\.id))
-        let files = books.flatMap { [$0.storedFileName, $0.coverFileName].compactMap { $0 } }
+    /// 只提交已入库的目标记录，不保存或回滚书架上下文中的其他编辑。
+    @discardableResult
+    static func remove(_ books: [Book], in shared: ModelContext) throws -> LibraryRemovalCleanup.Status {
+        guard !books.isEmpty else { return .complete }
+        let context = ModelContext(shared.container)
+        context.autosaveEnabled = false
+        let requested = Set(books.map(\.persistentModelID))
+        let targets = try context.fetch(FetchDescriptor<Book>()).filter { requested.contains($0.persistentModelID) }
+        guard !targets.isEmpty else { return LibraryRemovalCleanup.retry(in: shared) }
+        let ids = Set(targets.map(\.id))
         let progress = try context.fetch(FetchDescriptor<ReadingProgress>())
         let listening = try context.fetch(FetchDescriptor<ListeningProgress>())
         let bookmarks = try context.fetch(FetchDescriptor<ReadingBookmark>())
         let tasks = try context.fetch(FetchDescriptor<ProcessingTask>())
+        let cleanup = try LibraryRemovalCleanup(in: shared.container)
+        try cleanup.prepare(targets)
         do {
             for item in progress where ids.contains(item.bookID) { context.delete(item) }
             for item in listening where ids.contains(item.bookID) { context.delete(item) }
             for item in bookmarks where ids.contains(item.bookID) { context.delete(item) }
             for task in tasks where task.bookID.map(ids.contains) == true { context.delete(task) }
-            for book in books { context.delete(book) }
+            for book in targets { context.delete(book) }
             try context.save()
         } catch {
             context.rollback()
+            try cleanup.cancel()
             throw error
         }
-        for file in files { BookStorage.deleteFile(named: file) }
-        let cache = PublicationDocumentCacheService()
-        for id in ids {
-            cache.remove(bookID: id)
-            try? ReaderHighlightStore(bookID: id).save([])
-        }
+        return LibraryRemovalCleanup.retry(in: shared)
     }
 }

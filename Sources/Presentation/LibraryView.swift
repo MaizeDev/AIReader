@@ -16,6 +16,7 @@ struct LibraryView: View {
     @State var isSelecting = false
     @State var selectionIDs: Set<UUID> = []
     @State var pendingRemoval: [Book] = []
+    @State var removalCleanup: LibraryRemovalCleanup.Status = .complete
     @State var isCreatingSelectionGroup = false
     @State var selectionGroupName = ""
     @State var isImporting = false

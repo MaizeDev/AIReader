@@ -158,8 +158,9 @@ extension BookReaderView {
                     ? "此 PDF 没有可朗读的文字。" : nil
 
                 if !wasCached {
+                    let library = modelContext.container
                     Task.detached(priority: .utility) {
-                        try? cache.store(prepared.document, sourceURL: url)
+                        try? await cache.store(prepared.document, sourceURL: url, in: library)
                     }
                 }
             case .failure(let error):

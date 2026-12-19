@@ -12,14 +12,27 @@ extension LibraryView {
     }
 
     func removeBooks(_ targets: [Book]) {
-        if let active = playbackController.activeBook, targets.contains(where: { $0.id == active.id }) {
-            playbackController.stop()
-        }
+        let removesActiveBook = playbackController.activeBook.map { active in
+            targets.contains { $0.id == active.id }
+        } ?? false
         do {
-            try LibraryRemoval.remove(targets, in: modelContext)
+            removalCleanup = try LibraryRemoval.remove(targets, in: modelContext)
+            if removesActiveBook { playbackController.stop() }
             finishSelection()
         } catch {
             importError = error.localizedDescription
+        }
+    }
+
+    func retryRemovalCleanup() {
+        removalCleanup = LibraryRemovalCleanup.retry(in: modelContext)
+        switch removalCleanup {
+        case .complete:
+            AccessibilityNotification.Announcement("已清理移除书籍的文件").post()
+        case .pending(let count):
+            importError = "仍有 \(count) 个文件未能清理。请稍后重试，不必再次移除书籍。"
+        case .unavailable:
+            importError = "无法读取或更新移除清单。请检查设备存储空间，稍后重试。"
         }
     }
 
