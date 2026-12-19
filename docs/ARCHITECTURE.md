@@ -10,7 +10,7 @@ iPhone 独立完成导入、阅读和基础朗读。Mac 是规划中的可选计
 | 解析 | `PlainTextDocumentService`、`PDFDocumentService`、`ReadiumPublicationService` 提取内容。`PublicationDocumentCacheService` 复用解析结果。`ProcessingTaskStore` 跟踪解析任务。 |
 | 定位 | [PublicationDocument](../Sources/Domain/PublicationDocument.swift) → Chapter → Paragraph → Sentence。[DocumentIndex](../Sources/Domain/DocumentIndex.swift) 建立索引，连接阅读、目录、书签与朗读。 |
 | 阅读 | [BookReaderView](../Sources/Presentation/BookReaderView.swift) 与 `Presentation/BookReader/` 下的扩展组织加载、排版、定位、进度和控制层。视图中已有的保存与任务编排逻辑随对应修复逐步移入服务。 |
-| 播放 | [ReadingPlaybackController](../Sources/Services/ReadingPlaybackController.swift) 负责队列、缓存命中、音频会话和系统控制。[TTSProvider](../Sources/Services/TTSProvider.swift) 接入 Apple 系统合成。离开阅读页可继续播放，独立音频进度仍待实现。 |
+| 播放 | [ReadingPlaybackController](../Sources/Services/ReadingPlaybackController.swift) 负责队列、缓存命中、音频会话和系统控制。[TTSProvider](../Sources/Services/TTSProvider.swift) 接入 Apple 系统合成。离开阅读页可继续播放，续听独立于阅读位置，见 ADR-012。 |
 
 上述文件分布在 `Sources/Domain`、`Sources/Services`、`Sources/Presentation`。新增能力沿用现有边界，翻译、人物分析和远端客户端按需引入协议。
 
@@ -26,7 +26,7 @@ iPhone 独立完成导入、阅读和基础朗读。Mac 是规划中的可选计
 | 位置 | 当前数据与恢复行为 |
 | --- | --- |
 | SwiftData | `Book` 保存书目与文件引用，`ShelfGroup` 保存分组，`ReadingBookmark` 保存书签，`ReadingProgress` 每书一条，`ProcessingTask` 记录任务状态、进度、尝试次数和错误。`ListeningProgress` 单独保存上次听到的句子和来源位置。 |
-| `Application Support/Books` | 导入的书籍副本与封面。原始来源由用户持有。本地未提交的 `ReaderHighlights` 另存 `<bookID>.highlights.json`，采用原子写入。用户标注不可按缓存清除。 |
+| `Application Support/Books` | 导入的书籍副本与封面。原始来源由用户持有。`ReaderHighlightStore` 另存 `<bookID>.highlights.json`，采用原子写入。用户标注不可按缓存清除。 |
 | `Caches/ParsedDocuments` | 可重建的二进制 plist，结合版本、文件大小与修改时间判断有效性。 |
 | `Caches/SentenceAudio` | CAF 与 JSON 元数据，已有读取、写入接口、淘汰与损坏回退。当前生产播放链路没有写入调用。需明确可淘汰缓存与用户选择离线保留的下载之间的边界。 |
 | 用户偏好 | 阅读外观、语速和选声等轻量设置，具体键以源码为准。 |
@@ -51,6 +51,7 @@ iPhone 独立完成导入、阅读和基础朗读。Mac 是规划中的可选计
 | ADR-010 | 已接入 | [批量导入](../Sources/Services/BookImportCommitter.swift) 在同一容器的独立 `ModelContext` 中一次保存，成功后才计入书架。失败只回滚本批，按 UUID 文件名清理 `Books` 内未被引用的副本和封面。`UserDefaults` 的 `library.pendingImportCleanup` 仅保存待清理文件名，下次非空导入重新检查数据库引用并重试。 |
 | ADR-011 | 已接入 | 进度写入使用每书独立且关闭自动保存的上下文，保留待写位置直到显式保存成功。书签使用每次操作独立的上下文，按书和位置防止重复添加，按书和书签 ID 删除。两者均不提交或回滚共享上下文。 |
 | ADR-012 | 已接入 | 按书分开阅读与听书。播放器每次开始一句时存句子 ID、来源和 UTF-16 偏移，旧库不推断听书记录。播放详情优先续听，阅读页显式起播才跟随，手动导航后保留阅读位置。 |
+| ADR-013 | 已接入 | [移除书籍](../Sources/Services/BookStorage.swift)使用独立上下文，先在单一数据库旁原子记录待清理项，再保存删除；失败或中断重试时按数据库和待保存引用复查，只清理本地副本、封面、本书解析结果与高亮，不删共享音频。后台编码完成后，解析缓存仅在书籍和文件仍匹配时与删除串行发布。 |
 
 ## Mac 服务与 API 草案
 
