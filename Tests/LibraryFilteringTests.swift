@@ -338,3 +338,22 @@ extension LibraryFilteringTests {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Book>()), 0)
     }
 }
+
+extension LibraryFilteringTests {
+    func testCleanedSortKeysKeepNumericOrderTiesAndRespondToEdits() {
+        let last = makeBook(title: "北岸 12 (www.example.com)", author: "")
+        let first = makeBook(title: "北岸 2 (www.example.com)", author: "叶岚")
+        let tied = makeBook(title: "北岸 2（作品系列）", author: "叶岚、黄译文")
+        let books = [last, first, tied]
+        func ids(_ sort: LibrarySortOrder, _ query: String = "") -> [UUID] {
+            LibraryFiltering.apply(books: books, searchText: query, formatFilter: .all, sortOrder: sort).map(\.id)
+        }
+        XCTAssertEqual(ids(.title), [first.id, tied.id, last.id])
+        XCTAssertEqual(ids(.author), [first.id, tied.id, last.id])
+        XCTAssertEqual(ids(.title, "黄译文"), [tied.id])
+        last.title = "北岸 1"
+        first.author = ""
+        XCTAssertEqual(ids(.title), [last.id, first.id, tied.id])
+        XCTAssertEqual(ids(.author).first, tied.id)
+    }
+}

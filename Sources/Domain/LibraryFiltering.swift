@@ -116,13 +116,11 @@ enum LibraryFiltering {
             guard groupFilter.matches(book) else { return false }
             guard formatFilter.matches(book.format) else { return false }
             guard !query.isEmpty else { return true }
-            let haystack = [
-                book.displayTitle,
-                book.displayAuthor,
-                book.title,
-                book.author,
-            ]
-            return haystack.contains { $0.localizedStandardContains(query) }
+            if book.title.localizedStandardContains(query) || book.author.localizedStandardContains(query) {
+                return true
+            }
+            let display = book.displayMetadata
+            return display.title.localizedStandardContains(query) || display.author.localizedStandardContains(query)
         }
 
         switch sortOrder {
@@ -146,19 +144,18 @@ enum LibraryFiltering {
             return read + unread
         case .recentlyImported:
             return filtered.sorted { $0.importedAt > $1.importedAt }
-        case .title:
-            return filtered.sorted {
-                $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending
+        case .title, .author:
+            // 比较函数会反复访问同一本书。每次排序只为每本书做一次清洗，不缓存过期元数据。
+            let keyed = filtered.map { book in
+                (book: book, key: sortOrder == .title ? book.displayTitle : book.displayAuthor)
             }
-        case .author:
-            return filtered.sorted { lhs, rhs in
-                let lhsAuthor = lhs.displayAuthor
-                let rhsAuthor = rhs.displayAuthor
-                // 没有作者的书排在最后。
-                if lhsAuthor.isEmpty != rhsAuthor.isEmpty { return !lhsAuthor.isEmpty }
-                if lhsAuthor.isEmpty { return lhs.importedAt > rhs.importedAt }
-                return lhsAuthor.localizedStandardCompare(rhsAuthor) == .orderedAscending
-            }
+            return keyed.sorted { lhs, rhs in
+                if sortOrder == .author {
+                    if lhs.key.isEmpty != rhs.key.isEmpty { return !lhs.key.isEmpty }
+                    if lhs.key.isEmpty { return lhs.book.importedAt > rhs.book.importedAt }
+                }
+                return lhs.key.localizedStandardCompare(rhs.key) == .orderedAscending
+            }.map(\.book)
         }
     }
 
