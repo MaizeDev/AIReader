@@ -44,7 +44,7 @@
 
 ## R3 补测 · PDF 重开后覆盖阅读位置
 
-2026-12-19 真机隔离视图复现，优先于后续体验调整。先分别在已提交版本与本地改版中检查 [PDFReaderView](../Sources/Presentation/PDFReaderView.swift) 的首次布局、跳页和页码回写，尚未确定根因。
+**已完成模拟器回归，待真机复测。** `b734b3e` 让 [PDFReaderView](../Sources/Presentation/PDFReaderView.swift) 在首次有效布局后定位，避免零尺寸跳页后首页通知覆盖原位置。[回归用例](../Tests/PDFReaderRestorationTests.swift) 挂载实际阅读页并重建。
 
 **验收**　四页样本分别跳到第 2 页（图）、第 3 页（文），离页确认保存正确。重建阅读页后不操作，核对 PDFKit 可见页、页码和再次离页后的持久化位置均与目标一致。再验证手动翻页仍可更新进度，不改变独立续听位置。
 
