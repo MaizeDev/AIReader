@@ -36,6 +36,7 @@ struct BookReaderView: View {
     @State var isShowingAppearance = false
     @State var isShowingMoreMenu = false
     @State var isCustomizingTheme = false
+    @State var isShowingSearch = false
     @State var isShowingBookmarks = false
     @AppStorage("reader.brightness") var readerBrightness = 1.0
     @State var epubContainer: ReaderEPUBNavigatorContainer?
@@ -119,6 +120,25 @@ struct BookReaderView: View {
         }
     }
 
+    /// 搜索结果携带原句内的实际命中范围，不再从句首重新查找。
+    func jumpToSentence(_ hit: ReaderSearchHit) {
+        switch book.format {
+        case .txt:
+            guard let anchor = hit.textAnchor(in: index) else { return }
+            rememberPosition()
+            moveToText(anchor)
+        case .pdf:
+            guard let sentence = hit.sentence(in: index),
+                  let page = SourceLocator.pdfPageNumber(from: sentence.sourceLocator) else { return }
+            seek(to: page)
+        case .epub:
+            guard let locator = hit.epubLocator(in: index) else { return }
+            rememberPosition()
+            followsPlayback = false
+            jumpEPUB(to: locator)
+        }
+    }
+
     var body: some View {
         ZStack {
             theme.pageBackdrop.ignoresSafeArea()
@@ -184,6 +204,11 @@ struct BookReaderView: View {
                 ReadingContentsSheet(chapters: chapters, onSelect: jump(to:))
             }
         }
+        .sheet(isPresented: $isShowingSearch) {
+            ReaderSearchSheet(index: index, bookTitle: book.displayTitle,
+                              isPreparing: isPreparingSpeechContent, unavailableReason: speechAvailabilityMessage,
+                              select: jumpToSentence)
+        }
         .alert("本页没有可朗读的文字", isPresented: $showsUnreadablePDFPage) {
             if let next = index.nextReadablePDFPage(after: activePDFPageIndex),
                let sentence = index.firstSentenceIDByPDFPage[next] {
@@ -243,6 +268,7 @@ struct BookReaderView: View {
             openDebugContentsIfRequested()
             openDebugAppearanceIfRequested()
             openDebugMoreMenuIfRequested()
+            openDebugSearchIfRequested()
         }
     }
 }

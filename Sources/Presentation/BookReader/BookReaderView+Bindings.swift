@@ -123,6 +123,14 @@ extension BookReaderView {
         #endif
     }
 
+    /// 仅用于调试验证：`-AIReaderOpenSearch` 直接打开书内搜索。
+    func openDebugSearchIfRequested() {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-AIReaderOpenSearch") else { return }
+        isShowingSearch = true
+        #endif
+    }
+
     /// 仅用于调试验证：`-AIReaderOpenContents` 打开当前格式的导航面板
     /// （TXT/EPUB 是目录，PDF 是页码与缩略图），方便没有 UI 自动化时截图。
     func openDebugContentsIfRequested() {

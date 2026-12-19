@@ -17,6 +17,7 @@ struct ReaderMoreMenu: View {
     let toggleGuide: () -> Void
     let openContents: () -> Void
     let openBookmarks: () -> Void
+    let openSearch: () -> Void
     let openAppearance: () -> Void
     let startPlayback: () -> Void
     let togglePlayback: (ReadingPlaybackController.ReaderTransportAction) -> Void
@@ -106,6 +107,7 @@ struct ReaderMoreMenu: View {
                 menuRow(image: "list.bullet", title: "目录", action: openContents)
             }
             menuRow(image: "bookmark", title: "书签", action: openBookmarks)
+            menuRow(image: "magnifyingglass", title: "搜索书籍", action: openSearch)
             menuRow(image: "textformat.size", title: "主题与设置", action: openAppearance)
             divider
             listenRow
