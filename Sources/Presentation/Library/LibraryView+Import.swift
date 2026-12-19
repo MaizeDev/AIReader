@@ -25,7 +25,7 @@ extension LibraryView {
                 importProgress = (completed, urls.count)
             }
 
-            let report = BookImportCommitter().commit(outcomes, in: modelContext)
+            let report = await BookImportCommitter().commit(outcomes, in: modelContext, checkingLegacyBooks: books)
             importProgress = nil
 
             if report.isSingleOutcome, report.duplicateCount == 1, report.pendingCleanupCount == 0 {

@@ -8,73 +8,141 @@ struct BookImportCommitter {
     var defaults: UserDefaults = .standard
     var removeFile: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
 
+    /// 旧库没有指纹。只在后台比对本次有同等大小副本的旧书，不改写旧记录。
     func commit(
         _ outcomes: [BookBatchImporter.Outcome],
         in sharedContext: ModelContext,
+        checkingLegacyBooks books: [Book]
+    ) async -> ImportReport {
+        let candidates = books.compactMap { $0.contentFingerprint == nil ? $0.storedFileName : nil }
+        let copies = outcomes.compactMap { outcome -> String? in
+            guard case .imported(let metadata) = outcome else { return nil }
+            return metadata.storedFileName
+        }
+        guard !candidates.isEmpty, !copies.isEmpty, let root = try? directory() else {
+            return commit(outcomes, in: sharedContext)
+        }
+        let legacy = await Task.detached(priority: .userInitiated) { () -> [String: String] in
+            guard (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return [:] }
+            func size(_ name: String) -> Int? {
+                guard Self.isCopyName(name),
+                      let values = try? root.appending(component: name).resourceValues(
+                        forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+                      ), values.isRegularFile == true, values.isSymbolicLink == false else { return nil }
+                return values.fileSize
+            }
+            let sizes = Set(copies.compactMap(size))
+            var matches: [String: String] = [:]
+            for name in Set(candidates) {
+                guard let bytes = size(name), sizes.contains(bytes) else { continue }
+                matches[name] = try? BookFingerprint.make(for: root.appending(component: name))
+            }
+            return matches
+        }.value
+        return commit(outcomes, in: sharedContext, legacyFingerprints: legacy)
+    }
+
+    func commit(
+        _ outcomes: [BookBatchImporter.Outcome],
+        in sharedContext: ModelContext,
+        legacyFingerprints: [String: String] = [:],
         save: (ModelContext) throws -> Void = { try $0.save() }
     ) -> ImportReport {
         guard !outcomes.isEmpty else { return ImportReport() }
         let batch = ModelContext(sharedContext.container)
-        var copies: Set<String> = []
-        for case .imported(let metadata) in outcomes {
-            batch.insert(Book(
-                title: metadata.title,
-                author: metadata.author,
-                format: metadata.format,
-                storedFileName: metadata.storedFileName,
-                coverFileName: metadata.coverFileName,
-                pageCount: metadata.pageCount,
-                contentFingerprint: metadata.contentFingerprint
-            ))
-            copies.insert(metadata.storedFileName)
-            if let cover = metadata.coverFileName { copies.insert(cover) }
-        }
-
+        var confirmed = Set<String>()
+        var discarded = Set<String>()
+        var checked = outcomes
         var saveFailure: String?
         do {
+            // 解析期间另一批可能已经提交。这里到保存之间不挂起，也不读取共享上下文的待保存编辑。
+            var request = FetchDescriptor<Book>()
+            request.propertiesToFetch = [\.contentFingerprint]
+            if !legacyFingerprints.isEmpty { request.propertiesToFetch.append(\.storedFileName) }
+            confirmed = Set(try batch.fetch(request).compactMap { book in
+                book.contentFingerprint ?? (legacyFingerprints.isEmpty ? nil : legacyFingerprints[book.storedFileName])
+            })
+            var known = confirmed
+            for (index, outcome) in outcomes.enumerated() {
+                guard case .imported(let metadata) = outcome else { continue }
+                if let fingerprint = metadata.contentFingerprint, !known.insert(fingerprint).inserted {
+                    checked[index] = .duplicate(title: metadata.title, fingerprint: fingerprint)
+                    discarded.formUnion(metadata.copyNames)
+                    continue
+                }
+                batch.insert(Book(
+                    title: metadata.title,
+                    author: metadata.author,
+                    format: metadata.format,
+                    storedFileName: metadata.storedFileName,
+                    coverFileName: metadata.coverFileName,
+                    pageCount: metadata.pageCount,
+                    contentFingerprint: metadata.contentFingerprint
+                ))
+            }
             if batch.hasChanges { try save(batch) }
+            confirmed = known
         } catch {
             batch.rollback()
             saveFailure = "保存失败：\(error.localizedDescription)"
         }
 
         var report = ImportReport()
-        report.pendingCleanupCount = cleanUp(saveFailure == nil ? [] : copies, in: batch)
-        for outcome in outcomes {
+        for outcome in checked {
             switch outcome {
             case .imported(let metadata):
                 if let saveFailure {
+                    discarded.formUnion(metadata.copyNames)
                     report.append(.failed(fileName: metadata.title, reason: saveFailure))
                 } else {
                     report.append(.imported(title: metadata.title))
                 }
-            case .duplicate(let title):
-                report.append(.duplicate(title: title))
+            case .duplicate(let title, let fingerprint):
+                // 同批占用指纹的那本可能解析或保存失败，不能据此声称书已在架上。
+                if let fingerprint, !confirmed.contains(fingerprint) {
+                    report.append(.failed(fileName: title, reason: saveFailure ?? "相同内容的书籍未入库，请重新导入。"))
+                } else {
+                    report.append(.duplicate(title: title))
+                }
             case .failed(let fileName, let reason):
                 report.append(.failed(fileName: fileName, reason: reason))
             }
         }
+        report.pendingCleanupCount = cleanUp(discarded, in: batch, shared: sharedContext)
         return report
     }
 
-    /// 只重试失败批次交出的副本。即使上次清理中断，也要重新核对数据库引用。
-    private func cleanUp(_ copies: Set<String>, in context: ModelContext) -> Int {
-        let key = "library.pendingImportCleanup"
-        var pending = Set(defaults.stringArray(forKey: key) ?? []).union(copies)
+    private static let cleanupKey = "library.pendingImportCleanup"
+
+    /// 复制、去重或解析失败时还没有提交结果，先登记未能删除的临时文件。
+    static func recordPendingCleanup(_ name: String, in defaults: UserDefaults) {
+        guard isCopyName(name) else { return }
+        var pending = Set(defaults.stringArray(forKey: cleanupKey) ?? [])
+        pending.insert(name)
+        defaults.set(Array(pending), forKey: cleanupKey)
+    }
+
+    /// 只清理未入库的副本。即使上次清理中断，也要重新核对数据库引用。
+    private func cleanUp(_ copies: Set<String>, in context: ModelContext, shared: ModelContext) -> Int {
+        var pending = Set(defaults.stringArray(forKey: Self.cleanupKey) ?? []).union(copies)
         guard !pending.isEmpty else { return 0 }
         pending = pending.filter(Self.isCopyName)
         // 查询失败时保留待清理项，不猜测哪些文件仍被书架使用。
         if let books = try? context.fetch(FetchDescriptor<Book>()),
            let root = try? directory(),
            (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false {
-            for book in books {
-                pending.remove(book.storedFileName)
-                if let cover = book.coverFileName { pending.remove(cover) }
+            // 同一文件的大小写别名也视为在用。已保存引用可以出队；待保存引用仍需等下一次核对。
+            func names(_ books: [Book]) -> Set<String> {
+                Set(books.flatMap { [$0.storedFileName, $0.coverFileName].compactMap { $0?.lowercased() } })
             }
-            for name in pending {
+            let stored = names(books)
+            let editing = names((shared.insertedModelsArray + shared.changedModelsArray).compactMap { $0 as? Book })
+            pending = pending.filter { !stored.contains($0.lowercased()) }
+            for name in pending where !editing.contains(name.lowercased()) {
                 let url = root.appending(component: name)
                 do {
-                    guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+                    let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                    guard values.isRegularFile == true, values.isSymbolicLink == false else { continue }
                     try removeFile(url)
                     pending.remove(name)
                 } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
@@ -84,14 +152,18 @@ struct BookImportCommitter {
                 }
             }
         }
-        defaults.set(Array(pending), forKey: key)
+        defaults.set(Array(pending), forKey: Self.cleanupKey)
         return pending.count
     }
 
     /// 与 BookImportService 和 BookCoverService 生成的 UUID 文件名一致，不接受路径。
-    private static func isCopyName(_ name: String) -> Bool {
+    nonisolated private static func isCopyName(_ name: String) -> Bool {
         let parts = name.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 2, UUID(uuidString: String(parts[0]))?.uuidString == String(parts[0]) else { return false }
         return parts[1] == "jpg" || BookFormat(rawValue: String(parts[1])) != nil
     }
+}
+
+private extension ImportedBookMetadata {
+    var copyNames: [String] { [storedFileName, coverFileName].compactMap { $0 } }
 }

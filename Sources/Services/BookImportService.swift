@@ -38,6 +38,7 @@ struct StagedImport: Sendable {
 @MainActor
 struct BookImportService {
     private let coverService = BookCoverService()
+    var defaults: UserDefaults = .standard
 
     func contentFingerprint(for sourceURL: URL) async throws -> String {
         let hasAccess = sourceURL.startAccessingSecurityScopedResource()
@@ -83,20 +84,28 @@ struct BookImportService {
                 fingerprint: fingerprint
             )
         } catch {
-            try? FileManager.default.removeItem(at: destinationURL)
+            removeCopy(at: destinationURL)
             throw error
         }
     }
 
     /// 发现重复时丢掉已复制的文件。
     func discard(_ staged: StagedImport) {
-        try? FileManager.default.removeItem(at: staged.destinationURL)
+        removeCopy(at: staged.destinationURL)
+    }
+
+    private func removeCopy(at url: URL) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
+            return
+        } catch {
+            BookImportCommitter.recordPendingCleanup(url.lastPathComponent, in: defaults)
+        }
     }
 
     /// 第二步：读取书名、作者、封面。失败时会清理已复制的文件。
     func finish(_ staged: StagedImport) async throws -> ImportedBookMetadata {
-        let fileManager = FileManager.default
-        let booksDirectory = try BookStorage.directory(createIfNeeded: true)
         let destinationURL = staged.destinationURL
         let sourceURL = staged.sourceURL
 
@@ -108,8 +117,8 @@ struct BookImportService {
         var importCompleted = false
         defer {
             if !importCompleted {
-                try? fileManager.removeItem(at: destinationURL)
-                if let generatedCoverURL { try? fileManager.removeItem(at: generatedCoverURL) }
+                removeCopy(at: destinationURL)
+                if let generatedCoverURL { removeCopy(at: generatedCoverURL) }
             }
         }
 
@@ -143,7 +152,7 @@ struct BookImportService {
             author = metadata.authors.joined(separator: "、")
             if let data = metadata.coverJPEG {
                 let filename = "\(UUID().uuidString).jpg"
-                let destinationCoverURL = booksDirectory.appending(path: filename)
+                let destinationCoverURL = try BookStorage.fileURL(named: filename)
                 try data.write(to: destinationCoverURL, options: .atomic)
                 generatedCoverURL = destinationCoverURL
                 coverFileName = filename

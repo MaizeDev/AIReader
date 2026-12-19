@@ -119,6 +119,34 @@ final class BookImportCommitterTests: XCTestCase {
         XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<Book>()), 3)
     }
 
+    func testPendingCleanupProtectsUnsavedEditsAndCaseVariantsOfExistingReferences() throws {
+        let fixture = try Fixture()
+        defer { try? fixture.tearDown() }
+        let service = BookImportCommitter(directory: { fixture.directory }, defaults: fixture.defaults)
+        let pending = "\(UUID()).txt"
+        let original = fixture.existing.storedFileName
+        let url = fixture.directory.appending(component: pending)
+        try Data([42]).write(to: url)
+        let seed = ModelContext(fixture.container)
+        seed.insert(Book(title: "旧路径", format: .txt, storedFileName: pending.lowercased()))
+        try seed.save()
+        let inserted = Book(title: "待保存", format: .txt, storedFileName: fixture.unrelated)
+        fixture.context.insert(inserted)
+        fixture.existing.coverFileName = "\(UUID()).jpg"
+        let edited = try XCTUnwrap(fixture.existing.coverFileName)
+        try Data([12]).write(to: fixture.directory.appending(component: edited))
+        let before = try fixture.files()
+        for name in [pending, original, edited, fixture.unrelated] {
+            BookImportCommitter.recordPendingCleanup(name, in: fixture.defaults)
+        }
+        let result = service.commit([.duplicate(title: "旧书")], in: fixture.context)
+        XCTAssertEqual(try fixture.files(), before)
+        XCTAssertEqual(result.pendingCleanupCount, 2, "尚未保存的引用应暂缓到下次重试")
+        fixture.context.rollback()
+        XCTAssertEqual(service.commit([.duplicate(title: "旧书")], in: fixture.context).pendingCleanupCount, 0)
+        XCTAssertEqual(try fixture.files(), before.subtracting([edited, fixture.unrelated]))
+    }
+
     func testCleanupRejectsPathsAndSkipsReferencedFiles() throws {
         let fixture = try Fixture()
         defer { try? fixture.tearDown() }
@@ -186,6 +214,97 @@ final class BookImportCommitterTests: XCTestCase {
         let verification = ModelContext(fixture.container)
         XCTAssertEqual(try verification.fetchCount(FetchDescriptor<Book>()), 3)
         for url in urls { XCTAssertEqual(try Data(contentsOf: url), Data(url.lastPathComponent.utf8)) }
+    }
+
+    func testOverlappingBatchesRecheckFingerprintBeforeSavingAndDiscardOnlyLaterCopy() async throws {
+        let fixture = try Fixture()
+        defer { try? fixture.tearDown() }
+        let url = fixture.directory.appending(path: "重叠.txt")
+        let data = Data("两批选择同一个文件".utf8)
+        try data.write(to: url)
+        let importer = BookBatchImporter()
+        // 两批都在第一批提交前取得同一份书架快照。
+        let first = await importer.run(urls: [url], knownFingerprints: ["old"]) { _ in }
+        let second = await importer.run(urls: [url], knownFingerprints: ["old"]) { _ in }
+        guard case .imported(let a) = first.first, case .imported(let b) = second.first else { return XCTFail() }
+        let kept = try BookStorage.fileURL(named: a.storedFileName)
+        let discarded = try BookStorage.fileURL(named: b.storedFileName)
+        defer {
+            try? FileManager.default.removeItem(at: kept)
+            try? FileManager.default.removeItem(at: discarded)
+        }
+        let service = BookImportCommitter(defaults: fixture.defaults)
+        XCTAssertEqual(service.commit(first, in: fixture.context).importedCount, 1)
+        let report = service.commit(second, in: fixture.context) { context in
+            XCTFail("不应重复保存同一本书")
+            try context.save()
+        }
+        XCTAssertEqual(report.results, [.duplicate(title: "重叠")])
+        let books = try ModelContext(fixture.container).fetch(FetchDescriptor<Book>())
+        XCTAssertEqual(books.filter { $0.contentFingerprint == a.contentFingerprint }.map(\.storedFileName),
+                       [a.storedFileName])
+        XCTAssertEqual(try Data(contentsOf: url), data)
+        XCTAssertEqual(try Data(contentsOf: kept), data)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: discarded.path))
+    }
+
+    func testUnsavedBatchDoesNotReportItsOwnDuplicateAsAlreadyOnShelf() async throws {
+        let fixture = try Fixture()
+        defer { try? fixture.tearDown() }
+        let urls = ["甲.txt", "乙.txt"].map { fixture.directory.appending(path: $0) }
+        for url in urls { try Data("相同内容".utf8).write(to: url) }
+        let service = BookImportCommitter(defaults: fixture.defaults)
+        let batch = await BookBatchImporter().run(urls: urls, knownFingerprints: ["old"]) { _ in }
+        let report = service.commit(batch, in: fixture.context) { _ in throw CocoaError(.fileWriteOutOfSpace) }
+        XCTAssertEqual(report.duplicateCount, 0)
+        XCTAssertEqual(report.failureCount, 2)
+        XCTAssertEqual(report.results.map(\.displayName), ["甲", "乙"])
+        XCTAssertEqual(try ModelContext(fixture.container).fetchCount(FetchDescriptor<Book>()), 1)
+        let retry = await BookBatchImporter().run(urls: urls, knownFingerprints: ["old"]) { _ in }
+        defer {
+            for case .imported(let metadata) in retry {
+                try? FileManager.default.removeItem(at: BookStorage.fileURL(named: metadata.storedFileName))
+            }
+        }
+        let success = service.commit(retry, in: fixture.context)
+        XCTAssertEqual(success.importedCount, 1)
+        XCTAssertEqual(success.duplicateCount, 1)
+        XCTAssertEqual(success.results.map(\.displayName), ["甲", "乙"])
+    }
+
+    func testLateDuplicateCoverCleanupRetriesIndependentlyOfNewBooksAndLegacyRows() throws {
+        let fixture = try Fixture()
+        defer { try? fixture.tearDown() }
+        let seed = ModelContext(fixture.container)
+        seed.insert(Book(title: "旧版本", format: .txt, storedFileName: fixture.unrelated))
+        try seed.save()
+        let service = BookImportCommitter(directory: { fixture.directory }, defaults: fixture.defaults)
+        let first = try fixture.mixedBatch()
+        guard case .imported(let kept) = first[0] else { return XCTFail() }
+        XCTAssertEqual(service.commit([first[0]], in: fixture.context).importedCount, 1)
+        let before = try fixture.files()
+        let later = try fixture.mixedBatch()
+        guard case .imported(let pdf) = later[0], case .imported(let txt) = later[3] else { return XCTFail() }
+        let cover = try XCTUnwrap(pdf.coverFileName)
+        let failing = BookImportCommitter(directory: { fixture.directory }, defaults: fixture.defaults) { url in
+            if url.lastPathComponent == cover { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.removeItem(at: url)
+        }
+        let report = failing.commit(later, in: fixture.context)
+        XCTAssertEqual(report.results, [
+            .duplicate(title: "甲"), .duplicate(title: "旧书"),
+            .failed(fileName: "损坏.pdf", reason: "解析失败"), .imported(title: "乙")
+        ])
+        XCTAssertEqual(report.pendingCleanupCount, 1)
+        XCTAssertEqual(try fixture.files(), before.union([cover, txt.storedFileName]))
+        let retry = service.commit([.duplicate(title: "甲")], in: fixture.context)
+        XCTAssertEqual(retry.pendingCleanupCount, 0)
+        XCTAssertEqual(try fixture.files(), before.union([txt.storedFileName]))
+        let books = try ModelContext(fixture.container).fetch(FetchDescriptor<Book>())
+        XCTAssertEqual(books.filter { $0.contentFingerprint == nil }.map(\.storedFileName), [fixture.unrelated])
+        XCTAssertEqual(books.filter { $0.contentFingerprint == "a" }.map(\.storedFileName), [kept.storedFileName])
+        XCTAssertEqual(fixture.existing.title, "未保存的修改")
+        XCTAssertTrue(fixture.context.hasChanges)
     }
 
     func testEmptyDuplicateAndParseFailuresDoNotSave() throws {

@@ -12,7 +12,7 @@ struct BookBatchImporter {
 
     enum Outcome: Sendable {
         case imported(ImportedBookMetadata)
-        case duplicate(title: String)
+        case duplicate(title: String, fingerprint: String? = nil)
         case failed(fileName: String, reason: String)
     }
 
@@ -98,7 +98,7 @@ struct BookBatchImporter {
                 // 检查和登记之间没有 await，同一时刻只有一本能占用这个指纹。
                 if known.contains(fingerprint) {
                     service.discard(staged)
-                    return .duplicate(title: url.deletingPathExtension().lastPathComponent)
+                    return .duplicate(title: url.deletingPathExtension().lastPathComponent, fingerprint: fingerprint)
                 }
                 known.insert(fingerprint)
             }
