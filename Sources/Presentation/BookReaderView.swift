@@ -18,10 +18,10 @@ struct BookReaderView: View {
     @Environment(\.scenePhase) var scenePhase
     @Bindable var book: Book
     @AppStorage("reader.fontScale") var fontScale = 1.0
-    @AppStorage("reader.lineSpacing") var readerLineSpacing = 9.0
-    @AppStorage("reader.margin") var readerMarginRaw = ReaderMargin.wide.rawValue
+    @AppStorage("reader.lineSpacing") var readerLineSpacing = ReaderTheme.paper.prefersLineSpacing
+    @AppStorage("reader.margin") var readerMarginRaw = ReaderMargin.default.rawValue
     @AppStorage("reader.theme") var readerThemeRaw = ReaderTheme.paper.rawValue
-    @ScaledMetric(relativeTo: .body) var baseFontSize = 24.0
+    @ScaledMetric(relativeTo: .body) var baseFontSize = 22.0
     @AppStorage("reader.bold") var boldText = false
     @AppStorage("reader.serif") var serifText = false
     @AppStorage("reader.indent") var indentText = true

@@ -170,13 +170,13 @@ enum ReaderTheme: String, CaseIterable, Identifiable {
     /// 「自定义」页可以把它们覆盖掉，用户显式改过的值优先。
     var prefersSerif: Bool {
         switch self {
-        case .original, .paper, .calm, .focus: true
-        case .quiet, .bold: false
+        case .original, .calm, .focus: true
+        case .quiet, .paper, .bold: false
         }
     }
 
     var prefersBold: Bool { self == .bold }
-    var prefersLineSpacing: Double { self == .quiet ? 12 : 9 }
+    var prefersLineSpacing: Double { self == .quiet ? 12 : 8 }
 
     /// 阅读页功能层（外观面板、进度条背板）的底色。
     ///

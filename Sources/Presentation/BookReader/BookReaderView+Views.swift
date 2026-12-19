@@ -96,7 +96,15 @@ extension BookReaderView {
             )
             Group {
                 if let pagination, !pagination.pages.isEmpty {
-                    textPages(pagination)
+                    if pagination.layout.size == layout.size {
+                        textPages(pagination)
+                    } else {
+                        // 旋转或改变边距时，不能让旧窄页在新滚动区域中并排出现、回写错误位置。
+                        readerPage(currentPage, pagination: pagination)
+                            .frame(width: size.width, height: size.height, alignment: .topLeading)
+                            .clipped()
+                            .allowsHitTesting(false)
+                    }
                 } else {
                     ProgressView("正在分页…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -120,7 +128,8 @@ extension BookReaderView {
 
     func textPages(_ pagination: ReaderPagination) -> some View {
         let position = Binding<Int?>(get: { currentPage }, set: { value in
-            guard let value, value != currentPage, pagination.pages.indices.contains(value) else { return }
+            guard pagination.id == self.pagination?.id, let value, value != currentPage,
+                  pagination.pages.indices.contains(value) else { return }
             moveToText(pagination.pages[value].start)
         })
         let pages = ForEach(pagination.pages.indices, id: \.self) { number in
@@ -137,6 +146,7 @@ extension BookReaderView {
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: position, anchor: .center)
+        .id(pagination.id)
         .id(verticalScroll)
     }
 

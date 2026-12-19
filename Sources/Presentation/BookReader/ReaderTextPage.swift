@@ -51,17 +51,27 @@ struct ReaderTextPage: UIViewRepresentable {
 
 extension BookReaderView {
     func pageText(_ page: ReaderPagination.Page, layout: ReaderPagination.Layout) -> NSAttributedString {
+        page.attributedText(in: index, layout: layout, theme: theme, highlights: highlights,
+                            active: playbackController.activeSentenceID)
+    }
+}
+
+extension ReaderPagination.Page {
+    @MainActor
+    func attributedText(in index: DocumentIndex, layout: ReaderPagination.Layout, theme: ReaderTheme,
+                        highlights: [ReaderHighlight] = [], active: UUID? = nil) -> NSAttributedString {
         let result = NSMutableAttributedString()
-        let active = playbackController.activeSentenceID
         let activeParagraph = active.flatMap { index.location(of: $0)?.paragraphIndex }
-        for id in page.start.paragraph...page.end.paragraph {
+        let chapterInfo = index.document?.chapters[chapter]
+        for id in start.paragraph...end.paragraph {
+            let heading = chapterInfo.map { ReaderPagination.isHeading(id, chapter: $0, index: index) } ?? false
             let paragraph = index.paragraphs[id]
             let text = paragraph.originalText as NSString
-            let range = page.range(in: id, length: text.length)
+            let range = self.range(in: id, length: text.length)
             let segment = NSMutableAttributedString(
-                string: text.substring(with: range) + (id == page.end.paragraph ? "" : "\n"),
-                attributes: [.font: layout.font, .foregroundColor: theme.foregroundUIColor,
-                             .paragraphStyle: layout.style(continuation: range.location != 0)]
+                string: text.substring(with: range) + (id == end.paragraph ? "" : "\n"),
+                attributes: [.font: heading ? layout.headingFont : layout.font, .foregroundColor: theme.foregroundUIColor,
+                             .paragraphStyle: layout.style(continuation: range.location != 0, heading: heading)]
             )
             for mark in highlights {
                 guard case .text(let span) = mark.location,

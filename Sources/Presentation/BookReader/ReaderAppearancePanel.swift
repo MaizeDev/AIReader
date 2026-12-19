@@ -337,7 +337,7 @@ struct ReaderAppearancePanel: View {
                 theme = .original
                 fontScale = 1.0
                 lineSpacing = ReaderTheme.original.prefersLineSpacing
-                marginRaw = ReaderMargin.wide.rawValue
+                marginRaw = ReaderMargin.default.rawValue
                 serif = ReaderTheme.original.prefersSerif
                 bold = false
                 verticalScroll = false

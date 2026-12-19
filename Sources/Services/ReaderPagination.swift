@@ -50,18 +50,35 @@ struct ReaderPagination: Sendable {
             return UIFont(descriptor: descriptor, size: fontSize)
         }
 
-        func style(continuation: Bool, measuring: Bool = false) -> NSParagraphStyle {
+        var headingFont: UIFont {
+            // 章名仍属于原文。只改变原有段落的字形，不插入重复标题或空行。
+            UIFont.systemFont(ofSize: fontSize * 1.22, weight: bold ? .bold : .semibold)
+        }
+
+        func paragraphGap(heading: Bool) -> CGFloat {
+            heading ? 16 : 3
+        }
+
+        func style(continuation: Bool, heading: Bool = false, measuring: Bool = false) -> NSParagraphStyle {
             let style = NSMutableParagraphStyle()
             if !measuring {
                 style.lineSpacing = spacing
-                // TextKit 的行距已包含换段处的间距，再加段后距会把最后一行推到页外。
+                style.paragraphSpacing = paragraphGap(heading: heading)
             }
-            style.alignment = .justified
-            if indent && !continuation { style.firstLineHeadIndent = min(fontSize * 2, size.width / 3) }
+            // 保留中文避头尾规则，不拉开数字、外文和标点来强行填满一行。
+            style.alignment = .natural
+            if indent && !heading && !continuation { style.firstLineHeadIndent = min(fontSize * 2, size.width / 3) }
             return style
         }
     }
 
+    static func isHeading(_ id: Int, chapter: Chapter, index: DocumentIndex) -> Bool {
+        id == index.firstParagraphIndex(ofChapter: chapter.id)
+            && chapter.title == index.paragraphs[id].originalText
+            && PlainTextDocumentService.isChapterHeadingText(chapter.title)
+    }
+
+    let id = UUID()
     let layout: Layout
     var pages: [Page] = []
     var chapterPages: [Int: Range<Int>] = [:]
@@ -88,37 +105,77 @@ struct ReaderPagination: Sendable {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: layout.font, .paragraphStyle: layout.style(continuation: false, measuring: true),
         ]
+        let headingAttributes: [NSAttributedString.Key: Any] = [
+            .font: layout.headingFont, .paragraphStyle: layout.style(continuation: false, heading: true, measuring: true),
+        ]
         for (chapterIndex, chapter) in (index.document?.chapters ?? []).enumerated() {
             guard let paragraphs = index.paragraphRangeByChapterID[chapter.id] else { continue }
             let firstPage = result.pages.count
             var used: CGFloat = 0
+            var gap: CGFloat = 0
             for id in paragraphs {
                 try Task.checkCancellation()
                 try autoreleasepool {
-                    let text = index.paragraphs[id].originalText
-                    storage.setAttributedString(NSAttributedString(string: text, attributes: attributes))
+                    let heading = isHeading(id, chapter: chapter, index: index)
+                    storage.setAttributedString(NSAttributedString(string: index.paragraphs[id].originalText,
+                                                                    attributes: heading ? headingAttributes : attributes))
                     let count = manager.numberOfGlyphs
                     var glyph = 0
+                    var lines: [Line] = []
                     while glyph < count {
                         try Task.checkCancellation()
                         var line = NSRange()
                         let rect = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
                         guard line.length > 0 else { break }
                         let chars = manager.characterRange(forGlyphRange: line, actualGlyphRange: nil)
-                        let end = TextAnchor(id, offset: NSMaxRange(chars))
-                        if used == 0 || used + layout.spacing + rect.height > layout.size.height {
-                            result.pages.append(Page(chapter: chapterIndex, start: TextAnchor(id, offset: chars.location), end: end))
-                            used = rect.height
-                        } else {
-                            result.pages[result.pages.count - 1].end = end
-                            used += rect.height + layout.spacing
-                        }
+                        lines.append(Line(range: chars, height: rect.height))
                         glyph = NSMaxRange(line)
                     }
+                    result.place(lines, in: id, chapter: chapterIndex, used: &used, gap: gap)
+                    gap = layout.paragraphGap(heading: heading)
                 }
             }
             if firstPage < result.pages.count { result.chapterPages[chapterIndex] = firstPage..<result.pages.count }
         }
         return result
+    }
+
+    private struct Line {
+        let range: NSRange
+        let height: CGFloat
+    }
+
+    /// 段距只算在两个段落之间；同段跨页不加段距。尽量不让多行段落单独挂一行在页首或页尾。
+    private mutating func place(_ lines: [Line], in id: Int, chapter: Int, used: inout CGFloat, gap: CGFloat) {
+        var start = 0
+        while start < lines.count {
+            var end = start
+            var height = used + (used > 0 ? gap : 0)
+            while end < lines.count {
+                let next = height + (height > 0 ? layout.spacing : 0) + lines[end].height
+                guard next <= layout.size.height || height == 0 else { break }
+                height = next
+                end += 1
+            }
+            if end < lines.count {
+                let taken = end - start
+                if used > 0, taken < 2 || (taken == 2 && end + 1 == lines.count) {
+                    used = 0
+                    continue
+                }
+                if taken >= 3 && end + 1 == lines.count {
+                    end -= 1
+                    height -= lines[end].height + layout.spacing
+                }
+            }
+            let last = TextAnchor(id, offset: NSMaxRange(lines[end - 1].range))
+            if used == 0 {
+                pages.append(Page(chapter: chapter, start: TextAnchor(id, offset: lines[start].range.location), end: last))
+            } else {
+                pages[pages.count - 1].end = last
+            }
+            start = end
+            used = end == lines.count ? height : 0
+        }
     }
 }

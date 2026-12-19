@@ -142,4 +142,86 @@ final class ReaderPaginationTests: XCTestCase {
             XCTAssertLessThanOrEqual(view.layoutManager.usedRect(for: view.textContainer).maxY, layout.size.height)
         }
     }
+
+    func testChapterHeadingUsesOriginalRunWithoutAnExtraLineOrIndent() async throws {
+        let heading = "第0章"
+        let index = document([[heading, "港口雾气很重。", "“潮水涨了！”"]])
+        let layout = ReaderPagination.Layout(size: CGSize(width: 345, height: 603), fontSize: 22, spacing: 8)
+        let pagination = try await ReaderPagination.paginate(index, layout: layout)
+        let page = try XCTUnwrap(pagination.pages.first)
+        let text = page.attributedText(in: index, layout: layout, theme: .paper)
+        XCTAssertEqual(text.string, "第0章\n港口雾气很重。\n“潮水涨了！”")
+        let title = try XCTUnwrap(text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        let font = try XCTUnwrap(text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
+        let body = try XCTUnwrap(text.attribute(.paragraphStyle, at: 4, effectiveRange: nil) as? NSParagraphStyle)
+        XCTAssertGreaterThan(font.pointSize, layout.fontSize)
+        XCTAssertEqual(title.firstLineHeadIndent, 0)
+        XCTAssertGreaterThan(title.paragraphSpacing, body.paragraphSpacing)
+        XCTAssertGreaterThan(body.paragraphSpacing, 0)
+        XCTAssertEqual(body.firstLineHeadIndent, 44)
+        XCTAssertNotEqual(body.alignment, .justified)
+        let first = try XCTUnwrap(page.selection(NSRange(location: 4, length: 2), in: index))
+        XCTAssertEqual(first.lowerBound, TextAnchor(1))
+    }
+
+    func testNoIsolatedOpeningOrClosingLineWhenWholeParagraphFitsNextPage() async throws {
+        let wrap = ReaderPagination.Layout(size: CGSize(width: 222, height: 151), fontSize: 22, spacing: 8, indent: false)
+        let index = document([["甲。", "乙。", "丙。", String(repeating: "海", count: 16)]])
+        let result = try await ReaderPagination.paginate(index, layout: wrap)
+        XCTAssertEqual(result.pages.map(\.start), [TextAnchor(0), TextAnchor(3)])
+    }
+
+    func testTextKitRendersEveryGlyphWithinPageIncludingReflowAndHighlights() async throws {
+        let blocks = ["第0章", "“几点了？”", "“06:45。”", "一二三四五六七八九十。", "ABC 09 88.5% （船）……潮水？！”",
+                      "𠀀👩🏻‍🚀您好！cafe\u{301}。", String(repeating: "雾里有光。", count: 35),
+                      String(repeating: "aTokenWithNoSpace", count: 8), "“回家。”", "潮水退到石阶下，海边有一行脚印。"]
+        let index = document([blocks + blocks + blocks])
+        let layouts = [layout,
+                       .init(size: .init(width: 345, height: 603), fontSize: 22, spacing: 8),
+                       .init(size: .init(width: 303, height: 491), fontSize: 35.2, spacing: 20, bold: true),
+                       .init(size: .init(width: 696, height: 216), fontSize: 24.2, spacing: 9, serif: true),
+                       .init(size: .init(width: 384, height: 685), fontSize: 17.6, spacing: 4, indent: false),
+                       .init(size: .init(width: 327, height: 603), fontSize: 57, spacing: 12, serif: true)]
+        let mark = ReaderHighlight(excerpt: "选区", location: .text(TextAnchor(1)..<TextAnchor(7, offset: 3)))
+        let view = UITextView(usingTextLayoutManager: false)
+        view.isScrollEnabled = false
+        view.isEditable = false
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        for layout in layouts {
+            let pagination = try await ReaderPagination.paginate(index, layout: layout)
+            var parts = Array(repeating: "", count: index.paragraphs.count)
+            // 故意给更大的测量高度，避免禁滚容器用零高片段掩盖越界的末行。
+            view.frame = CGRect(origin: .zero, size: CGSize(width: layout.size.width, height: 2400))
+            for (number, page) in pagination.pages.enumerated() {
+                let text = page.attributedText(in: index, layout: layout, theme: .paper,
+                                               highlights: [mark], active: index.sentences.first?.id)
+                view.attributedText = text
+                view.layoutIfNeeded()
+                let manager = view.layoutManager
+                manager.ensureLayout(for: view.textContainer)
+                let range = manager.glyphRange(for: view.textContainer)
+                let visible = manager.characterRange(forGlyphRange: range, actualGlyphRange: nil)
+                XCTAssertEqual(visible, NSRange(location: 0, length: text.length))
+                let last = manager.lineFragmentUsedRect(forGlyphAt: NSMaxRange(range) - 1, effectiveRange: nil)
+                XCTAssertGreaterThan(last.height, 0)
+                XCTAssertLessThanOrEqual(last.maxY, layout.size.height + 0.01, "页 \(number)，\(layout)")
+                var runs: [String] = []
+                for id in page.start.paragraph...page.end.paragraph {
+                    let source = index.paragraphs[id].originalText as NSString
+                    let part = page.range(in: id, length: source.length)
+                    XCTAssertEqual(source.rangeOfComposedCharacterSequences(for: part), part)
+                    let fragment = source.substring(with: part)
+                    parts[id] += fragment
+                    runs.append(fragment)
+                }
+                XCTAssertEqual(text.string, runs.joined(separator: "\n"))
+                if page.start.offset > 0 {
+                    let style = try XCTUnwrap(text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+                    XCTAssertEqual(style.firstLineHeadIndent, 0)
+                }
+            }
+            XCTAssertEqual(parts, index.paragraphs.map(\.originalText))
+        }
+    }
 }

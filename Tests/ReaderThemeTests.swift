@@ -20,6 +20,8 @@ final class ReaderThemeTests: XCTestCase {
         XCTAssertFalse(ReaderTheme.quiet.prefersSerif)
         XCTAssertFalse(ReaderTheme.quiet.prefersBold)
         XCTAssertEqual(ReaderTheme.quiet.prefersLineSpacing, 12)
+        XCTAssertFalse(ReaderTheme.paper.prefersSerif)
+        XCTAssertEqual(ReaderTheme.paper.prefersLineSpacing, 8)
         XCTAssertTrue(ReaderTheme.bold.prefersBold)
         XCTAssertTrue(ReaderTheme.original.prefersSerif)
     }
