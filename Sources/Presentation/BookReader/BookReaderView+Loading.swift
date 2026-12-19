@@ -67,13 +67,15 @@ extension BookReaderView {
                 let observer = ReadiumLocationObserver(
                     onLocationChange: { locator in
                         visibleEPUBLocation = locator
-                        if let target = pendingEPUBTarget, target.matches(locator) {
+                        let target = pendingEPUBTarget.flatMap { $0.matches(locator) ? $0 : nil }
+                        if target != nil {
                             pendingEPUBTarget = nil
                         } else if playbackController.ownsPlaybackContext(for: book.id) {
                             followsPlayback = false
                         }
                         if let json = try? locator.jsonString() {
                             queueProgressSave(ProgressCheckpoint(sourceLocator: json))
+                            if target?.explicit == true { flushProgressSave() }
                         }
                     },
                     onError: { message in

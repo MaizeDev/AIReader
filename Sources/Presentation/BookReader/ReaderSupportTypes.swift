@@ -14,16 +14,21 @@ struct ProgressCheckpoint {
 
 /// 等待 Readium 回传的跳转目标，用于区分「程序跳转」和「用户手动翻页」。
 struct EPUBNavigationTarget: Sendable {
+    let id = UUID()
+    let explicit: Bool
     let href: AnyURL
     let progression: Double
 
-    init(locator: Locator) {
-        href = locator.href
+    init(locator: Locator, explicit: Bool = false) {
+        self.explicit = explicit
+        href = locator.href.removingFragment()
         progression = locator.locations.progression ?? 0
     }
 
     func matches(_ locator: Locator) -> Bool {
-        guard locator.href.isEquivalentTo(href) else { return false }
+        guard locator.href.removingFragment().isEquivalentTo(href) else { return false }
+        // 目录锚点、搜索引文可能落在同资源中任意一屏。只保存实际回报的位置，不猜百分比。
+        if explicit { return true }
         return abs((locator.locations.progression ?? 0) - progression) < 0.03
     }
 }

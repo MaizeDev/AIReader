@@ -21,6 +21,18 @@ final class EPUBPositionTests: XCTestCase {
         XCTAssertNil(positions.index(of: locator("other.xhtml", 0.75, 3)))
     }
 
+    func testExplicitJumpAcceptsActualScreenOfFragmentButNotAnotherResource() {
+        let chapter = locator("a.xhtml#middle", nil)
+        let jump = EPUBNavigationTarget(locator: chapter, explicit: true)
+        XCTAssertFalse(jump.matches(locator("b.xhtml", 0)))
+        XCTAssertTrue(jump.matches(locator("a.xhtml", 0.6)))
+        let follow = EPUBNavigationTarget(locator: locator("a.xhtml#middle", 0.65))
+        XCTAssertFalse(follow.matches(locator("a.xhtml", 0.2)))
+        XCTAssertTrue(follow.matches(locator("a.xhtml", 0.64)))
+        XCTAssertFalse(follow.explicit)
+        XCTAssertNotEqual(follow.id, jump.id)
+    }
+
     func testVisibilityUsesMatchingResourceNotBookProgression() {
         let visible = NavigatorViewport(resources: [
             .init(href: locator("a.xhtml", nil).href, progression: 0.8...1),

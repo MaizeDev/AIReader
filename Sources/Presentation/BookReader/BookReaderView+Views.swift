@@ -39,7 +39,7 @@ extension BookReaderView {
                 url: bookFileURL,
                 pageIndex: Binding(get: { activePDFPageIndex }, set: { page in
                     followsPlayback = false
-                    activePDFPageIndex = page
+                    moveToPDFPage(page)
                 }),
                 highlight: pdfHighlight,
                 highlights: highlights,
@@ -50,15 +50,6 @@ extension BookReaderView {
             // 上下让出控件区：PDF 是可滚动页面，不预留就会被顶部栏压住、被页码带盖住。
             .padding(.top, ReaderChromeMetrics.topReserve)
             .padding(.bottom, ReaderChromeMetrics.bottomReserve)
-            .onChange(of: activePDFPageIndex) { _, newValue in
-                let sentenceID = index.firstSentenceIDByPDFPage[newValue]
-                queueProgressSave(ProgressCheckpoint(
-                    chapterID: sentenceID.flatMap { index.location(of: $0)?.chapterID },
-                    sentenceID: sentenceID,
-                    sourceLocator: SourceLocator.pdfPage(newValue),
-                    pdfPageIndex: newValue
-                ))
-            }
         case .epub:
             if let epubContainer {
                 EPUBNavigatorHost(container: epubContainer, preferences: epubPreferences)

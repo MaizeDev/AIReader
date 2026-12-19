@@ -19,9 +19,7 @@ extension BookReaderView {
         case .pdf:
             guard let page = SourceLocator.pdfPageNumber(from: sentence.sourceLocator) else { return }
             pdfHighlight = PDFHighlight(pageIndex: page, text: sentence.originalText)
-            if page != activePDFPageIndex {
-                activePDFPageIndex = page
-            }
+            moveToPDFPage(page)
         case .epub:
             guard let baseLocator = try? Locator(jsonString: sentence.sourceLocator) else { return }
             let locator = Self.locator(withTextQuote: sentence.originalText, from: baseLocator)
@@ -79,12 +77,16 @@ extension BookReaderView {
         jumpEPUB(to: locator)
     }
 
-    func jumpEPUB(to locator: Locator, text: String? = nil) {
+    func jumpEPUB(to locator: Locator, explicit: Bool = false) {
         guard let epubNavigator else { return }
-        let target = text.map { Self.locator(withTextQuote: $0, from: locator) } ?? locator
-        pendingEPUBTarget = EPUBNavigationTarget(locator: target)
+        let request = EPUBNavigationTarget(locator: locator, explicit: explicit)
+        pendingEPUBTarget = request
         Task { @MainActor in
-            _ = await epubNavigator.go(to: target, options: .init(animated: false))
+            guard pendingEPUBTarget?.id == request.id else { return }
+            let succeeded = await epubNavigator.go(to: locator, options: .init(animated: false))
+            guard !succeeded, pendingEPUBTarget?.id == request.id else { return }
+            pendingEPUBTarget = nil
+            if explicit { notice = "未能跳到该位置" }
         }
     }
 }

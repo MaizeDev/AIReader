@@ -17,8 +17,12 @@ extension BookReaderView {
 
     func seek(to page: Int) {
         guard page != currentPage, (0..<pageCount).contains(page) else { return }
-        rememberPosition()
-        moveToPage(page)
+        switch book.format {
+        case .txt:
+            if let pagination { jump(to: .text(pagination.pages[page].start)) }
+        case .pdf: jump(to: .pdf(page))
+        case .epub: jump(to: .epub(epubPositions.locations[page]))
+        }
     }
 
     func rememberPosition() {
@@ -41,13 +45,16 @@ extension BookReaderView {
 
     func navigate(to target: ReaderPosition) {
         switch target {
-        case .text(let anchor): moveToText(anchor)
+        case .text(let anchor):
+            moveToText(anchor)
+            flushProgressSave()
         case .pdf(let page):
             followsPlayback = false
-            activePDFPageIndex = page
+            moveToPDFPage(page)
+            flushProgressSave()
         case .epub(let locator):
             followsPlayback = false
-            jumpEPUB(to: locator)
+            jumpEPUB(to: locator, explicit: true)
         }
     }
 
@@ -85,7 +92,9 @@ extension BookReaderView {
                 else { await epubNavigator.goRight(options: options) }
             }
         } else {
-            withAnimation(reduceMotion ? nil : .snappy) { moveToPage(currentPage + side) }
+            let page = currentPage + side
+            guard let pagination, pagination.pages.indices.contains(page) else { return }
+            withAnimation(reduceMotion ? nil : .snappy) { moveToText(pagination.pages[page].start) }
         }
     }
 
@@ -152,17 +161,14 @@ extension BookReaderView {
         ))
     }
 
-    func moveToPage(_ page: Int) {
-        guard (0..<pageCount).contains(page) else { return }
-        switch book.format {
-        case .txt:
-            if let pagination { moveToText(pagination.pages[page].start) }
-        case .pdf:
-            followsPlayback = false
-            activePDFPageIndex = page
-        case .epub:
-            followsPlayback = false
-            jumpEPUB(to: epubPositions.locations[page])
-        }
+    // 与翻页、朗读共享同一检查点。显式跳转不能等下一帧的 onChange 才排队。
+    func moveToPDFPage(_ page: Int) {
+        guard page >= 0, page != activePDFPageIndex, pageCount == 0 || page < pageCount else { return }
+        activePDFPageIndex = page
+        let sentence = index.firstSentenceIDByPDFPage[page]
+        queueProgressSave(ProgressCheckpoint(
+            chapterID: sentence.flatMap { index.location(of: $0)?.chapterID }, sentenceID: sentence,
+            sourceLocator: SourceLocator.pdfPage(page), pdfPageIndex: page
+        ))
     }
 }

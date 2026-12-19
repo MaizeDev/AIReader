@@ -126,17 +126,14 @@ struct BookReaderView: View {
         switch book.format {
         case .txt:
             guard let anchor = hit.textAnchor(in: index) else { return }
-            rememberPosition()
-            moveToText(anchor)
+            jump(to: .text(anchor))
         case .pdf:
             guard let sentence = hit.sentence(in: index),
                   let page = SourceLocator.pdfPageNumber(from: sentence.sourceLocator) else { return }
             seek(to: page)
         case .epub:
             guard let locator = hit.epubLocator(in: index) else { return }
-            rememberPosition()
-            followsPlayback = false
-            jumpEPUB(to: locator)
+            jump(to: .epub(locator))
         }
     }
 
