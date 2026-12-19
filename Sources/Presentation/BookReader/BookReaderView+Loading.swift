@@ -53,13 +53,16 @@ extension BookReaderView {
                 prepareSpeechDocument()
 
             case .epub:
+                let initialPreferences = epubPreferences
                 let session = try await readiumService.makeEPUBReader(
                     for: url,
                     savedLocation: readingProgress?.sourceLocator,
-                    preferences: epubPreferences
+                    preferences: initialPreferences
                 )
                 guard !Task.isCancelled else { return }
+                session.container.appliedPreferences = initialPreferences
                 epubNavigator = session.navigator
+                epubContainer = session.container
                 epubContents = session.contents
                 epubPositions = session.positions
                 let observer = ReadiumLocationObserver(

@@ -65,8 +65,8 @@ extension BookReaderView {
                 ))
             }
         case .epub:
-            if let epubNavigator {
-                EPUBNavigatorHost(navigator: epubNavigator)
+            if let epubContainer {
+                EPUBNavigatorHost(container: epubContainer, preferences: epubPreferences)
                     .scrollEdgeEffectStyle(.soft, for: .top)
             } else {
                 ContentUnavailableView("EPUB 阅读器不可用", systemImage: "book.closed")

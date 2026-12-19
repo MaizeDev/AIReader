@@ -3,15 +3,50 @@ import ReadiumShared
 import SwiftUI
 import UIKit
 
-/// Readium EPUB Navigator 的 SwiftUI 容器。
-struct EPUBNavigatorHost: UIViewControllerRepresentable {
+/// 复用同一导航器，记录已提交的偏好，避免多余重排。
+final class ReaderEPUBNavigatorContainer: UIViewController {
     let navigator: EPUBNavigatorViewController
+    var appliedPreferences: EPUBPreferences?
 
-    func makeUIViewController(context: Context) -> EPUBNavigatorViewController {
-        navigator
+    init(navigator: EPUBNavigatorViewController) {
+        self.navigator = navigator
+        super.init(nibName: nil, bundle: nil)
     }
 
-    func updateUIViewController(_ viewController: EPUBNavigatorViewController, context: Context) {}
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        addChild(navigator)
+        navigator.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(navigator.view)
+        NSLayoutConstraint.activate([
+            navigator.view.topAnchor.constraint(equalTo: view.topAnchor),
+            navigator.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            navigator.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            navigator.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
+        navigator.didMove(toParent: self)
+    }
+}
+
+/// Readium EPUB Navigator 的 SwiftUI 容器。
+struct EPUBNavigatorHost: UIViewControllerRepresentable {
+    let container: ReaderEPUBNavigatorContainer
+    let preferences: EPUBPreferences
+
+    func makeUIViewController(context: Context) -> ReaderEPUBNavigatorContainer {
+        container
+    }
+
+    func updateUIViewController(_ viewController: ReaderEPUBNavigatorContainer, context: Context) {
+        // 打开期间外观也可能变化。仅在偏好确实改变时更新，避免翻页回调反复清空 HTML 缓存。
+        guard viewController.appliedPreferences != preferences else { return }
+        viewController.appliedPreferences = preferences
+        viewController.navigator.submitPreferences(preferences)
+    }
 }
 
 /// 统一的导航栏、内边距与错误回调。

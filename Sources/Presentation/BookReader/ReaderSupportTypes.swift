@@ -29,11 +29,23 @@ struct EPUBNavigationTarget: Sendable {
 }
 
 extension ReaderTheme {
+    /// 预设的日间基调；正文渲染使用下方按当前外观解析后的完整偏好。
     var readiumTheme: ReadiumNavigator.Theme {
         switch self {
-        case .night: .dark
-        case .sepia: .sepia
-        case .paper: .light
+        case .quiet: .dark
+        case .calm: .sepia
+        case .original, .paper, .bold, .focus: .light
         }
+    }
+
+    func readiumAppearance(in scheme: ColorScheme) -> EPUBPreferences {
+        // Readium 保存 RGB 数值，不会跟随动态 UIColor；显式使用阅读页环境而非当前线程的 traits。
+        let dark = isDarkChrome(in: scheme)
+        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+        return EPUBPreferences(
+            backgroundColor: ReadiumNavigator.Color(uiColor: backgroundUIColor.resolvedColor(with: traits)),
+            textColor: ReadiumNavigator.Color(uiColor: foregroundUIColor.resolvedColor(with: traits)),
+            theme: dark ? .dark : readiumTheme
+        )
     }
 }

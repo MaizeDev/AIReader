@@ -9,20 +9,14 @@ extension BookReaderView {
     var fontSizeBinding: Binding<Double> {
         Binding(
             get: { fontScale },
-            set: {
-                fontScale = $0
-                updateEPUBPreferences()
-            }
+            set: { fontScale = $0 }
         )
     }
 
     var lineSpacingBinding: Binding<Double> {
         Binding(
             get: { readerLineSpacing },
-            set: {
-                readerLineSpacing = $0
-                updateEPUBPreferences()
-            }
+            set: { readerLineSpacing = $0 }
         )
     }
 
@@ -31,18 +25,23 @@ extension BookReaderView {
             get: { theme },
             set: {
                 readerThemeRaw = $0.rawValue
-                updateEPUBPreferences()
+                applyTypography(of: $0)
             }
         )
+    }
+
+    /// 主题自带的排版倾向：选「粗细」「静谧」等预设时把字体/字重一起带过去，
+    /// 之后仍可在自定义里单独覆盖。
+    func applyTypography(of selected: ReaderTheme) {
+        serifText = selected.prefersSerif
+        boldText = selected.prefersBold
+        readerLineSpacing = selected.prefersLineSpacing
     }
 
     var marginBinding: Binding<String> {
         Binding(
             get: { readerMargin.rawValue },
-            set: {
-                readerMarginRaw = $0
-                updateEPUBPreferences()
-            }
+            set: { readerMarginRaw = $0 }
         )
     }
 
@@ -55,13 +54,8 @@ extension BookReaderView {
             pageMargins: readerMargin.horizontal / 24,
             paragraphIndent: indentText ? 2 : 0,
             publisherStyles: false,
-            scroll: verticalScroll,
-            theme: theme.readiumTheme
-        )
-    }
-
-    func updateEPUBPreferences() {
-        epubNavigator?.submitPreferences(epubPreferences)
+            scroll: verticalScroll
+        ).merging(theme.readiumAppearance(in: readerColorScheme))
     }
 
     var bookmarkErrorPresented: Binding<Bool> {

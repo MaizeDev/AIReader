@@ -10,6 +10,7 @@ import UIKit
 /// 不在 `ForEach` 里重复 `flatMap` 整本书。
 struct BookReaderView: View {
     @Environment(\.dismiss) var dismiss
+    @Environment(\.colorScheme) var readerColorScheme
     @Environment(\.accessibilityVoiceOverEnabled) var voiceOver
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.modelContext) var modelContext
@@ -34,6 +35,7 @@ struct BookReaderView: View {
     @State var guideFraction: CGFloat = 0
     @State var surfaceHeight: CGFloat = 0
     @State var notice: String?
+    @State var epubContainer: ReaderEPUBNavigatorContainer?
     @Query var allBookmarks: [ReadingBookmark]
 
     @State var progressWriter = ReadingProgressWriter()
@@ -67,7 +69,7 @@ struct BookReaderView: View {
     let readiumService = ReadiumPublicationService()
 
     var theme: ReaderTheme {
-        ReaderTheme(rawValue: readerThemeRaw) ?? .paper
+        ReaderTheme.legacy(readerThemeRaw) ?? .paper
     }
 
     /// 左右留白偏好：TXT 直接参与排版，PDF 作为页面两侧留白。

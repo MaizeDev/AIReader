@@ -13,8 +13,9 @@ extension BookReaderView {
         guard let flagIndex = arguments.firstIndex(of: "-AIReaderTheme"),
               arguments.index(after: flagIndex) < arguments.endIndex else { return }
         let rawValue = arguments[arguments.index(after: flagIndex)]
-        guard let theme = ReaderTheme(rawValue: rawValue) else { return }
+        guard let theme = ReaderTheme.legacy(rawValue) else { return }
         readerThemeRaw = theme.rawValue
+        applyTypography(of: theme)
         #endif
     }
 

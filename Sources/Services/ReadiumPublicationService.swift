@@ -6,6 +6,43 @@ import UIKit
 
 @MainActor
 struct ReadiumPublicationService {
+    /// 导入阶段需要的元数据与封面。
+    ///
+    /// `Publication` 不是 `Sendable`，所以它只在 MainActor 内部存活，
+    /// 交给导入流程的只有可发送的值。
+    func importMetadata(for fileURL: URL) async throws -> EPUBImportMetadata {
+        let httpClient = DefaultHTTPClient()
+        let assetRetriever = AssetRetriever(httpClient: httpClient)
+        let publicationOpener = PublicationOpener(
+            parser: DefaultPublicationParser(
+                httpClient: httpClient,
+                assetRetriever: assetRetriever,
+                pdfFactory: DefaultPDFDocumentFactory()
+            )
+        )
+        guard let absoluteURL = fileURL.anyURL.absoluteURL else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        let asset = try await assetRetriever.retrieve(url: absoluteURL).get()
+        let publication = try await publicationOpener
+            .open(asset: asset, allowUserInteraction: false)
+            .get()
+        guard publication.conforms(to: .epub) else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+
+        let metadata = publication.metadata
+        var coverJPEG: Data?
+        if let image = try? await publication.cover().get() {
+            coverJPEG = image.jpegData(compressionQuality: 0.85)
+        }
+        return EPUBImportMetadata(
+            title: metadata.title,
+            authors: metadata.authors.map(\.name),
+            coverJPEG: coverJPEG
+        )
+    }
+
     func makeEPUBReader(
         for fileURL: URL,
         savedLocation: String?,
@@ -53,9 +90,9 @@ struct ReadiumPublicationService {
             )
         )
         let contents = Self.contents(from: publication)
+        let container = ReaderEPUBNavigatorContainer(navigator: navigator)
         return EPUBReaderSession(
-            navigator: navigator,
-            publication: publication,
+            container: container,
             contents: contents,
             positions: EPUBPositions(positions)
         )
@@ -104,11 +141,18 @@ struct ReadiumPublicationService {
 }
 
 struct EPUBReaderSession {
-    let navigator: EPUBNavigatorViewController
-    let publication: Publication
+    let container: ReaderEPUBNavigatorContainer
+    @MainActor var navigator: EPUBNavigatorViewController { container.navigator }
     /// 出版物自带目录。空数组表示这本书没有可用的 nav/NCX，界面需退回章节列表。
     let contents: [PublicationContentsItem]
     let positions: EPUBPositions
+}
+
+/// 导入阶段从 EPUB 取到的元数据，全部可跨任务传递。
+struct EPUBImportMetadata: Sendable {
+    let title: String?
+    let authors: [String]
+    let coverJPEG: Data?
 }
 
 /// 目录中的 position 是资源序号，不是全书位置。按资源内 progression 映射两者。

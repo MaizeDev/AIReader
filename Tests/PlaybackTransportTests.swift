@@ -61,12 +61,12 @@ final class PlaybackTransportTests: XCTestCase {
         XCTAssertEqual(index.nextReadablePDFPage(after: 1), 2)
         XCTAssertNil(index.nextReadablePDFPage(after: 3))
         XCTAssertNil(DocumentIndex.empty.nextReadablePDFPage(after: 0))
-        controller.startPlayback(book: book, index: index, theme: .paper, startingAt: last)
+        controller.startPlayback(book: book, index: index, theme: .original, startingAt: last)
         for id in [index.firstSentenceIDByPDFPage[1], index.firstSentenceIDByPDFPage[3], UUID()] {
-            controller.startPlayback(book: book, index: index, theme: .paper, startingAt: id)
+            controller.startPlayback(book: book, index: index, theme: .original, startingAt: id)
             XCTAssertEqual(controller.activeSentenceID, last)
         }
-        controller.startPlayback(book: book, index: .empty, theme: .paper, startingAt: nil)
+        controller.startPlayback(book: book, index: .empty, theme: .original, startingAt: nil)
         XCTAssertEqual(provider.requests.count, 1)
     }
 
@@ -83,7 +83,7 @@ final class PlaybackTransportTests: XCTestCase {
         let (controller, provider) = makeController()
         defer { controller.stop() }
         let index = makeIndex(first)
-        controller.startPlayback(book: first, index: index, theme: .paper, startingAt: nil)
+        controller.startPlayback(book: first, index: index, theme: .original, startingAt: nil)
         controller.onSentenceChange = nil
         controller.setReaderVisible(false)
         var reader = ReadingProgressWriter()
@@ -102,9 +102,9 @@ final class PlaybackTransportTests: XCTestCase {
         let (restored, _) = makeController()
         defer { restored.stop() }
         let resumeID = try XCTUnwrap(rows.first?.resumeID(in: index))
-        restored.togglePlayback(book: first, index: index, theme: .paper, startingAt: resumeID)
+        restored.togglePlayback(book: first, index: index, theme: .original, startingAt: resumeID)
         XCTAssertEqual(restored.activeSentenceID, index.sentences.last?.id)
-        controller.startPlayback(book: second, index: makeIndex(second), theme: .paper, startingAt: nil)
+        controller.startPlayback(book: second, index: makeIndex(second), theme: .original, startingAt: nil)
         let verification = ModelContext(container)
         let positions = try verification.fetch(FetchDescriptor<ListeningProgress>())
         XCTAssertEqual(positions.count, 2)
@@ -117,12 +117,12 @@ final class PlaybackTransportTests: XCTestCase {
         let book = Book(title: "甲", format: .txt, storedFileName: "a.txt")
         let index = makeIndex(book)
         defer { controller.stop() }
-        controller.startPlayback(book: book, index: index, theme: .paper, startingAt: index.sentences.last?.id)
+        controller.startPlayback(book: book, index: index, theme: .original, startingAt: index.sentences.last?.id)
         controller.setReaderVisible(false)
-        controller.togglePlayback(book: book, index: index, theme: .paper, startingAt: nil)
+        controller.togglePlayback(book: book, index: index, theme: .original, startingAt: nil)
         XCTAssertTrue(controller.isPaused)
         XCTAssertEqual(provider.pauseCount, 1)
-        controller.togglePlayback(book: book, index: index, theme: .paper, startingAt: nil)
+        controller.togglePlayback(book: book, index: index, theme: .original, startingAt: nil)
         XCTAssertTrue(controller.isPlaying)
         XCTAssertEqual(controller.currentIndex, 1)
         XCTAssertEqual(provider.requests.count, 1)
@@ -133,14 +133,14 @@ final class PlaybackTransportTests: XCTestCase {
         let first = Book(title: "甲", format: .txt, storedFileName: "a.txt")
         let second = Book(title: "乙", format: .txt, storedFileName: "b.txt")
         let index = makeIndex(second)
-        controller.startPlayback(book: first, index: makeIndex(first), theme: .paper, startingAt: nil)
+        controller.startPlayback(book: first, index: makeIndex(first), theme: .original, startingAt: nil)
         controller.pause()
         for invalid in [DocumentIndex.empty, makeIndex(first)] {
-            controller.togglePlayback(book: second, index: invalid, theme: .night, startingAt: nil)
+            controller.togglePlayback(book: second, index: invalid, theme: .quiet, startingAt: nil)
             XCTAssertTrue(controller.isPaused)
             XCTAssertEqual(controller.activeBook?.id, first.id)
         }
-        controller.togglePlayback(book: second, index: index, theme: .night, startingAt: index.sentences.last?.id)
+        controller.togglePlayback(book: second, index: index, theme: .quiet, startingAt: index.sentences.last?.id)
         XCTAssertEqual(controller.activeBook?.id, second.id)
         XCTAssertEqual(provider.requests.last?.sentenceID, index.sentences.last?.id)
         XCTAssertTrue(controller.isPlaying)
@@ -230,7 +230,7 @@ final class PlaybackTransportTests: XCTestCase {
             bookID: book.id,
             chapters: []
         ))
-        controller.setPlaybackContext(book: book, index: index, theme: .paper, replacingCurrent: true)
+        controller.setPlaybackContext(book: book, index: index, theme: .original, replacingCurrent: true)
         controller.setReaderVisible(true)
         controller.play(sentences: sentences)
 
@@ -249,10 +249,10 @@ final class PlaybackTransportTests: XCTestCase {
         let sentences = makeSentences(["朗读中。"])
         let firstIndex = DocumentIndex(document: PublicationDocument(bookID: firstBook.id, chapters: []))
         let nextIndex = DocumentIndex(document: PublicationDocument(bookID: nextBook.id, chapters: []))
-        controller.setPlaybackContext(book: firstBook, index: firstIndex, theme: .paper, replacingCurrent: true)
+        controller.setPlaybackContext(book: firstBook, index: firstIndex, theme: .original, replacingCurrent: true)
         controller.play(sentences: sentences)
 
-        controller.setPlaybackContext(book: nextBook, index: nextIndex, theme: .night)
+        controller.setPlaybackContext(book: nextBook, index: nextIndex, theme: .quiet)
 
         XCTAssertEqual(controller.activeBook?.id, firstBook.id)
     }
