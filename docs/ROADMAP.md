@@ -84,7 +84,7 @@
 ## R8 · 测量后决定优化项
 
 - **冷启动与选声**　用户曾反馈重装后首次黑屏约 3–5 秒。`installedVoicesInBackground()` 内部仍回到 `MainActor.run` 扫描。用 Instruments 分别记录首次安装、普通冷启动和首次开书，区分数据库、解析、语音枚举和首帧耗时。现有证据无法确认黑屏原因。
-- **本地书内搜索与布局**　`ReaderSearchSheet.results` 在视图求值时筛选，200 条上限不能缩短无匹配查询的全书扫描。用长书连续输入、清空、无命中测量主线程耗时与旧结果覆盖。检查 `ReaderMoreMenu` 固定尺寸在最大动态字体下是否截断，按 [UI 指南](UI_GUIDELINES.md) 留下复测记录。
+- **本地书内搜索与布局**　`f4dc213` 已将扫描移出视图求值，长书无命中与末句命中、取消、清空、返回已验证，见[实测](workflow/LOG.md)。后续复核复杂 EPUB 重复引文及超长连续输入。检查 `ReaderMoreMenu` 固定尺寸在最大动态字体下是否截断，按 [UI 指南](UI_GUIDELINES.md) 留下复测记录。
 
 ## iPhone 14 Pro 验收
 

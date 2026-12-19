@@ -88,3 +88,12 @@
 - `86fdb35` 让辅助线仅在页边把手响应拖动，VoiceOver 支持调整。`4178861` 整合原文选区和分书高亮文件，复现异常同名目录被删除、重复 ID 等被接受。修正后选区、跨段 emoji、坏文件保护与删除隔离 `ReaderPaginationTests` 8 通过。两步隔离版 `./scripts/verify.sh` 266、270 通过。文件清理失败反馈仍属 R7。
 - `34b3fd5` 整合控制层与字号面板。`ReaderThemeTests` 增加相对亮度断言，修前 7 处低于 4.5，静谧正文约 3.82、深色纸张朗读底约 1.12；调整后隔离版 `./scripts/verify.sh` 272 通过，含 EPUB WebKit 外观矩阵。测的是原生文本和不透明色值，不是最终合成截图所有像素。
 - `xcodebuild test -only-testing:ReviewUI/ReaderUI/...`，临时整合版模拟器：进度中心点击原先会收起工具栏，`jump-1` 两项通过；菜单遮罩原先拦截点击、背景关闭按钮仍被查询。修成弹出时移除底层按钮、提供真实关闭热区。小屏原来露出无效 PDF 排版项、进度条下缘被裁；去掉下移偏移，PDF 仅提供留白、阅读亮度和周边主题。SE 3 首轮查询超时；14 Pro 曾与同模拟器单测并发导致应用被终止，随后改串行。最终 `ui/panel-txt-final` 三项、`ui/panel-pdf-final` 一项通过，复核横屏、背景调暗、静谧 PDF 面板和缩略图。两格式均为 iOS 27.2，未验证真实 VoiceOver 用法或真机面板。
+
+## 2026-12-20 · 书内检索、三格式高亮与显式跳转
+
+- `f4dc213`：在原工作区搜索页上整合后台分窗原文匹配、取消和命中位置。Debug / 14 Pro 模拟器，自制 5 万句约 200 万汉字，预热 1 次取 3 次中位（不含建索引、150 ms 防抖和绘制）。无命中扫描 134.918 → 109.083 ms，主线程排队探针 134.978 → 0.064 ms；末句命中 137.838 → 103.273 ms、主线程 137.951 → 0.090 ms。前 200 条由 0.368 → 0.665 ms，现按出现次数找齐；长单句取消 54.115 → 0.262 ms。详见 `build/sprint-1219/search-work/RESULTS.md`。不跨句，PDF 按页，EPUB 重复引文仍可能歧义。
+- 隔离版 `./scripts/verify.sh` 287 通过。临时 `xcodebuild test -only-testing:ReviewUI/ReaderUI/testSearchAndBack` 首轮复现跳转后没有返回，第二轮进度条跳转后直接强退未留住新页；正常离页后 `ui/search-return-3` 完成第 21 页 → 无结果 → 清除 → Aurora → 第 2 页 → 第 21 页。强退另行修复如下。
+- `7bd0c57` 合并目录、书签与高亮，分类删除；按原文坐标渲染，不改原件。`PDFReaderRestorationTests`、`ReaderPaginationTests` 复现跨页选区被反序逐页写入、组合字符可截断；改为一次保存且校验边界，定向 12 项及隔离 `./scripts/verify.sh` 289 项通过。实测跨页 PDF 重开后两页各有标记、源文件逐字节未变。
+- 临时 `xcodebuild test -only-testing:ReviewUI/ReaderUI/testSelection…`，基于主仓整合工作区。14 Pro TXT、SE 3 PDF、17 Pro Max EPUB 均在 iOS 27.2 模拟器完成长按、添加、强退重开、目录定位、侧滑删除并检查空态。EPUB 第一轮页面未加载完，等待加载后仍只显示选区手柄，单查 currentSelection 太早；延时复查避免收起工具栏，再用 Readium 选区回调提供原生操作按钮。已复核 `ui/marks-{TXT-2,PDF-2,EPUB-5}` 相关流程和截图。未测跨章节编辑、所有固定版式或真机触控。
+- `2c24240`：`ui/bookmark-red` 复现第 21/25 页主动拖到第 4 页，0.75 秒后终止进程重开仍在 21；原先只按 4 秒节流。主动跳转改为及时落盘，EPUB 等实际资源位置通知再写。`ui/bookmark-green`、`ui/bookmark-pdf` 验证主动跳页强退、重开、书签跳回、移除及重开空态；`ui/seek-epub` 点第二章后重启，复核第二章正文、位置 4/6。隔离 `./scripts/verify.sh` 290 项通过，均 0 失败 / 0 跳过。连续滑动、朗读仍节流，强杀、未收到 Readium 回调或存储故障时仍可能丢失最后进度。
+- 中文正文实验中：同一批自制标题、短对话、混排、长段，在 393 × 852 pt TextKit 1 上对比原版与三种备选。首次长段因禁滚 UITextView 超高片段被测为零高作废；扩大测量区后再按 603 pt 截取，实测原版 16 行 215 个 UTF-16 单位，A 17 行 268、B 16 行 238、C 20 行 362；混排两端对齐拉宽部分单词。`typography/{abc2,align}/sheet*.png` 为独立候选，不是生产页面验收。
