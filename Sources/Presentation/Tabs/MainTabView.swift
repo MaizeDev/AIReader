@@ -80,8 +80,10 @@ struct MainTabView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     MainTabView()
         .modelContainer(PreviewLibrary.makeContainer())
         .environmentObject(ReadingPlaybackController())
 }
+#endif
