@@ -79,7 +79,7 @@ extension ReaderPagination.Page {
                 let lower = id == span.lowerBound.paragraph ? max(range.location, span.lowerBound.offset) : range.location
                 let upper = id == span.upperBound.paragraph ? min(NSMaxRange(range), span.upperBound.offset) : NSMaxRange(range)
                 if upper > lower {
-                    segment.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.4),
+                    segment.addAttribute(.backgroundColor, value: theme.textMarkUIColor,
                                          range: NSRange(location: lower - range.location, length: upper - lower))
                 }
             }

@@ -295,6 +295,16 @@ enum ReaderTheme: String, CaseIterable, Identifiable {
         }
     }
 
+    /// 原文标记与绿色朗读底色分开。深色纸页配浅字，不能直接叠印亮黄色。
+    var textMarkUIColor: UIColor {
+        UIColor { traits in
+            if self.isDarkChrome(traits) {
+                return UIColor(hue: 0.115, saturation: 0.73, brightness: 0.38, alpha: 1)
+            }
+            return UIColor.systemYellow.resolvedColor(with: traits).withAlphaComponent(0.4)
+        }
+    }
+
     var highlightUIColor: UIColor {
         UIColor { traits in
             if self.isDarkChrome(traits) {
