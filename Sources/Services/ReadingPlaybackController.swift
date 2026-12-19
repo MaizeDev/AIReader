@@ -49,6 +49,8 @@ final class ReadingPlaybackController: ObservableObject {
     /// 本次进入阅读页时的起点，用于锁屏恢复。
     private var sessionStartSentenceID: UUID?
     private var activePlaybackID: UUID?
+    /// 只有被系统中断的那次播放可以自动恢复，普通暂停不授予恢复资格。
+    private var interruptedPlaybackID: UUID?
     private var remoteCommandTargets: [(MPRemoteCommand, Any)] = []
     private var nowPlayingTitle = ""
     private var nowPlayingAuthor = ""
@@ -76,8 +78,10 @@ final class ReadingPlaybackController: ObservableObject {
             self.isPaused = false
             self.activeSentenceID = nil
             self.activePlaybackID = nil
+            self.interruptedPlaybackID = nil
             self.currentSentenceIsCached = false
             self.errorMessage = message
+            self.updateNowPlayingInfo()
             self.onPlaybackStateChange?()
         }
         provider.onCachedAudioFailure = { [weak self] request in
@@ -90,30 +94,21 @@ final class ReadingPlaybackController: ObservableObject {
             self.currentSentenceIsCached = false
         }
         provider.onInterruptionBegan = { [weak self] in
-            guard let self, self.isPlaying else { return }
+            guard let self, self.isPlaying, let playbackID = self.activePlaybackID else { return }
+            self.interruptedPlaybackID = playbackID
             self.isPlaying = false
             self.isPaused = true
+            self.updateNowPlayingInfo()
             self.onPlaybackStateChange?()
         }
         provider.onOutputRouteDisconnected = { [weak self] in
-            guard let self, self.isPlaying else { return }
-            self.pause()
+            self?.pause()
         }
         provider.onInterruptionEnded = { [weak self] shouldResume in
-            guard let self, self.isPaused else { return }
-            guard shouldResume else {
-                self.isPlaying = false
-                self.isPaused = true
-                self.onPlaybackStateChange?()
-                return
-            }
-            if self.provider.resume() {
-                self.isPaused = false
-                self.isPlaying = true
-                self.onPlaybackStateChange?()
-            } else {
-                self.restartCurrentSentenceAfterResumeFailure()
-            }
+            guard let self, let interruptedID = self.interruptedPlaybackID else { return }
+            self.interruptedPlaybackID = nil
+            guard shouldResume, interruptedID == self.activePlaybackID else { return }
+            self.resume()
         }
     }
 
@@ -174,6 +169,8 @@ final class ReadingPlaybackController: ObservableObject {
     }
 
     func pause() {
+        // 中断期间已是暂停态，耳机断开或用户主动暂停仍须取消自动恢复。
+        interruptedPlaybackID = nil
         guard isPlaying else { return }
         provider.pause()
         isPlaying = false
@@ -184,6 +181,7 @@ final class ReadingPlaybackController: ObservableObject {
 
     func resume() {
         guard isPaused else { return }
+        interruptedPlaybackID = nil
         if provider.resume() {
             isPaused = false
             isPlaying = true
@@ -200,11 +198,10 @@ final class ReadingPlaybackController: ObservableObject {
         isPaused = false
         isPlaying = false
         speakCurrentSentence()
-        updateNowPlayingInfo()
-        onPlaybackStateChange?()
     }
 
     func stop() {
+        interruptedPlaybackID = nil
         provider.stop()
         isPlaying = false
         isPaused = false
@@ -383,6 +380,22 @@ final class ReadingPlaybackController: ObservableObject {
             return
         }
         let sentence = sentences[currentIndex]
+        var request = TTSRequest(
+            sentenceID: sentence.id,
+            text: sentence.originalText,
+            languageCode: sentence.languageCode,
+            rate: rate,
+            voiceIdentifier: voiceIdentifier(for: sentence.languageCode)
+        )
+        interruptedPlaybackID = nil
+        activePlaybackID = request.playbackID
+        // 准备失败会同步触发 onFailure 并清除请求身份；此时不能发声、写续听或触发跟随。
+        provider.prepareForPlayback()
+        guard activePlaybackID == request.playbackID else { return }
+
+        request.cachedAudioURL = audioCache.existingAudioURL(for: cacheKey(for: request))
+        currentSentenceIsCached = request.cachedAudioURL != nil
+        if errorMessage != nil { errorMessage = nil }
         activeSentenceID = sentence.id
         isPaused = false
         isPlaying = true
@@ -391,25 +404,14 @@ final class ReadingPlaybackController: ObservableObject {
            documentIndex.location(of: sentence.id) != nil {
             do {
                 try listeningStore.record(sentence, for: book)
-                if errorMessage == ListeningProgressStore.failureMessage { errorMessage = nil }
             } catch {
                 errorMessage = ListeningProgressStore.failureMessage
             }
         }
         onSentenceChange?(sentence)
         onPlaybackStateChange?()
-        var request = TTSRequest(
-            sentenceID: sentence.id,
-            text: sentence.originalText,
-            languageCode: sentence.languageCode,
-            rate: rate,
-            voiceIdentifier: voiceIdentifier(for: sentence.languageCode)
-        )
-        request.cachedAudioURL = audioCache.existingAudioURL(for: cacheKey(for: request))
-        currentSentenceIsCached = request.cachedAudioURL != nil
-        activePlaybackID = request.playbackID
-        // 会话已就绪时这次调用是空转，每句都调一次也只为兜住「上一句被外部打断后会话失效」。
-        provider.prepareForPlayback()
+        // 回调可能同步暂停或换句，不再向引擎发送已失效的请求。
+        guard isPlaying, activePlaybackID == request.playbackID else { return }
         provider.speak(request)
     }
 
@@ -442,6 +444,8 @@ final class ReadingPlaybackController: ObservableObject {
     private func advanceAfterCurrentSentence() {
         guard isPlaying else { return }
         guard currentIndex + 1 < sentences.count else {
+            activePlaybackID = nil
+            interruptedPlaybackID = nil
             provider.stop()
             isPlaying = false
             isPaused = false

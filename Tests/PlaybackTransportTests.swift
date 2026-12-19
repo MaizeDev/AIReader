@@ -297,6 +297,164 @@ final class PlaybackTransportTests: XCTestCase {
         XCTAssertEqual(provider.prepareCount, provider.requests.count)
     }
 
+    func testPreparationFailureDoesNotStartPlaybackOrNotifyReader() {
+        let (controller, provider) = makeController()
+        var changes: [UUID] = []
+        controller.onSentenceChange = { changes.append($0.id) }
+        provider.preparationError = "音频会话不可用"
+        let sentences = makeSentences(["首句。"])
+
+        controller.play(sentences: sentences)
+
+        XCTAssertEqual(provider.prepareCount, 1)
+        XCTAssertTrue(provider.requests.isEmpty)
+        XCTAssertTrue(changes.isEmpty)
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertFalse(controller.isPaused)
+        XCTAssertFalse(controller.currentSentenceIsCached)
+        XCTAssertNil(controller.activeSentenceID)
+        XCTAssertEqual(controller.errorMessage, "音频会话不可用")
+
+        provider.preparationError = nil
+        controller.replayCurrent()
+        XCTAssertNil(controller.errorMessage)
+        XCTAssertTrue(controller.isPlaying)
+        XCTAssertEqual(provider.requests.map(\.sentenceID), [sentences[0].id])
+        XCTAssertEqual(changes, [sentences[0].id])
+    }
+
+    func testFailedPreparationOnAdvancePreservesLastListeningPosition() throws {
+        let container = try ModelContainer(for: Book.self, ListeningProgress.self,
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let book = Book(title: "续听", format: .txt, storedFileName: "listen.txt")
+        container.mainContext.insert(book)
+        try container.mainContext.save()
+        let (controller, provider) = makeController()
+        defer { controller.stop() }
+        let index = makeIndex(book)
+        var changes: [UUID] = []
+        controller.onSentenceChange = { changes.append($0.id) }
+        controller.startPlayback(book: book, index: index, theme: .paper, startingAt: nil)
+        let first = try XCTUnwrap(provider.requests.first)
+        provider.preparationError = "第二句准备失败"
+
+        provider.finish(playbackID: first.playbackID)
+
+        XCTAssertEqual(provider.prepareCount, 2)
+        XCTAssertEqual(provider.requests.count, 1)
+        XCTAssertEqual(changes, [first.sentenceID])
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertNil(controller.activeSentenceID)
+        XCTAssertEqual(controller.errorMessage, "第二句准备失败")
+        let positions = try ModelContext(container).fetch(FetchDescriptor<ListeningProgress>())
+        XCTAssertEqual(positions.map(\.sentenceID), [first.sentenceID])
+    }
+
+    func testRouteDisconnectDuringInterruptionBlocksAutomaticResumeAndReplay() {
+        let (controller, provider) = makeController()
+        controller.play(sentences: makeSentences(["耳机中断。"]))
+        provider.resumeResult = false
+        provider.onInterruptionBegan?()
+        provider.onOutputRouteDisconnected?()
+        provider.onInterruptionEnded?(true)
+
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertEqual(provider.resumeCount, 0)
+        XCTAssertEqual(provider.requests.count, 1)
+
+        provider.resumeResult = true
+        controller.resume()
+        XCTAssertTrue(controller.isPlaying)
+        XCTAssertEqual(provider.resumeCount, 1)
+    }
+
+    func testRouteDisconnectDuringSentenceNotificationBlocksPendingSpeech() {
+        let (controller, provider) = makeController()
+        controller.onSentenceChange = { _ in provider.onOutputRouteDisconnected?() }
+
+        controller.play(sentences: makeSentences(["发出请求前已断连。"]))
+
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertTrue(provider.requests.isEmpty)
+    }
+
+    func testInterruptionResumesOriginalRequestOnlyOnce() {
+        let (controller, provider) = makeController()
+        let sentences = makeSentences(["被中断的句子。", "下一句。"])
+        controller.play(sentences: sentences)
+        provider.onInterruptionBegan?()
+        XCTAssertTrue(controller.isPaused)
+        provider.onInterruptionEnded?(true)
+
+        XCTAssertTrue(controller.isPlaying)
+        XCTAssertFalse(controller.isPaused)
+        XCTAssertEqual(controller.activeSentenceID, sentences[0].id)
+        XCTAssertEqual(provider.resumeCount, 1)
+        XCTAssertEqual(provider.requests.count, 1)
+
+        controller.pause()
+        provider.onInterruptionEnded?(true)
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertEqual(provider.resumeCount, 1)
+    }
+
+    func testExplicitPauseDuringInterruptionCancelsAutomaticResume() {
+        let (controller, provider) = makeController()
+        controller.play(sentences: makeSentences(["保持暂停。"]))
+        provider.onInterruptionBegan?()
+        controller.pause()
+        provider.onInterruptionEnded?(true)
+
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertEqual(provider.resumeCount, 0)
+    }
+
+    func testOldInterruptionDoesNotResumeAnotherBook() {
+        let (controller, provider) = makeController()
+        defer { controller.stop() }
+        let first = Book(title: "甲", format: .txt, storedFileName: "a.txt")
+        let second = Book(title: "乙", format: .txt, storedFileName: "b.txt")
+        controller.startPlayback(book: first, index: makeIndex(first), theme: .paper, startingAt: nil)
+        provider.onInterruptionBegan?()
+        controller.startPlayback(book: second, index: makeIndex(second), theme: .paper, startingAt: nil)
+        controller.pause()
+        provider.onInterruptionEnded?(true)
+
+        XCTAssertEqual(controller.activeBook?.id, second.id)
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertEqual(provider.resumeCount, 0)
+        XCTAssertEqual(provider.requests.count, 2)
+    }
+
+    func testNegativeRecommendationConsumesInterruption() {
+        let (controller, provider) = makeController()
+        controller.play(sentences: makeSentences(["中断结束。"]))
+        provider.onInterruptionBegan?()
+        provider.onInterruptionEnded?(false)
+        provider.onInterruptionEnded?(true)
+
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertEqual(provider.resumeCount, 0)
+    }
+
+    func testFailedPreparationWhenRestartingAfterInterruptionStaysStopped() {
+        let (controller, provider) = makeController()
+        controller.play(sentences: makeSentences(["恢复失败。"]))
+        provider.onInterruptionBegan?()
+        provider.resumeResult = false
+        provider.preparationError = "无法重新准备"
+        provider.onInterruptionEnded?(true)
+
+        XCTAssertEqual(provider.resumeCount, 1)
+        XCTAssertEqual(provider.prepareCount, 2)
+        XCTAssertEqual(provider.requests.count, 1)
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertFalse(controller.isPaused)
+        XCTAssertEqual(controller.errorMessage, "无法重新准备")
+    }
+
     func testResumeFailureRestartsCurrentSentenceInsteadOfStayingPaused() {
         let (controller, provider) = makeController()
         let sentences = makeSentences(["当前句。", "下一句。"])
@@ -454,9 +612,14 @@ private final class FakeTransportProvider: TTSProvider {
     private(set) var requests: [TTSRequest] = []
     private(set) var pauseCount = 0
     private(set) var prepareCount = 0
+    private(set) var resumeCount = 0
     var resumeResult = true
+    var preparationError: String?
 
-    func prepareForPlayback() { prepareCount += 1 }
+    func prepareForPlayback() {
+        prepareCount += 1
+        if let preparationError { onFailure?(preparationError) }
+    }
 
     func speak(_ request: TTSRequest) {
         requests.append(request)
@@ -474,7 +637,10 @@ private final class FakeTransportProvider: TTSProvider {
     }
 
     func pause() { pauseCount += 1 }
-    func resume() -> Bool { resumeResult }
+    func resume() -> Bool {
+        resumeCount += 1
+        return resumeResult
+    }
     func cancel() {}
     func stop() {}
 }
