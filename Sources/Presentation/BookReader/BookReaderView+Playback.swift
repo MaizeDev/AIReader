@@ -63,11 +63,17 @@ extension BookReaderView {
     }
 
     /// 朗读跟随：只在目标句子不在可见区域时跳转，避免每句都拉动用户正在看的位置。
+    nonisolated static func isVisible(_ locator: Locator, in viewport: NavigatorViewport) -> Bool {
+        guard let progression = locator.locations.progression else { return false }
+        return viewport.resources.contains { resource in
+            resource.href.removingFragment().isEquivalentTo(locator.href.removingFragment()) &&
+                resource.progression.contains(progression)
+        }
+    }
+
     func followEPUB(_ locator: Locator) {
         guard let epubNavigator else { return }
-        if let viewport = epubNavigator.viewport,
-           let progression = locator.locations.progression,
-           viewport.progression.contains(progression) {
+        if let viewport = epubNavigator.viewport, Self.isVisible(locator, in: viewport) {
             return
         }
         jumpEPUB(to: locator)

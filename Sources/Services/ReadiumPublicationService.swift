@@ -122,11 +122,7 @@ struct ReadiumPublicationService {
                     mediaType: resource.mediaType ?? link.mediaType ?? .xhtml,
                     title: link.title,
                     locations: .init(
-                        fragments: target.fragment.map { [$0] } ?? [],
-                        totalProgression: readingOrder.isEmpty
-                            ? nil
-                            : Double(index) / Double(readingOrder.count),
-                        position: index + 1
+                        fragments: target.fragment.map { [$0] } ?? []
                     )
                 )
                 locatorJSON = try? locator.jsonString()
@@ -155,7 +151,7 @@ struct EPUBImportMetadata: Sendable {
     let coverJPEG: Data?
 }
 
-/// 目录中的 position 是资源序号，不是全书位置。按资源内 progression 映射两者。
+/// 优先使用 Readium 全书位置。自建目录只保留资源和片段，不用资源序号冒充位置。
 struct EPUBPositions: Sendable {
     let locations: [Locator]
     private var resources: [String: Range<Int>] = [:]
@@ -170,6 +166,10 @@ struct EPUBPositions: Sendable {
 
     func index(of locator: Locator) -> Int? {
         guard let range = resources[locator.href.removingFragment().string] else { return nil }
+        if let number = locator.locations.position, number > 0,
+           range.contains(number - 1), locations[number - 1].locations.position == number {
+            return number - 1
+        }
         let progress = locator.locations.progression ?? 0
         var low = range.lowerBound, high = range.upperBound
         while low < high {
