@@ -55,6 +55,9 @@ enum LibraryRemoval {
         }
         for file in files { BookStorage.deleteFile(named: file) }
         let cache = PublicationDocumentCacheService()
-        for id in ids { cache.remove(bookID: id) }
+        for id in ids {
+            cache.remove(bookID: id)
+            try? ReaderHighlightStore(bookID: id).save([])
+        }
     }
 }

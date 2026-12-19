@@ -1,7 +1,7 @@
 import UIKit
 
 /// 坐标独立于字号和屏幕尺寸；旧书签只记录了段落，按段首恢复。
-struct TextAnchor: Comparable, Sendable {
+struct TextAnchor: Comparable, Codable, Sendable {
     var paragraph: Int
     var offset: Int
 

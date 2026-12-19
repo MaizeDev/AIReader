@@ -21,6 +21,68 @@ final class ReaderPaginationTests: XCTestCase {
         return DocumentIndex(document: SentenceSegmentationService().makeDocument(bookID: UUID(), chapters: chapters))
     }
 
+    func testSelectionAccountsForContinuationEmojiAndInsertedNewline() {
+        let index = document([["甲乙🌙丙", "丁戊"]])
+        let page = ReaderPagination.Page(chapter: 0, start: TextAnchor(0, offset: 2), end: TextAnchor(1, offset: 2))
+        XCTAssertEqual(page.selection(NSRange(location: 0, length: 5), in: index),
+                       TextAnchor(0, offset: 2)..<TextAnchor(1, offset: 1))
+        XCTAssertNil(page.selection(NSRange(location: 3, length: 1), in: index))
+        XCTAssertNil(page.selection(NSRange(location: NSNotFound, length: 1), in: index))
+        XCTAssertNil(page.selection(NSRange(location: 1, length: 6), in: index))
+        XCTAssertNil(page.selection(NSRange(location: Int.max - 1, length: 3), in: index))
+    }
+
+    func testMarksRoundTripAndDeletionIsIsolatedByBook() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = try ReaderHighlightStore(bookID: UUID(), directory: directory)
+        let other = try ReaderHighlightStore(bookID: UUID(), directory: directory)
+        let marks = [ReaderHighlight(excerpt: "甲", location: .text(TextAnchor(0)..<TextAnchor(1))),
+                     ReaderHighlight(excerpt: "乙", location: .pdf(page: 5, lines: [CGRect(x: 1, y: 2, width: 3, height: 4)])),
+                     ReaderHighlight(excerpt: "丙", location: .epub(locator: "{\"href\":\"a.xhtml\"}"))]
+        try first.save(marks)
+        try other.save([marks[0]])
+        XCTAssertEqual(try first.load(), marks)
+        try first.save([])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.url.path))
+        XCTAssertEqual(try other.load(), [marks[0]])
+        try Data("broken".utf8).write(to: other.url)
+        XCTAssertThrowsError(try other.load())
+    }
+
+    func testMalformedMarksAreRejectedWithoutOverwritingTheOriginal() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try ReaderHighlightStore(bookID: UUID(), directory: folder)
+        let valid = ReaderHighlight(excerpt: "甲", location: .text(TextAnchor(0)..<TextAnchor(1)))
+        let rect = CGRect(x: 1, y: 2, width: 3, height: 4)
+        for invalid in [[valid, valid],
+                        [ReaderHighlight(excerpt: "乙", location: .pdf(page: -1, lines: [rect]))],
+                        [ReaderHighlight(excerpt: "乙", location: .pdf(page: 0, lines: [.zero]))],
+                        [ReaderHighlight(excerpt: "乙", location: .text(TextAnchor(0)..<TextAnchor(0)))]] {
+            let bytes = try JSONEncoder().encode(invalid)
+            try bytes.write(to: store.url)
+            XCTAssertThrowsError(try store.load())
+            XCTAssertEqual(try Data(contentsOf: store.url), bytes)
+            try store.save([valid])
+            XCTAssertThrowsError(try store.save(invalid))
+            XCTAssertEqual(try store.load(), [valid])
+        }
+    }
+
+    func testDeletingAnEmptyMarkListDoesNotRemoveAnUnexpectedDirectory() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try ReaderHighlightStore(bookID: UUID(), directory: folder)
+        try FileManager.default.createDirectory(at: store.url, withIntermediateDirectories: true)
+        let other = store.url.appending(path: "other.txt")
+        try Data("保留".utf8).write(to: other)
+        XCTAssertThrowsError(try store.save([]))
+        XCTAssertEqual(try Data(contentsOf: other), Data("保留".utf8))
+    }
+
     func testLongParagraphIsLosslessAndAnchorsSurviveReflow() async throws {
         let text = String(repeating: "月亮🌙和海面，cafe\u{301}。", count: 64)
         let index = document([[text]])
