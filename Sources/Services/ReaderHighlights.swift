@@ -26,6 +26,9 @@ extension ReaderPagination.Page {
             let overlap = NSIntersectionRange(range, NSRange(location: cursor, length: fragment.length))
             if overlap.length > 0 {
                 let offset = fragment.location + overlap.location - cursor
+                let selected = NSRange(location: offset, length: overlap.length)
+                let original = index.paragraphs[id].originalText as NSString
+                guard original.rangeOfComposedCharacterSequences(for: selected) == selected else { return nil }
                 if first == nil { first = TextAnchor(id, offset: offset) }
                 last = TextAnchor(id, offset: offset + overlap.length)
             }

@@ -3,7 +3,7 @@ import SwiftUI
 /// 阅读页「…」菜单（Apple Books 的更多菜单）。
 ///
 /// 正文压暗，右下角浮出一张圆角面板：顶部两个方形功能块（阅读辅助线、分享），
-/// 下方是目录、书签、主题与设置，最后一行是听书入口。
+/// 下方是目录、搜索书籍、主题与设置，最后一行是听书入口。
 struct ReaderMoreMenu: View {
     let theme: ReaderTheme
     let guideEnabled: Bool
@@ -16,7 +16,6 @@ struct ReaderMoreMenu: View {
     let openPDFPages: (() -> Void)?
     let toggleGuide: () -> Void
     let openContents: () -> Void
-    let openBookmarks: () -> Void
     let openSearch: () -> Void
     let openAppearance: () -> Void
     let startPlayback: () -> Void
@@ -103,10 +102,8 @@ struct ReaderMoreMenu: View {
             }
             if let openPDFPages {
                 menuRow(image: "square.grid.2x2", title: "页面一览", action: openPDFPages)
-            } else {
-                menuRow(image: "list.bullet", title: "目录", action: openContents)
             }
-            menuRow(image: "bookmark", title: "书签", action: openBookmarks)
+            menuRow(image: "list.bullet", title: "目录", action: openContents)
             menuRow(image: "magnifyingglass", title: "搜索书籍", action: openSearch)
             menuRow(image: "textformat.size", title: "主题与设置", action: openAppearance)
             divider

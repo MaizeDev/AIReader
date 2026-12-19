@@ -3,6 +3,27 @@ import UIKit
 
 struct ReaderTextPage: UIViewRepresentable {
     let text: NSAttributedString
+    let onHighlight: (NSRange, String) -> Void
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var onHighlight: ((NSRange, String) -> Void)?
+
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
+                      suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard range.location >= 0, range.length > 0,
+                  range.location <= textView.textStorage.length - range.length else { return nil }
+            let page = textView.textStorage.string
+            let saveSelection = onHighlight
+            let action = UIAction(title: "高亮", image: UIImage(systemName: "highlighter")) { [weak textView] _ in
+                guard let textView, textView.selectedRange == range, textView.textStorage.string == page else { return }
+                saveSelection?(range, (page as NSString).substring(with: range))
+                textView.selectedTextRange = nil
+            }
+            return UIMenu(children: [action] + suggestedActions)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     // 禁用滚动后 UITextView 的固有宽度可能是一整段。始终采用分页时的可用矩形。
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
@@ -12,6 +33,7 @@ struct ReaderTextPage: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView(usingTextLayoutManager: false)
+        view.delegate = context.coordinator
         view.isEditable = false
         view.isScrollEnabled = false
         view.backgroundColor = .clear
@@ -22,6 +44,7 @@ struct ReaderTextPage: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
+        context.coordinator.onHighlight = onHighlight
         if !view.attributedText.isEqual(to: text) { view.attributedText = text }
     }
 }
@@ -40,6 +63,16 @@ extension BookReaderView {
                 attributes: [.font: layout.font, .foregroundColor: theme.foregroundUIColor,
                              .paragraphStyle: layout.style(continuation: range.location != 0)]
             )
+            for mark in highlights {
+                guard case .text(let span) = mark.location,
+                      (span.lowerBound.paragraph...span.upperBound.paragraph).contains(id) else { continue }
+                let lower = id == span.lowerBound.paragraph ? max(range.location, span.lowerBound.offset) : range.location
+                let upper = id == span.upperBound.paragraph ? min(NSMaxRange(range), span.upperBound.offset) : NSMaxRange(range)
+                if upper > lower {
+                    segment.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(0.4),
+                                         range: NSRange(location: lower - range.location, length: upper - lower))
+                }
+            }
             if id == activeParagraph, let sentence = paragraph.sentences.first(where: { $0.id == active }) {
                 let highlight = NSIntersectionRange(range, NSRange(location: sentence.sourceUTF16Offset,
                                                                    length: sentence.sourceUTF16Length))

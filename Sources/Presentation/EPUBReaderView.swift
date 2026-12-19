@@ -3,10 +3,17 @@ import ReadiumShared
 import SwiftUI
 import UIKit
 
-/// 复用同一导航器，记录已提交的偏好，避免多余重排。
+/// 承载 Readium EPUB 导航器的容器控制器。
+///
+/// `EPUBNavigatorViewController` 的指定构造器是 private，子类无法构造，
+/// 而选中文字后「高亮」这个编辑菜单项要求 selector 出现在响应链上，
+/// 所以由外层容器控制器承担，并把结果回调给阅读页。
 final class ReaderEPUBNavigatorContainer: UIViewController {
     let navigator: EPUBNavigatorViewController
+    var onHighlight: ((ReaderHighlight) -> Void)?
     var appliedPreferences: EPUBPreferences?
+    private let markButton = UIButton(configuration: .glass())
+    private var markPosition: NSLayoutConstraint?
 
     init(navigator: EPUBNavigatorViewController) {
         self.navigator = navigator
@@ -29,6 +36,39 @@ final class ReaderEPUBNavigatorContainer: UIViewController {
             navigator.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
         navigator.didMove(toParent: self)
+
+        // WebKit 长按有时只显示选区手柄，不弹编辑菜单。和 PDF 一样提供独立操作。
+        markButton.translatesAutoresizingMaskIntoConstraints = false
+        markButton.setTitle("高亮", for: .normal)
+        markButton.setImage(UIImage(systemName: "highlighter"), for: .normal)
+        markButton.isHidden = true
+        markButton.addTarget(self, action: #selector(markSelection(_:)), for: .touchUpInside)
+        view.addSubview(markButton)
+        NSLayoutConstraint.activate([
+            markButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            markButton.heightAnchor.constraint(greaterThanOrEqualToConstant: Spacing.minimumTouch)
+        ])
+    }
+
+    func updateMarkButton(for selection: ReadiumNavigator.Selection?) {
+        guard isViewLoaded else { return }
+        markButton.isHidden = selection?.locator.text.highlight?.isEmpty != false
+        guard !markButton.isHidden else { return }
+        markPosition?.isActive = false
+        let atBottom = (selection?.frame?.midY ?? 0) > view.bounds.midY
+        markPosition = atBottom
+            ? markButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: Spacing.xs)
+            : markButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -Spacing.xs)
+        markPosition?.isActive = true
+    }
+
+    @objc func markSelection(_ sender: Any?) {
+        markButton.isHidden = true
+        guard let locator = navigator.currentSelection?.locator,
+              let text = locator.text.highlight, !text.isEmpty,
+              let json = try? locator.jsonString() else { return }
+        onHighlight?(ReaderHighlight(excerpt: text, location: .epub(locator: json)))
+        navigator.clearSelection()
     }
 }
 
@@ -60,8 +100,24 @@ final class ReadiumLocationObserver: NSObject, EPUBNavigatorDelegate {
     var onError: (String) -> Void
     var onTap: ((CGFloat) -> Void)?
 
+    weak var selectionHost: ReaderEPUBNavigatorContainer?
+
+    func navigator(_ navigator: SelectableNavigator, shouldShowMenuForSelection selection: ReadiumNavigator.Selection) -> Bool {
+        selectionHost?.updateMarkButton(for: selection)
+        return true
+    }
+
     func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) {
-        onTap?(point.x / max(1, navigator.view.bounds.width))
+        // WebKit 长按选词也可能上报一次点击。等 Readium 异步传回选区，避免误翻页或收起编辑菜单。
+        guard let epub = navigator as? EPUBNavigatorViewController else { return }
+        let hadSelection = epub.currentSelection != nil
+        let fraction = point.x / max(1, navigator.view.bounds.width)
+        Task { @MainActor [weak self, weak epub] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard let epub, epub.viewIfLoaded?.window != nil else { return }
+            self?.selectionHost?.updateMarkButton(for: epub.currentSelection)
+            if !hadSelection && epub.currentSelection == nil { self?.onTap?(fraction) }
+        }
     }
 
     /// 正文与导航栏、播放条之间的最小留白。
@@ -77,6 +133,7 @@ final class ReadiumLocationObserver: NSObject, EPUBNavigatorDelegate {
     }
 
     func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+        selectionHost?.updateMarkButton(for: nil)
         onLocationChange(locator)
     }
 

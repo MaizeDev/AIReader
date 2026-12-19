@@ -43,12 +43,9 @@ extension BookReaderView {
                 guard FileManager.default.fileExists(atPath: url.path) else {
                     throw CocoaError(.fileNoSuchFile)
                 }
-                if let sourceLocator = readingProgress?.sourceLocator,
-                   let page = SourceLocator.pdfPageNumber(from: sourceLocator) {
-                    activePDFPageIndex = page
-                } else {
-                    activePDFPageIndex = readingProgress?.pdfPageIndex ?? 0
-                }
+                let saved = readingProgress?.sourceLocator.flatMap(SourceLocator.pdfPageNumber(from:))
+                    ?? readingProgress?.pdfPageIndex ?? 0
+                activePDFPageIndex = PDFPageNavigation.clampedPage(saved, pageCount: pageCount)
                 isLoading = false
                 prepareSpeechDocument()
 
@@ -62,7 +59,9 @@ extension BookReaderView {
                 guard !Task.isCancelled else { return }
                 session.container.appliedPreferences = initialPreferences
                 epubNavigator = session.navigator
+                session.container.onHighlight = { mark in addHighlights([mark]) }
                 epubContainer = session.container
+                renderEPUBMarks()
                 epubContents = session.contents
                 epubPositions = session.positions
                 let observer = ReadiumLocationObserver(
@@ -81,6 +80,7 @@ extension BookReaderView {
                         errorMessage = message
                     }
                 )
+                observer.selectionHost = session.container
                 observer.onTap = handleTap
                 locationObserver = observer
                 epubNavigator?.delegate = observer

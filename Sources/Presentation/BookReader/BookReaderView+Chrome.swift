@@ -215,10 +215,6 @@ extension BookReaderView {
                     isShowingMoreMenu = false
                     isShowingContents = true
                 },
-                openBookmarks: {
-                    isShowingMoreMenu = false
-                    isShowingBookmarks = true
-                },
                 openSearch: {
                     isShowingMoreMenu = false
                     isShowingSearch = true

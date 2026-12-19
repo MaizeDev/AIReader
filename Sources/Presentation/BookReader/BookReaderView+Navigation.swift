@@ -27,8 +27,20 @@ extension BookReaderView {
     }
 
     func restorePosition() {
+        guard let returnPosition else { return }
         let previous = position
-        switch returnPosition {
+        navigate(to: returnPosition)
+        self.returnPosition = previous
+        canGoForward.toggle()
+    }
+
+    func jump(to target: ReaderPosition) {
+        rememberPosition()
+        navigate(to: target)
+    }
+
+    func navigate(to target: ReaderPosition) {
+        switch target {
         case .text(let anchor): moveToText(anchor)
         case .pdf(let page):
             followsPlayback = false
@@ -36,10 +48,15 @@ extension BookReaderView {
         case .epub(let locator):
             followsPlayback = false
             jumpEPUB(to: locator)
-        case nil: break
         }
-        returnPosition = previous
-        canGoForward.toggle()
+    }
+
+    func pageNumber(for target: ReaderPosition) -> Int? {
+        switch target {
+        case .text(let anchor): pagination?.page(at: anchor)
+        case .pdf(let page): page
+        case .epub(let locator): epubPositions.index(of: locator)
+        }
     }
 
     var guideHeight: CGFloat { baseFontSize * fontScale * 1.25 + readerLineSpacing * 0.6 }

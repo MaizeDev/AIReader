@@ -16,6 +16,7 @@ struct PDFHighlight: Equatable, Sendable {
 /// 承载 PDFView 的容器，在尺寸变化后回调重新计算页面缩放。
 final class PDFContainerView: UIView {
     let pdfView = PDFView()
+    let markButton = UIButton(configuration: .glass())
     var onLayout: (() -> Void)?
     private var lastLayoutSize: CGSize = .zero
 
@@ -23,7 +24,15 @@ final class PDFContainerView: UIView {
         super.init(frame: frame)
         pdfView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(pdfView)
+        markButton.translatesAutoresizingMaskIntoConstraints = false
+        markButton.setTitle("高亮", for: .normal)
+        markButton.setImage(UIImage(systemName: "highlighter"), for: .normal)
+        markButton.isHidden = true
+        addSubview(markButton)
         NSLayoutConstraint.activate([
+            markButton.centerXAnchor.constraint(equalTo: centerXAnchor),
+            markButton.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -Spacing.xs),
+            markButton.heightAnchor.constraint(greaterThanOrEqualToConstant: Spacing.minimumTouch),
             pdfView.topAnchor.constraint(equalTo: topAnchor),
             pdfView.bottomAnchor.constraint(equalTo: bottomAnchor),
             pdfView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -46,6 +55,8 @@ struct PDFReaderView: UIViewRepresentable {
     let url: URL
     @Binding var pageIndex: Int
     let highlight: PDFHighlight?
+    let highlights: [ReaderHighlight]
+    let onHighlight: ([ReaderHighlight]) -> Void
     let theme: ReaderTheme
     /// 页面左右留白，与 TXT / EPUB 共用同一份阅读设置。
     var horizontalMargin: CGFloat = Spacing.readerHorizontal
@@ -77,6 +88,27 @@ struct PDFReaderView: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.horizontalMargin = horizontalMargin
         coordinator.attach(pdfView)
+        let saveSelection = onHighlight
+        container.markButton.addAction(UIAction { [weak pdfView] _ in
+            guard let selection = pdfView?.currentSelection, let document = pdfView?.document else { return }
+            let selectedLines = selection.selectionsByLine()
+            var marks: [ReaderHighlight] = []
+            for page in selection.pages {
+                let index = document.index(for: page)
+                guard (0..<document.pageCount).contains(index) else { return }
+                let pageLines = selectedLines.filter { $0.pages.contains(page) }
+                let excerpt = pageLines.compactMap(\.string).joined(separator: "\n")
+                let lines = pageLines.map { $0.bounds(for: page) }.filter { !$0.isEmpty }
+                guard !lines.isEmpty, !excerpt.isEmpty else { continue }
+                marks.append(ReaderHighlight(excerpt: excerpt, location: .pdf(page: index, lines: lines)))
+            }
+            // 一次选择只做一次原子写入；不能颠倒页序，也不让某一页单独保存成功。
+            guard !marks.isEmpty else { return }
+            saveSelection(marks)
+            pdfView?.clearSelection()
+        }, for: .touchUpInside)
+        NotificationCenter.default.addObserver(container, selector: #selector(PDFContainerView.updateMarkButton),
+                                               name: .PDFViewSelectionChanged, object: pdfView)
         container.onLayout = { [weak coordinator] in
             coordinator?.layoutAndNavigate()
         }
@@ -94,6 +126,7 @@ struct PDFReaderView: UIViewRepresentable {
         }
         coordinator.horizontalMargin = horizontalMargin
         coordinator.layoutAndNavigate()
+        coordinator.applyMarks(highlights)
         coordinator.applyHighlight(highlight, color: theme.highlightUIColor)
     }
 
@@ -105,6 +138,26 @@ struct PDFReaderView: UIViewRepresentable {
         private var lastPageIndex: Int?
         private var lastHighlightKey: String?
         private var appliedAnnotations: [PDFAnnotation] = []
+        private var marks: [ReaderHighlight] = []
+        private var markAnnotations: [PDFAnnotation] = []
+
+        func applyMarks(_ items: [ReaderHighlight]) {
+            guard items != marks, let document = pdfView?.document else { return }
+            for annotation in markAnnotations { annotation.page?.removeAnnotation(annotation) }
+            markAnnotations.removeAll()
+            marks = items
+            for item in items {
+                guard case let .pdf(index, lines) = item.location, (0..<document.pageCount).contains(index),
+                      let page = document.page(at: index) else { continue }
+                for line in lines {
+                    let mark = PDFAnnotation(bounds: line, forType: .highlight, withProperties: nil)
+                    mark.color = .systemYellow.withAlphaComponent(0.45)
+                    mark.shouldPrint = false
+                    page.addAnnotation(mark)
+                    markAnnotations.append(mark)
+                }
+            }
+        }
 
         init(pageIndex: Binding<Int>) {
             self.pageIndex = pageIndex
@@ -226,6 +279,12 @@ struct PDFReaderView: UIViewRepresentable {
             lastPageIndex = index
             pageIndex.wrappedValue = index
         }
+    }
+}
+
+private extension PDFContainerView {
+    @objc func updateMarkButton() {
+        markButton.isHidden = pdfView.currentSelection?.string?.isEmpty != false
     }
 }
 

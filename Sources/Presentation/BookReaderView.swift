@@ -37,12 +37,13 @@ struct BookReaderView: View {
     @State var isShowingMoreMenu = false
     @State var isCustomizingTheme = false
     @State var isShowingSearch = false
-    @State var isShowingBookmarks = false
     @AppStorage("reader.brightness") var readerBrightness = 1.0
     @State var epubContainer: ReaderEPUBNavigatorContainer?
     @Query var allBookmarks: [ReadingBookmark]
 
     @State var progressWriter = ReadingProgressWriter()
+    @State var highlights: [ReaderHighlight] = []
+    @State var highlightLoadFailed = false
     @State var isShowingContents = false
     @State var isShowingPDFPages = false
     @State var isShowingPlaybackDetail = false
@@ -184,9 +185,6 @@ struct BookReaderView: View {
             try? await Task.sleep(for: .seconds(1.6))
             if !Task.isCancelled { notice = nil }
         }
-        .sheet(isPresented: $isShowingBookmarks) {
-            ReadingBookmarksSheet(bookmarks: bookmarks, onSelect: jump(to:))
-        }
         .sheet(isPresented: $isShowingPDFPages) {
             PDFPagesSheet(
                 url: bookFileURL,
@@ -198,11 +196,7 @@ struct BookReaderView: View {
             )
         }
         .sheet(isPresented: $isShowingContents) {
-            if book.format == .epub {
-                PublicationContentsSheet(items: displayContents, onSelect: jump(toContentsItem:))
-            } else {
-                ReadingContentsSheet(chapters: chapters, onSelect: jump(to:))
-            }
+            contentsSheet
         }
         .sheet(isPresented: $isShowingSearch) {
             ReaderSearchSheet(index: index, bookTitle: book.displayTitle,
@@ -232,7 +226,9 @@ struct BookReaderView: View {
                 startingSentenceID: startingSentenceID
             )
         }
-        .alert("书签保存失败", isPresented: bookmarkErrorPresented) {
+        .alert("阅读标记出错", isPresented: Binding(
+            get: { !isShowingContents && bookmarkError != nil }, set: { if !$0 { bookmarkError = nil } }
+        )) {
             Button("好", role: .cancel) { bookmarkError = nil }
         } message: {
             Text(bookmarkError ?? "请稍后重试。")
@@ -246,6 +242,7 @@ struct BookReaderView: View {
             guard !isShowingPlaybackDetail else { return }
             parsingSession.cancel()
             epubNavigator?.delegate = nil
+            epubContainer?.onHighlight = nil
             locationObserver = nil
             playbackController.setReaderVisible(false)
             playbackController.onSentenceChange = nil
@@ -261,6 +258,7 @@ struct BookReaderView: View {
             applyDebugThemeIfRequested()
             applyDebugMarginIfRequested()
             progressWriter.prepare(bookID: book.id, in: modelContext)
+            loadHighlights()
             await loadBook()
             // 声音目录不参与首屏布局：等正文出来再去后台扫描，避免首帧被枚举语音资源卡住。
             await playbackController.reloadVoices()

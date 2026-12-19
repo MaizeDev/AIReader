@@ -37,6 +37,15 @@ final class ReaderPaginationTests: XCTestCase {
         XCTAssertNil(page.selection(NSRange(location: Int.max - 1, length: 3), in: index))
     }
 
+    func testSelectionRefusesPartialComposedCharacters() {
+        let index = document([["👩🏻‍🚀研究 e\u{301}。"]])
+        let length = index.paragraphs[0].originalText.utf16.count
+        let page = ReaderPagination.Page(chapter: 0, start: TextAnchor(0), end: TextAnchor(0, offset: length))
+        XCTAssertNil(page.selection(NSRange(location: 0, length: 1), in: index))
+        XCTAssertNil(page.selection(NSRange(location: 2, length: 2), in: index))
+        XCTAssertNotNil(page.selection(NSRange(location: 0, length: "👩🏻‍🚀".utf16.count), in: index))
+    }
+
     func testMarksRoundTripAndDeletionIsIsolatedByBook() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

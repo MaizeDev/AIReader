@@ -42,6 +42,8 @@ extension BookReaderView {
                     activePDFPageIndex = page
                 }),
                 highlight: pdfHighlight,
+                highlights: highlights,
+                onHighlight: addHighlights,
                 theme: theme,
                 horizontalMargin: readerMargin.horizontal
             )
@@ -151,7 +153,10 @@ extension BookReaderView {
     @ViewBuilder
     func readerPage(_ number: Int, pagination: ReaderPagination) -> some View {
         let layout = pagination.layout
-        ReaderTextPage(text: pageText(pagination.pages[number], layout: layout))
-            .frame(width: layout.size.width, height: layout.size.height)
+        ReaderTextPage(text: pageText(pagination.pages[number], layout: layout)) { range, excerpt in
+            guard let span = pagination.pages[number].selection(range, in: index) else { return }
+            addHighlights([ReaderHighlight(excerpt: excerpt, location: .text(span))])
+        }
+        .frame(width: layout.size.width, height: layout.size.height)
     }
 }

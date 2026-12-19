@@ -86,6 +86,9 @@ struct ReadiumPublicationService {
             initialLocation: initialLocation,
             config: .init(
                 preferences: preferences,
+                editingActions: EditingAction.defaultActions + [
+                    EditingAction(title: "高亮", action: #selector(ReaderEPUBNavigatorContainer.markSelection(_:)))
+                ],
                 contentInset: contentInset
             )
         )
