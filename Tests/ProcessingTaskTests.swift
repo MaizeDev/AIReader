@@ -120,8 +120,8 @@ final class ProcessingTaskStoreTests: XCTestCase {
     func testBeginReusesTheSameRecordForABook() throws {
         let harness = try makeHarness()
 
-        let first = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
-        let second = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
+        let first = try harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
+        let second = try harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
 
         XCTAssertEqual(first.id, second.id)
         XCTAssertEqual(second.attemptCount, 2)
@@ -131,8 +131,8 @@ final class ProcessingTaskStoreTests: XCTestCase {
     func testDifferentKindsKeepSeparateRecords() throws {
         let harness = try makeHarness()
 
-        let parsing = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
-        let translation = harness.store.begin(kind: .translation, bookID: harness.bookID)
+        let parsing = try harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
+        let translation = try harness.store.begin(kind: .translation, bookID: harness.bookID)
 
         XCTAssertNotEqual(parsing.id, translation.id)
         XCTAssertEqual(parsing.attemptCount, 1)
@@ -141,9 +141,9 @@ final class ProcessingTaskStoreTests: XCTestCase {
 
     func testSucceedMarksTerminalState() throws {
         let harness = try makeHarness()
-        let task = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
+        let task = try harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
 
-        harness.store.succeed(task)
+        try harness.store.succeed(task)
 
         XCTAssertEqual(task.state, .succeeded)
         XCTAssertEqual(task.progress, 1)
@@ -153,9 +153,9 @@ final class ProcessingTaskStoreTests: XCTestCase {
 
     func testFailureSchedulesRetryWhileBudgetRemains() throws {
         let harness = try makeHarness()
-        let task = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
+        let task = try harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
 
-        harness.store.fail(task, error: "解析失败")
+        try harness.store.fail(task, error: "解析失败")
 
         XCTAssertEqual(task.state, .queued)
         XCTAssertEqual(task.errorMessage, "解析失败")
@@ -165,12 +165,19 @@ final class ProcessingTaskStoreTests: XCTestCase {
 
     func testFailureStopsRetryingAfterLastAttempt() throws {
         let harness = try makeHarness()
-        var task = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
-        harness.store.fail(task, error: "第一次")
-        task = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
-        harness.store.fail(task, error: "第二次")
-        task = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
-        harness.store.fail(task, error: "第三次")
+        var store = harness.store
+        var time = Date(timeIntervalSince1970: 100)
+        store.now = { time }
+        let task = try store.begin(kind: .documentParsing, bookID: harness.bookID)
+        try store.fail(task, error: "第一次")
+        for delay in [2.0, 4.0] {
+            time.addTimeInterval(delay - 0.1)
+            XCTAssertThrowsError(try store.begin(kind: .documentParsing, bookID: harness.bookID))
+            time.addTimeInterval(0.1)
+            let retry = try store.begin(kind: .documentParsing, bookID: harness.bookID)
+            try store.fail(retry, error: "重试失败")
+        }
+        XCTAssertThrowsError(try store.begin(kind: .documentParsing, bookID: harness.bookID))
 
         XCTAssertEqual(task.attemptCount, 3)
         XCTAssertEqual(task.state, .failed)
@@ -180,29 +187,29 @@ final class ProcessingTaskStoreTests: XCTestCase {
 
     func testCancelIsTerminalAndSucceededIsNotRetryable() throws {
         let harness = try makeHarness()
-        let task = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
-        harness.store.cancel(task)
+        let task = try harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
+        try harness.store.cancel(task)
         XCTAssertEqual(task.state, .cancelled)
         XCTAssertNil(task.nextAttemptAt)
 
-        let succeeded = harness.store.begin(kind: .translation, bookID: harness.bookID)
-        harness.store.succeed(succeeded)
+        let succeeded = try harness.store.begin(kind: .translation, bookID: harness.bookID)
+        try harness.store.succeed(succeeded)
         XCTAssertFalse(harness.store.canRetry(succeeded))
     }
 
     func testDeleteTasksRemovesOnlyTasksBelongingToBook() throws {
         let harness = try makeHarness()
         let otherBookID = UUID()
-        let first = harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
-        let second = harness.store.begin(kind: .speechSynthesis, bookID: harness.bookID)
-        let other = harness.store.begin(kind: .translation, bookID: otherBookID)
+        let first = try harness.store.begin(kind: .documentParsing, bookID: harness.bookID)
+        let second = try harness.store.begin(kind: .speechSynthesis, bookID: harness.bookID)
+        let other = try harness.store.begin(kind: .translation, bookID: otherBookID)
 
-        harness.store.deleteTasks(for: harness.bookID)
+        try harness.store.deleteTasks(for: harness.bookID)
 
         XCTAssertNil(first.modelContext)
         XCTAssertNil(second.modelContext)
         XCTAssertNotNil(other.modelContext)
-        XCTAssertEqual(harness.store.task(for: .translation, bookID: otherBookID)?.id, other.id)
+        XCTAssertEqual(try harness.store.task(for: .translation, bookID: otherBookID)?.id, other.id)
     }
 
     func testCreationFailureIsRecoverableAndRetryCanSucceed() throws {

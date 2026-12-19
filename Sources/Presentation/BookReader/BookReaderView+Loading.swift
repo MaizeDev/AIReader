@@ -117,10 +117,12 @@ extension BookReaderView {
         speechAvailabilityMessage = nil
 
         // 解析任务落一条记录：失败时能带原因，额度内可以重试。
-        let taskStore = ProcessingTaskStore(context: modelContext)
+        let writer = ModelContext(modelContext.container)
+        writer.autosaveEnabled = false
+        let taskStore = ProcessingTaskStore(context: writer)
+        let bookID = book.id
 
         let url = bookFileURL
-        let bookID = book.id
         let title = book.title
         let format = book.format
         let cache = PublicationDocumentCacheService()
