@@ -121,6 +121,23 @@ final class ReadingPlaybackController: ObservableObject {
         activeBook?.id == bookID
     }
 
+    enum ReaderTransportAction { case pause, resume }
+
+    func readerTransportAction(for bookID: UUID) -> ReaderTransportAction? {
+        guard ownsPlaybackContext(for: bookID) else { return nil }
+        if isPlaying { return .pause }
+        if isPaused { return .resume }
+        return nil
+    }
+
+    func performReaderTransport(_ action: ReaderTransportAction, for bookID: UUID) {
+        guard readerTransportAction(for: bookID) == action else { return }
+        switch action {
+        case .pause: pause()
+        case .resume: resume()
+        }
+    }
+
     func setPlaybackContext(book: Book, index: DocumentIndex, theme: ReaderTheme, replacingCurrent: Bool = false) {
         guard replacingCurrent || (!isPlaying && !isPaused) || activeBook?.id == book.id || sentences.isEmpty else { return }
         activeBook = book

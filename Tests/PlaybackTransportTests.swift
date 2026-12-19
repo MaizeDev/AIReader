@@ -46,6 +46,31 @@ final class PlaybackTransportTests: XCTestCase {
         return DocumentIndex(document: SentenceSegmentationService().makeDocument(bookID: book.id, chapters: [chapter]))
     }
 
+    func testReaderTransportIgnoresAnotherBookAndOutdatedMenuActions() {
+        let (controller, provider) = makeController()
+        defer { controller.stop() }
+        let a = Book(title: "甲", format: .txt, storedFileName: "a.txt")
+        let b = Book(title: "乙", format: .txt, storedFileName: "b.txt")
+        controller.startPlayback(book: a, index: makeIndex(a), theme: .paper, startingAt: nil)
+        XCTAssertEqual(controller.readerTransportAction(for: a.id), .pause)
+        XCTAssertNil(controller.readerTransportAction(for: b.id))
+        controller.performReaderTransport(.pause, for: b.id)
+        XCTAssertTrue(controller.isPlaying)
+        controller.performReaderTransport(.pause, for: a.id)
+        XCTAssertEqual(controller.readerTransportAction(for: a.id), .resume)
+        XCTAssertNil(controller.readerTransportAction(for: b.id))
+        controller.performReaderTransport(.pause, for: a.id)
+        XCTAssertTrue(controller.isPaused)
+        controller.startPlayback(book: b, index: makeIndex(b), theme: .paper, startingAt: nil)
+        controller.pause()
+        controller.performReaderTransport(.resume, for: a.id)
+        XCTAssertTrue(controller.isPaused)
+        XCTAssertEqual(provider.resumeCount, 0)
+        controller.performReaderTransport(.resume, for: b.id)
+        XCTAssertTrue(controller.isPlaying)
+        XCTAssertEqual(provider.resumeCount, 1)
+    }
+
     func testUnreadablePDFPageDoesNotReplaceExistingPlayback() throws {
         let (controller, provider) = makeController()
         defer { controller.stop() }
