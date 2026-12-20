@@ -10,6 +10,7 @@ struct LibraryView: View {
     @AppStorage("library.layout") private var layout: ShelfLayout = .grid
     @State private var isSelecting = false
     @State private var selectionIDs: Set<UUID> = []
+    @State private var singleRemoval: Book?
     @State private var pendingRemoval: [Book] = []
     @State private var isShowingStorage = false
     @State private var isImporting = false
@@ -91,6 +92,12 @@ struct LibraryView: View {
             .sheet(isPresented: $isShowingStorage) {
                 StorageUsageView()
             }
+            .alert("移除书籍？", isPresented: singleRemovalPresented, presenting: singleRemoval) { book in
+                Button("移除书籍", role: .destructive) { removeBooks([book]) }
+                Button("取消", role: .cancel) {}
+            } message: { book in
+                Text("将从书架和本机永久删除《\(book.displayTitle)》及其封面，且无法恢复。")
+            }
             .alert("操作失败", isPresented: errorPresented) {
                 Button("好", role: .cancel) { importError = nil }
             } message: {
@@ -119,13 +126,7 @@ struct LibraryView: View {
             if layout == .grid {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.gridRow) {
                     ForEach(visibleBooks) { book in
-                        bookTile(book)
-                            .draggable(book.id.uuidString) {
-                                BookCoverArtwork(book: book).frame(width: 96)
-                            }
-                            .dropDestination(for: String.self) { items, _ in
-                                return handleReorder(draggedID: items.first, before: book)
-                            }
+                        shelfItem(book)
                     }
                 }
                 .padding(.horizontal, Spacing.screenMargin)
@@ -134,13 +135,7 @@ struct LibraryView: View {
             } else {
                 LazyVStack(spacing: Spacing.md) {
                     ForEach(visibleBooks) { book in
-                        bookRow(book)
-                            .draggable(book.id.uuidString) {
-                                BookCoverArtwork(book: book).frame(width: 72)
-                            }
-                            .dropDestination(for: String.self) { items, _ in
-                                return handleReorder(draggedID: items.first, before: book)
-                            }
+                        shelfItem(book)
                     }
                 }
                 .padding(.horizontal, Spacing.screenMargin)
@@ -151,31 +146,51 @@ struct LibraryView: View {
     }
 
     @ViewBuilder
-    private func bookTile(_ book: Book) -> some View {
+    private func shelfItem(_ book: Book) -> some View {
         if isSelecting {
             Button { toggleSelection(book) } label: {
-                BookShelfItem(book: book)
-                    .overlay(alignment: .topTrailing) {
-                        selectionIndicator(for: book)
-                    }
-                    .opacity(selectionIDs.contains(book.id) ? 1 : 0.65)
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(selectionIDs.contains(book.id) ? "已选择" : "未选择")
-        } else {
-            BookShelfItem(book: book)
-        }
-    }
-
-    @ViewBuilder
-    private func bookRow(_ book: Book) -> some View {
-        if isSelecting {
-            Button { toggleSelection(book) } label: {
-                bookRowContent(book)
+                shelfLabel(book)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(book.shelfIdentity)
             .accessibilityValue(selectionIDs.contains(book.id) ? "已选择" : "未选择")
+        } else if sortOrder == .manual {
+            bookActions(book)
+                .draggable(book.id.uuidString) {
+                    BookCoverArtwork(book: book).frame(width: layout == .grid ? 96 : 72)
+                }
+                .dropDestination(for: String.self) { items, _ in
+                    return handleReorder(draggedID: items.first, before: book)
+                }
+        } else {
+            bookActions(book)
+        }
+    }
+
+    private func bookActions(_ book: Book) -> some View {
+        shelfLabel(book)
+            .contextMenu {
+                if importProgress == nil {
+                    Button("选择", systemImage: "checkmark.circle") {
+                        selectionIDs = [book.id]
+                        isSelecting = true
+                    }
+                    Divider()
+                    Button("移除书籍", systemImage: "trash", role: .destructive) {
+                        singleRemoval = book
+                    }
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func shelfLabel(_ book: Book) -> some View {
+        if layout == .grid {
+            BookShelfItem(book: book)
+                .overlay(alignment: .topTrailing) {
+                    if isSelecting { selectionIndicator(for: book) }
+                }
+                .opacity(!isSelecting || selectionIDs.contains(book.id) ? 1 : 0.65)
         } else {
             bookRowContent(book)
         }
@@ -372,6 +387,13 @@ struct LibraryView: View {
         Binding(
             get: { importError != nil },
             set: { if !$0 { importError = nil } }
+        )
+    }
+
+    private var singleRemovalPresented: Binding<Bool> {
+        Binding(
+            get: { singleRemoval != nil },
+            set: { if !$0 { singleRemoval = nil } }
         )
     }
 
