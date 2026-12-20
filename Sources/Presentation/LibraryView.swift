@@ -305,23 +305,55 @@ struct LibraryView: View {
                 .font(.body)
                 .foregroundStyle(Palette.secondaryInk)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(role: .destructive) {
-                removeBooks(pendingRemoval)
-            } label: {
-                Text("移除书籍")
-                    .frame(maxWidth: .infinity, minHeight: Spacing.minimumTouch)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.sm) {
+                    removalButton
+                    cancelRemovalButton
+                }
+
+                VStack(spacing: Spacing.sm) {
+                    removalButton
+                    cancelRemovalButton
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
-            Button("取消", role: .cancel) {
-                pendingRemoval = []
-            }
-            .buttonStyle(.bordered)
-            .frame(maxWidth: .infinity)
         }
         .padding(Spacing.md)
         .frame(width: 340)
         .presentationCompactAdaptation(.popover)
+    }
+
+    private var removalButton: some View {
+        Button(role: .destructive) {
+            removeBooks(pendingRemoval)
+        } label: {
+            Text("移除书籍")
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .padding(.horizontal, Spacing.sm)
+                .background(.red, in: Capsule())
+                .foregroundStyle(.white)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("从书架和此 iPhone 永久删除所选书籍及封面文件")
+    }
+
+    private var cancelRemovalButton: some View {
+        Button("取消", role: .cancel) {
+            pendingRemoval = []
+        }
+        .font(.body.weight(.semibold))
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity, minHeight: 54)
+        .padding(.horizontal, Spacing.sm)
+        .foregroundStyle(Palette.accent)
+        .background(Palette.accent.opacity(0.14), in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(Palette.accent.opacity(0.24), lineWidth: 1)
+        }
+        .buttonStyle(.plain)
     }
 
     private var selectedFileURLs: [URL] {

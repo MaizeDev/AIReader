@@ -30,3 +30,11 @@
 - 新增 `scripts/import_simulator_books.sh`：读取 `/Users/Shared/books`，先复制所选 EPUB/PDF/TXT 至模拟器 App 缓存目录，再构建、安装并启动 Debug App。支持通过 `SIMULATOR_UDID` 指定目标，并兼容 macOS 自带 Bash。
 - 验证：`bash -n scripts/import_simulator_books.sh`、`git diff --check` 和 `./scripts/verify.sh` 通过；iPhone Air / iOS 27.2 模拟器构建与单元测试通过。
 - 遗留：需要用户明确授权后，才会向已启动模拟器安装/启动 App 并导入本地书籍。
+
+
+## 2026-12-20 · 重做书籍移除确认按钮
+
+- 确认弹窗按钮改为自适应布局：中文短文案可并排显示，按钮文字较长或空间不足时自动上下排列。
+- 删除按钮保留醒目的红色实心胶囊样式；取消按钮改为完整尺寸的柔和主色填充按钮，提升可见度与触控面积。
+- 验证：`git diff --check` 通过；`./scripts/verify.sh` 通过，iPhone Air / iOS 27.2 模拟器构建与单元测试均完成。
+- 遗留：等待用户在 iPhone 14 Pro 验收实际语言、动态字体与弹窗布局。
