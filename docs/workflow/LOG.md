@@ -9,3 +9,12 @@
 - 仓库中没有 Widget、Share Extension 或其他独立 App Extension target。
 - 验证：`xcodegen generate` 通过；`./scripts/verify.sh` 在 iPhone Air / iOS 27.2 模拟器构建并运行当前单元测试，通过。
 - 遗留：等待 iPhone 14 Pro 实机验收书架视觉与导入交互。
+
+## 2026-12-20 · 恢复书架更多菜单
+
+- 恢复书架选择、全选、移除与分享操作，并保留整行/书封选择反馈。
+- 恢复手动拖拽、最近导入、书名和作者排序，以及网格/列表展示切换。
+- 恢复存储入口，显示本机书籍与封面文件数量和占用空间；未恢复已移除的阅读进度排序和阅读/朗读缓存管理。
+- 新增可选手动排序序号；SwiftData 旧库迁移尚未单独验证。
+- 验证：`git diff --check` 通过；`./scripts/verify.sh` 通过，iPhone Air / iOS 27.2 模拟器构建和单元测试均完成。
+- 遗留：iPhone 14 Pro 真机验收待用户完成。

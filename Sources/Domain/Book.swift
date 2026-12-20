@@ -26,6 +26,7 @@ final class Book {
     var importedAt: Date
     var pageCount: Int?
     var contentFingerprint: String?
+    var manualOrder: Int?
 
     var format: BookFormat {
         BookFormat(rawValue: formatRawValue) ?? .txt
@@ -47,7 +48,8 @@ final class Book {
         coverFileName: String? = nil,
         importedAt: Date = .now,
         pageCount: Int? = nil,
-        contentFingerprint: String? = nil
+        contentFingerprint: String? = nil,
+        manualOrder: Int? = nil
     ) {
         self.id = id
         self.title = title
@@ -58,5 +60,6 @@ final class Book {
         self.importedAt = importedAt
         self.pageCount = pageCount
         self.contentFingerprint = contentFingerprint
+        self.manualOrder = manualOrder
     }
 }
