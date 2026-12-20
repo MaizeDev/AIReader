@@ -40,10 +40,13 @@ struct BookShelfItem: View {
 struct BookPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    let isOpening: Bool
+
     func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed || isOpening
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.8 : 1)
-            .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: configuration.isPressed)
+            .scaleEffect(pressed && !reduceMotion ? 0.92 : 1)
+            .opacity(pressed ? 0.8 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: pressed)
     }
 }

@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var bookTransition
+    @State private var openingBook: Book?
     @State private var readingBook: Book?
     @Query(sort: \Book.importedAt, order: .reverse) private var books: [Book]
 
@@ -48,6 +49,15 @@ struct LibraryView: View {
                     emptyShelf
                 } else {
                     shelf
+                        .task(id: openingBook?.id) {
+                            guard let book = openingBook else { return }
+                            // 快速轻点时，滚动容器可能在同一帧内完成按下和松开。
+                            try? await Task.sleep(for: .milliseconds(120))
+                            guard !Task.isCancelled else { return }
+                            openingBook = nil
+                            if !isSelecting { readingBook = book }
+                        }
+                        .onDisappear { openingBook = nil }
                 }
             }
             .background(Palette.canvas.ignoresSafeArea())
@@ -179,10 +189,17 @@ struct LibraryView: View {
     }
 
     private func bookActions(_ book: Book) -> some View {
-        Button { readingBook = book } label: {
+        Button {
+            guard openingBook == nil, readingBook == nil else { return }
+            if reduceMotion {
+                readingBook = book
+            } else {
+                openingBook = book
+            }
+        } label: {
             shelfLabel(book)
         }
-        .buttonStyle(BookPressStyle())
+        .buttonStyle(BookPressStyle(isOpening: openingBook?.id == book.id))
         .accessibilityLabel(book.shelfIdentity)
         .accessibilityHint("打开阅读，长按可选择或移除书籍")
         .matchedTransitionSource(id: book.id, in: bookTransition)
