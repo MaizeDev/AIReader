@@ -1,8 +1,11 @@
+import SwiftData
 import SwiftUI
 
 /// App 的基础框架。书架负责书籍列表和导入，其余 Tab 先保留独立入口。
 struct MainTabView: View {
+    @Environment(\.modelContext) private var modelContext
     @State private var selectedTab: AppTab = .shelf
+    @State private var didCheckSimulatorImport = false
 
     var body: some View {
         Group {
@@ -14,6 +17,43 @@ struct MainTabView: View {
         }
         .tint(Palette.tabHighlight)
         .tabBarMinimizeBehavior(.onScrollDown)
+        .task { await importSimulatorBooksIfRequested() }
+    }
+
+    @MainActor
+    private func importSimulatorBooksIfRequested() async {
+        #if DEBUG
+        guard !didCheckSimulatorImport else { return }
+        didCheckSimulatorImport = true
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flagIndex = arguments.firstIndex(of: "-AIReaderImportBooks"),
+              arguments.indices.contains(flagIndex + 1) else { return }
+        let directory = URL(fileURLWithPath: arguments[flagIndex + 1], isDirectory: true)
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        let urls = files.filter { url in
+            ["epub", "pdf", "txt"].contains(url.pathExtension.lowercased())
+                && (try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]))?.isRegularFile == true
+                && (try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]))?.isSymbolicLink != true
+        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        guard !urls.isEmpty else { return }
+
+        let books = (try? modelContext.fetch(FetchDescriptor<Book>())) ?? []
+        let outcomes = await BookBatchImporter().run(
+            urls: urls,
+            knownFingerprints: Set(books.compactMap(\.contentFingerprint)),
+            onProgress: { _ in }
+        )
+        let report = await BookImportCommitter().commit(
+            outcomes,
+            in: modelContext,
+            checkingLegacyBooks: books
+        )
+        print("[AIReader Simulator Import] completed: \(report.importedCount) imported, \(report.duplicateCount) duplicates, \(report.failureCount) failed")
+        #endif
     }
 
     private func tabView(searchRole: TabRole) -> some View {

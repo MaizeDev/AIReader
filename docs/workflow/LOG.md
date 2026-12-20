@@ -23,3 +23,10 @@
 
 - 将批量删除确认改为锚定底部删除按钮的弹出窗口，跟随按钮出现并带箭头；保留所选数量、本机删除说明、移除和取消操作。
 - 验证：`git diff --check` 通过；`./scripts/verify.sh` 通过，iPhone Air / iOS 27.2 模拟器构建和单元测试均完成。
+
+## 2026-12-20 · 恢复模拟器书籍批量导入
+
+- 恢复 Debug 启动参数 `-AIReaderImportBooks <沙盒目录>`，使用现有批量导入、去重和入库服务。
+- 新增 `scripts/import_simulator_books.sh`：读取 `/Users/Shared/books`，先复制所选 EPUB/PDF/TXT 至模拟器 App 缓存目录，再构建、安装并启动 Debug App。支持通过 `SIMULATOR_UDID` 指定目标，并兼容 macOS 自带 Bash。
+- 验证：`bash -n scripts/import_simulator_books.sh`、`git diff --check` 和 `./scripts/verify.sh` 通过；iPhone Air / iOS 27.2 模拟器构建与单元测试通过。
+- 遗留：需要用户明确授权后，才会向已启动模拟器安装/启动 App 并导入本地书籍。
