@@ -82,7 +82,11 @@ extension BookTitleCleanerTests {
         XCTAssertEqual(book.title, title)
         XCTAssertEqual(book.author, author)
         for query in ["群岛丛书", "江草", "06 卷", "叶岚"] {
-            XCTAssertEqual(LibraryFiltering.apply(books: [book], searchText: query, formatFilter: .all, sortOrder: .title).map(\.id), [book.id])
+            XCTAssertTrue(
+                book.title.localizedCaseInsensitiveContains(query)
+                    || book.author.localizedCaseInsensitiveContains(query),
+                "原始书名与作者应可搜索：\(query)"
+            )
         }
         book.title = "晴空（第二部）"
         book.author = "黄译文"

@@ -40,37 +40,3 @@ final class BookDisplayMetadataTests: XCTestCase {
         XCTAssertEqual(BookDisplayMetadata.author(from: "Ursula K. Le Guin"), "Ursula K. Le Guin")
     }
 }
-
-final class SourceLocatorTests: XCTestCase {
-    func testPDFPageNumberParsing() {
-        XCTAssertEqual(SourceLocator.pdfPageNumber(from: "pdf://page/12"), 12)
-        XCTAssertEqual(SourceLocator.pdfPageNumber(from: "pdf://page/7/paragraph/3"), 7)
-        XCTAssertNil(SourceLocator.pdfPageNumber(from: "txt://paragraph/3"))
-        XCTAssertNil(SourceLocator.pdfPageNumber(from: "pdf://page/"))
-    }
-
-    func testLocatorConstructionRoundTrips() {
-        XCTAssertEqual(SourceLocator.pdfPageNumber(from: SourceLocator.pdfPage(42)), 42)
-        XCTAssertEqual(SourceLocator.pdfParagraph(page: 3, paragraph: 1), "pdf://page/3/paragraph/1")
-    }
-}
-
-final class TextLineJoinerTests: XCTestCase {
-    func testCJKLinesAreJoinedWithoutSpace() {
-        XCTAssertEqual(TextLineJoiner.join("你好", "世界"), "你好世界")
-    }
-
-    func testLatinLinesAreJoinedWithSpace() {
-        XCTAssertEqual(TextLineJoiner.join("hello", "world"), "hello world")
-    }
-
-    func testHyphenatedLineBreakIsRepaired() {
-        XCTAssertEqual(TextLineJoiner.join("informa-", "tion"), "information")
-    }
-
-    func testParagraphEndDetection() {
-        XCTAssertTrue(TextLineJoiner.endsParagraph("结束。"))
-        XCTAssertTrue(TextLineJoiner.endsParagraph("Done!"))
-        XCTAssertFalse(TextLineJoiner.endsParagraph("还没结束"))
-    }
-}

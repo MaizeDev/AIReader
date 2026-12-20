@@ -5,13 +5,16 @@ import UIKit
 enum BookImportError: LocalizedError {
     case unsupportedFormat
     case unableToReadPDF
+    case passwordProtectedPDF
 
     var errorDescription: String? {
         switch self {
         case .unsupportedFormat:
             "请选择 EPUB、PDF 或 TXT 文件。"
         case .unableToReadPDF:
-            "无法读取这个 PDF 文件。请确认文件未损坏或受密码保护。"
+            "无法读取这个 PDF 文件。请确认文件未损坏。"
+        case .passwordProtectedPDF:
+            "这个 PDF 受密码保护，暂时无法添加。"
         }
     }
 }
@@ -128,7 +131,7 @@ struct BookImportService {
                 guard let document = PDFDocument(url: destinationURL) else {
                     throw BookImportError.unableToReadPDF
                 }
-                guard !document.isLocked else { throw PDFDocumentServiceError.passwordProtected }
+                guard !document.isLocked else { throw BookImportError.passwordProtectedPDF }
                 let title = document.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String
                 let author = document.documentAttributes?[PDFDocumentAttribute.authorAttribute] as? String
                 return (title, author ?? "", document.pageCount)

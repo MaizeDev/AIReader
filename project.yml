@@ -4,8 +4,6 @@ options:
   deploymentTarget:
     iOS: "26.1"
   createIntermediateGroups: true
-  # 与 Xcode 27 "Update to recommended settings" 的升级结果保持一致：
-  # 工程文件由 xcodegen 每次重新生成，在这里声明才不会让 Xcode 的升级被覆盖后又弹窗。
   xcodeVersion: "27.2"
 settings:
   base:
@@ -35,8 +33,6 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        UIBackgroundModes:
-          - audio
     sources:
       - path: Sources
         type: syncedFolder
@@ -47,8 +43,6 @@ targets:
         product: ReadiumShared
       - package: Readium
         product: ReadiumStreamer
-      - package: Readium
-        product: ReadiumNavigator
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maizedev.aireader

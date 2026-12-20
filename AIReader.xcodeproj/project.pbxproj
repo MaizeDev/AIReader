@@ -7,7 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		2A6CA7B0D7934F955FA3D8A1 /* ReadiumNavigator in Frameworks */ = {isa = PBXBuildFile; productRef = 12E5DD588590CB78BFEB89F9 /* ReadiumNavigator */; };
 		34C16E18E403AFD0E513F1AE /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = E182753F71B1C6922043CFEF /* ReadiumStreamer */; };
 		E105C25EF3CAFBB8AA7B1190 /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = 93BDE7520AEAF02AB9270CA6 /* ReadiumShared */; };
 /* End PBXBuildFile section */
@@ -68,7 +67,6 @@
 			files = (
 				E105C25EF3CAFBB8AA7B1190 /* ReadiumShared in Frameworks */,
 				34C16E18E403AFD0E513F1AE /* ReadiumStreamer in Frameworks */,
-				2A6CA7B0D7934F955FA3D8A1 /* ReadiumNavigator in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -137,7 +135,6 @@
 			packageProductDependencies = (
 				93BDE7520AEAF02AB9270CA6 /* ReadiumShared */,
 				E182753F71B1C6922043CFEF /* ReadiumStreamer */,
-				12E5DD588590CB78BFEB89F9 /* ReadiumNavigator */,
 			);
 			productName = AIReader;
 			productReference = 76513510CA6A5136E00CCABD /* AIReader.app */;
@@ -483,11 +480,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		12E5DD588590CB78BFEB89F9 /* ReadiumNavigator */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 572364FB5BFB9565264D7142 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
-			productName = ReadiumNavigator;
-		};
 		93BDE7520AEAF02AB9270CA6 /* ReadiumShared */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 572364FB5BFB9565264D7142 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
