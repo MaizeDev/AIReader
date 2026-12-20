@@ -43,6 +43,8 @@ targets:
         product: ReadiumShared
       - package: Readium
         product: ReadiumStreamer
+      - package: Readium
+        product: ReadiumNavigator
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maizedev.aireader

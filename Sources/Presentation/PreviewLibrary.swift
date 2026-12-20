@@ -55,6 +55,10 @@ enum PreviewLibrary {
         return container
     }
 
+    static func sourceURL(for bookID: UUID) -> URL? {
+        sourceURLsByBookID[bookID]
+    }
+
     static func coverImage(named fileName: String) -> UIImage? {
         guard let data = coverDataByName[fileName] else { return nil }
         return UIImage(data: data)

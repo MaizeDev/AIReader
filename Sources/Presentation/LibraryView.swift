@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var bookTransition
+    @State private var readingBook: Book?
     @Query(sort: \Book.importedAt, order: .reverse) private var books: [Book]
 
     @AppStorage("library.sortOrder") private var sortOrderRaw = ShelfSortOrder.recentlyImported.rawValue
@@ -76,6 +79,14 @@ struct LibraryView: View {
                         .background(Palette.canvas, in: Capsule())
                         .shadow(color: Palette.coverShadow, radius: 12, x: 0, y: 4)
                         .padding(.bottom, Spacing.lg)
+                }
+            }
+            .navigationDestination(item: $readingBook) { book in
+                if reduceMotion {
+                    ReaderView(book: book)
+                } else {
+                    ReaderView(book: book)
+                        .navigationTransition(.zoom(sourceID: book.id, in: bookTransition))
                 }
             }
             .fileImporter(
@@ -168,19 +179,25 @@ struct LibraryView: View {
     }
 
     private func bookActions(_ book: Book) -> some View {
-        shelfLabel(book)
-            .contextMenu {
-                if importProgress == nil {
-                    Button("选择", systemImage: "checkmark.circle") {
-                        selectionIDs = [book.id]
-                        isSelecting = true
-                    }
-                    Divider()
-                    Button("移除书籍", systemImage: "trash", role: .destructive) {
-                        singleRemoval = book
-                    }
+        Button { readingBook = book } label: {
+            shelfLabel(book)
+        }
+        .buttonStyle(BookPressStyle())
+        .accessibilityLabel(book.shelfIdentity)
+        .accessibilityHint("打开阅读，长按可选择或移除书籍")
+        .matchedTransitionSource(id: book.id, in: bookTransition)
+        .contextMenu {
+            if importProgress == nil {
+                Button("选择", systemImage: "checkmark.circle") {
+                    selectionIDs = [book.id]
+                    isSelecting = true
+                }
+                Divider()
+                Button("移除书籍", systemImage: "trash", role: .destructive) {
+                    singleRemoval = book
                 }
             }
+        }
     }
 
     @ViewBuilder
