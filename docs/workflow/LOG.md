@@ -55,3 +55,12 @@
 - 更新文档索引，说明旧阶段文档已废弃，以及仅在功能需要或用户要求时逐步新增专项文档。
 - 验证：检查文档链接目标与差异；`git diff --check` 通过。
 - 遗留：无。
+
+## 2026-12-20 · 书架长按操作与分页阅读
+
+- 书架网格/列表增加按压反馈和缩放过渡。长按菜单支持预选当前书并进入多选，或先确认再移除单本书；手动排序保留拖拽。搜索入口未变。
+- 使用已锁定的 Readium 包中的 Navigator 打开 EPUB，优先使用出版方标记的正文起点；PDFKit 横向分页，TXT 后台解码、Core Text 按当前页排版。页脚分别显示 EPUB 进度、PDF 页码和 TXT 当前页，不保存阅读位置。
+- 阅读页显示返回箭头、收藏与更多占位按钮；正文就绪后 3 秒收起，轻点切换、翻页收起，VoiceOver 下不自动隐藏。避免用 EPUB 初始空视口开始计时。
+- 验证：修正 Swift 6 下 Readium 对象的隔离问题后，`./scripts/verify.sh` 通过，`xcrun xcresulttool get test-results summary` 确认 iPhone Air / iOS 27.2 模拟器 44 项通过，0 跳过。新增 5 项测试覆盖 TXT 编码与分页、空白文件、PDF 页数与损坏文件、EPUB 正文定位。`git diff --check` 通过。
+- 临时 iPhone 14 Pro / iOS 27.2 模拟器：通过 `xcrun simctl launch` 的 Debug 参数导入自制三种格式样书，使用 XcodeBuildMCP、AXe 与 `xcrun simctl io` 检查长按选择、单本移除确认与取消、打开、返回、横向翻页、浅深色和工具栏显隐。未导入私人书籍，已清理临时模拟器。
+- 遗留：模拟器 EPUB 冷启动仍可能出现加载指示；未做实机耗时基准或与 Apple Books 对测。超大 TXT 仍须解码全文；横竖屏切换后的分页、特殊 EPUB 版式、VoiceOver、手动拖拽与动画手感待真机验收。
