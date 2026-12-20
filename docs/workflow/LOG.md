@@ -46,3 +46,11 @@
 - Debug 模拟器导入参数和导入脚本保持独立，本次未操作模拟器书籍导入。
 - 验证：`git diff --check` 通过；`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，目标为 iPhone 18 Pro / iOS 27.2，模拟器构建与单元测试通过；`RenderPreview` 成功渲染 `MainTabView`，设备为 iPhone 18 Pro / iOS 27.2。
 - 遗留：实机书架验收仍待用户完成。
+
+
+## 2026-12-20 · 同步重构后的文档流程
+
+- 更新 `AGENTS.md`，移除对已删除产品要求、路线图、架构、UI 和 TTS 文档的强制依赖；明确按用户提出的单项功能逐步推进。
+- 更新文档索引，说明旧阶段文档已废弃，以及仅在功能需要或用户要求时逐步新增专项文档。
+- 验证：检查文档链接目标与差异；`git diff --check` 通过。
+- 遗留：无。
