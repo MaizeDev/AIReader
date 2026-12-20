@@ -81,15 +81,11 @@ struct ReaderView: View {
                         }
                         Spacer()
                         Button(isTop ? "收藏" : "更多", systemImage: isTop ? "bookmark" : "ellipsis") {}
-                            .buttonStyle(ReaderPlaceholderStyle())
                             .disabled(true)
                     }
                     .labelStyle(.iconOnly)
                     .font(.title3.weight(.medium))
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .controlSize(.large)
-                    .tint(.primary)
+                    .buttonStyle(ReaderToolStyle())
                 }
                 .transition(.opacity)
             }
@@ -160,11 +156,14 @@ enum ReaderPosition: Equatable {
     }
 }
 
-private struct ReaderPlaceholderStyle: ButtonStyle {
+private struct ReaderToolStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.primary)
             .frame(width: Spacing.minimumTouch, height: Spacing.minimumTouch)
-            .glassEffect(.regular, in: .circle)
+            .contentShape(Circle())
+            .glassEffect(.regular.interactive(isEnabled), in: .circle)
     }
 }
