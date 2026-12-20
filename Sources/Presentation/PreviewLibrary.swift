@@ -1,22 +1,33 @@
 #if DEBUG
 import Foundation
+import PDFKit
 import SwiftData
+import UIKit
 
-/// Xcode Canvas 专用书架数据。只读取文件名，不复制或解析书籍内容。
+/// Xcode Canvas 专用书架数据。直接读取样书与封面，不复制书籍文件。
 @MainActor
 enum PreviewLibrary {
     static let bookFolder = URL(fileURLWithPath: "/Users/Shared/books", isDirectory: true)
     static let bookPaths: [URL] = []
 
-    static func makeContainer() -> ModelContainer {
+    private static let container: ModelContainer = {
         do {
-            let container = try ModelContainer(
+            return try ModelContainer(
                 for: Book.self,
                 configurations: ModelConfiguration(isStoredInMemoryOnly: true)
             )
-            let context = container.mainContext
-            let urls = bookPaths + folderBookURLs()
+        } catch {
+            fatalError("无法创建书架预览数据库：\(error)")
+        }
+    }()
+    private static var sourceURLsByBookID: [UUID: URL] = [:]
+    private static var coverDataByName: [String: Data] = [:]
+    private static var loadTask: Task<Void, Never>?
 
+    static func makeContainer() -> ModelContainer {
+        let context = container.mainContext
+        if (try? context.fetchCount(FetchDescriptor<Book>())) == 0 {
+            let urls = bookPaths + folderBookURLs()
             if urls.isEmpty {
                 for (title, author, format) in fallbackBooks {
                     context.insert(Book(
@@ -29,17 +40,56 @@ enum PreviewLibrary {
             } else {
                 for url in urls {
                     guard let format = BookFormat(rawValue: url.pathExtension.lowercased()) else { continue }
-                    context.insert(Book(
+                    let book = Book(
                         title: url.deletingPathExtension().lastPathComponent,
                         format: format,
                         storedFileName: url.lastPathComponent
-                    ))
+                    )
+                    context.insert(book)
+                    sourceURLsByBookID[book.id] = url
                 }
             }
-            try context.save()
-            return container
-        } catch {
-            fatalError("无法创建书架预览数据库：\(error)")
+            try? context.save()
+        }
+        if loadTask == nil { loadTask = Task { await loadCovers() } }
+        return container
+    }
+
+    static func coverImage(named fileName: String) -> UIImage? {
+        guard let data = coverDataByName[fileName] else { return nil }
+        return UIImage(data: data)
+    }
+
+    private static func loadCovers() async {
+        let context = container.mainContext
+        let books = (try? context.fetch(FetchDescriptor<Book>())) ?? []
+        for book in books {
+            guard !Task.isCancelled,
+                  let sourceURL = sourceURLsByBookID[book.id],
+                  let data = await makeCoverData(for: sourceURL, format: book.format) else { continue }
+            let name = "preview-\(book.id.uuidString).jpg"
+            coverDataByName[name] = data
+            book.coverFileName = name
+        }
+        try? context.save()
+    }
+
+    private static func makeCoverData(for url: URL, format: BookFormat) async -> Data? {
+        switch format {
+        case .pdf:
+            guard let document = PDFDocument(url: url),
+                  let page = document.page(at: 0) else { return nil }
+            let bounds = page.bounds(for: .cropBox)
+            let aspect = bounds.width > 0 ? bounds.height / bounds.width : 1.4
+            let image = page.thumbnail(
+                of: CGSize(width: 900, height: (900 * aspect).rounded()),
+                for: .cropBox
+            )
+            return image.jpegData(compressionQuality: 0.86)
+        case .epub:
+            return (try? await ReadiumPublicationService().importMetadata(for: url))?.coverJPEG
+        case .txt:
+            return nil
         }
     }
 

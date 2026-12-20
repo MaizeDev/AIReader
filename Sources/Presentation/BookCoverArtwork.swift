@@ -79,6 +79,12 @@ final class CoverImageCache {
 
     func image(named fileName: String) -> UIImage? {
         if let cached = cache.object(forKey: fileName as NSString) { return cached }
+        #if DEBUG
+        if let image = PreviewLibrary.coverImage(named: fileName) {
+            cache.setObject(image, forKey: fileName as NSString)
+            return image
+        }
+        #endif
         guard let url = try? BookStorage.fileURL(named: fileName),
               let image = UIImage(contentsOfFile: url.path) else { return nil }
         cache.setObject(image, forKey: fileName as NSString)
