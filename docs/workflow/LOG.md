@@ -64,3 +64,11 @@
 - 验证：修正 Swift 6 下 Readium 对象的隔离问题后，`./scripts/verify.sh` 通过，`xcrun xcresulttool get test-results summary` 确认 iPhone Air / iOS 27.2 模拟器 44 项通过，0 跳过。新增 5 项测试覆盖 TXT 编码与分页、空白文件、PDF 页数与损坏文件、EPUB 正文定位。`git diff --check` 通过。
 - 临时 iPhone 14 Pro / iOS 27.2 模拟器：通过 `xcrun simctl launch` 的 Debug 参数导入自制三种格式样书，使用 XcodeBuildMCP、AXe 与 `xcrun simctl io` 检查长按选择、单本移除确认与取消、打开、返回、横向翻页、浅深色和工具栏显隐。未导入私人书籍，已清理临时模拟器。
 - 遗留：模拟器 EPUB 冷启动仍可能出现加载指示；未做实机耗时基准或与 Apple Books 对测。超大 TXT 仍须解码全文；横竖屏切换后的分页、特殊 EPUB 版式、VoiceOver、手动拖拽与动画手感待真机验收。
+
+## 2026-12-20 · 快速轻点反馈、阅读按钮和模拟器复用
+
+- 书架网格和列表在轻点后保持按压状态 120 毫秒，缩至 92% 再进入正文；减少动态效果时直接打开。阅读页三个按钮共用 44 pt 圆形玻璃样式，收藏、更多仍禁用。
+- `AGENTS.md` 规定优先复用现有兼容模拟器，只有确有需要才新建。`xcrun simctl list devices available` 已核对；仅清理本次创建的临时 iPhone 14 Pro，保留已有 iPhone Air。
+- 验证：`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过，`xcrun xcresulttool get test-results summary` 确认 iPhone Air / iOS 27.2 上 44 项通过，0 失败、0 跳过。自动化普通点击未触发导航，改用 AXe 按下/松开事件、`xcrun simctl io` 与 FFmpeg 逐帧检查自制 TXT 样书的网格按压与开书过渡。深色截图三个按钮均为 132×132 像素（3×），另检查了自动收起、轻点唤出和返回。文档链接及 `git diff --check` 通过。
+- 依赖复核：对照 `project.yml`、Readium 3.11.1 清单及构建目标图，Readium、CryptoSwift、DifferenceKit、ReadiumFuzi、ReadiumZIPFoundation、SwiftSoup、Zip 参与构建；GCDWebServer 和 SQLite.swift 仅由未启用的适配器声明。工程副本去掉两条锁定记录后，`xcodebuild -resolvePackageDependencies -skipPackageUpdates` 全新解析时自动补回。没有可单独移除的直接依赖，未修改上游包或仓库锁文件。
+- 待验收：iPhone 真机快速轻点手感、列表与长按拖拽衔接、减少动态效果及工具栏观感。
