@@ -7,5 +7,6 @@
 - `xcodegen generate`：通过。
 - `./scripts/verify.sh`：iPhone Air / iOS 27.2 模拟器构建与当前测试通过。
 - 2026-12-20：恢复书架更多菜单及对应操作；批量删除确认锚定删除按钮弹出，按钮改为按可用宽度优先并排、空间不足时纵向排列；同日 `./scripts/verify.sh` 通过。SwiftData 旧库对新增可选排序字段的迁移尚未单独验证。
-- 模拟器样书：恢复 Debug 参数导入和 `/Users/Shared/books` 导入脚本，尚待用户授权在模拟器运行。
+- Xcode Canvas 预览：从 `/Users/Shared/books` 读取 EPUB/PDF/TXT 文件名，构造内存书架数据；不复制或解析书籍内容。Canvas 已在 iPhone 18 Pro / iOS 27.2 预览渲染通过。
+- 模拟器样书：Debug 参数导入和 `/Users/Shared/books` 导入脚本独立保留，本次未执行导入脚本。
 - 真机验收：待用户在 iPhone 14 Pro 检查书架布局与导入流程。

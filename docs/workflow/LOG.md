@@ -38,3 +38,11 @@
 - 删除按钮保留醒目的红色实心胶囊样式；取消按钮改为完整尺寸的柔和主色填充按钮，提升可见度与触控面积。
 - 验证：`git diff --check` 通过；`./scripts/verify.sh` 通过，iPhone Air / iOS 27.2 模拟器构建与单元测试均完成。
 - 遗留：等待用户在 iPhone 14 Pro 验收实际语言、动态字体与弹窗布局。
+
+## 2026-12-20 · 在 Xcode Canvas 显示本地书架样书
+
+- `MainTabView` 的 `#Preview` 改用独立的 SwiftData 内存容器。
+- 预览扫描 `/Users/Shared/books` 下的 EPUB/PDF/TXT 文件名，建立书架条目并显示书名和格式；不复制文件、不解析书籍内容。目录不可用或没有支持格式时显示固定占位书籍。
+- Debug 模拟器导入参数和导入脚本保持独立，本次未操作模拟器书籍导入。
+- 验证：`git diff --check` 通过；`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，目标为 iPhone 18 Pro / iOS 27.2，模拟器构建与单元测试通过；`RenderPreview` 成功渲染 `MainTabView`，设备为 iPhone 18 Pro / iOS 27.2。
+- 遗留：实机书架验收仍待用户完成。

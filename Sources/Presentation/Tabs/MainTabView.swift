@@ -77,6 +77,6 @@ struct MainTabView: View {
 #if DEBUG
 #Preview {
     MainTabView()
-        .modelContainer(for: Book.self, inMemory: true)
+        .modelContainer(PreviewLibrary.makeContainer())
 }
 #endif
