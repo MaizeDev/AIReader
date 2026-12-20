@@ -91,17 +91,6 @@ struct LibraryView: View {
             .sheet(isPresented: $isShowingStorage) {
                 StorageUsageView()
             }
-            .confirmationDialog(
-                "移除所选的 \(pendingRemoval.count) 本书？",
-                isPresented: removalConfirmationPresented,
-                titleVisibility: .visible,
-                presenting: pendingRemoval
-            ) { targets in
-                Button("移除书籍", role: .destructive) { removeBooks(targets) }
-                Button("取消", role: .cancel) { pendingRemoval = [] }
-            } message: { _ in
-                Text("将从书架和本机移除所选书籍及其封面文件。此操作无法撤销。")
-            }
             .alert("操作失败", isPresented: errorPresented) {
                 Button("好", role: .cancel) { importError = nil }
             } message: {
@@ -289,6 +278,13 @@ struct LibraryView: View {
             }
             .disabled(selectedBooks.isEmpty)
             .accessibilityValue("已选择 \(selectedBooks.count) 本")
+            .popover(
+                isPresented: removalConfirmationPresented,
+                attachmentAnchor: .rect(.bounds),
+                arrowEdge: .bottom
+            ) {
+                removalConfirmationPopover
+            }
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
@@ -297,6 +293,35 @@ struct LibraryView: View {
             }
             .disabled(selectedFileURLs.isEmpty || selectedFileURLs.count != selectedBooks.count)
         }
+    }
+
+
+    private var removalConfirmationPopover: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            Text("移除所选的 \(pendingRemoval.count) 本书？")
+                .font(.headline)
+                .foregroundStyle(Palette.ink)
+            Text("这些书籍仅保存在本机。移除后会从书架和此 iPhone 删除书籍及封面文件，且无法恢复。")
+                .font(.body)
+                .foregroundStyle(Palette.secondaryInk)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(role: .destructive) {
+                removeBooks(pendingRemoval)
+            } label: {
+                Text("移除书籍")
+                    .frame(maxWidth: .infinity, minHeight: Spacing.minimumTouch)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.red)
+            Button("取消", role: .cancel) {
+                pendingRemoval = []
+            }
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
+        }
+        .padding(Spacing.md)
+        .frame(width: 340)
+        .presentationCompactAdaptation(.popover)
     }
 
     private var selectedFileURLs: [URL] {

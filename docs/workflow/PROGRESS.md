@@ -6,5 +6,5 @@
 
 - `xcodegen generate`：通过。
 - `./scripts/verify.sh`：iPhone Air / iOS 27.2 模拟器构建与当前测试通过。
-- 2026-12-20：恢复书架更多菜单及对应操作；同日 `./scripts/verify.sh` 通过。SwiftData 旧库对新增可选排序字段的迁移尚未单独验证。
+- 2026-12-20：恢复书架更多菜单及对应操作；批量删除确认锚定删除按钮弹出；同日 `./scripts/verify.sh` 通过。SwiftData 旧库对新增可选排序字段的迁移尚未单独验证。
 - 真机验收：待用户在 iPhone 14 Pro 检查书架布局与导入流程。

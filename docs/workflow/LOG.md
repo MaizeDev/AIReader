@@ -18,3 +18,8 @@
 - 新增可选手动排序序号；SwiftData 旧库迁移尚未单独验证。
 - 验证：`git diff --check` 通过；`./scripts/verify.sh` 通过，iPhone Air / iOS 27.2 模拟器构建和单元测试均完成。
 - 遗留：iPhone 14 Pro 真机验收待用户完成。
+
+## 2026-12-20 · 调整书籍删除确认样式
+
+- 将批量删除确认改为锚定底部删除按钮的弹出窗口，跟随按钮出现并带箭头；保留所选数量、本机删除说明、移除和取消操作。
+- 验证：`git diff --check` 通过；`./scripts/verify.sh` 通过，iPhone Air / iOS 27.2 模拟器构建和单元测试均完成。
