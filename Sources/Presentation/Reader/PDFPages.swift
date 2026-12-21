@@ -1,17 +1,27 @@
 import PDFKit
 import SwiftUI
+import SwiftData
 
 struct PDFReader: View {
     let document: PDFDocument
+    let book: Book
 
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var showsTools = true
+    @State private var controls = PDFControls()
+    @State private var sheet: Sheet?
+    private enum Sheet: Int, Identifiable {
+        case contents, search
+        var id: Int { rawValue }
+    }
+    @State private var saveFailed = false
     @State private var pageIndex = 0
 
     var body: some View {
-        PDFPages(document: document, onTap: { showsTools.toggle() }) { index in
+        PDFPages(document: document, controls: controls, onTap: { showsTools.toggle() }) { index in
             if pageIndex != index, !voiceOver { showsTools = false }
             pageIndex = index
         }
@@ -33,8 +43,28 @@ struct PDFReader: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsTools)
-        .task(id: showsTools && !voiceOver) {
-            guard showsTools, !voiceOver else { return }
+        .fullScreenCover(item: $sheet) { item in
+            switch item {
+            case .contents:
+                PDFContents(document: document, book: book, current: pageIndex) { index in
+                    if let page = document.page(at: index) { controls.view?.go(to: page) }
+                    if !voiceOver { showsTools = false }
+                }
+            case .search:
+                PDFSearchSheet(document: document) { match in
+                    guard let page = document.page(at: match.page),
+                          let selection = page.selection(for: match.range) else { return }
+                    controls.view?.setCurrentSelection(selection, animate: !reduceMotion)
+                    controls.view?.go(to: selection)
+                    if !voiceOver { showsTools = false }
+                }
+            }
+        }
+        .alert("无法保存收藏", isPresented: $saveFailed) {
+            Button("好", role: .cancel) {}
+        }
+        .task(id: showsTools && !voiceOver && sheet == nil) {
+            guard showsTools, !voiceOver, sheet == nil else { return }
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { showsTools = false }
         }
@@ -45,12 +75,44 @@ struct PDFReader: View {
             HStack(spacing: Spacing.sm) {
                 Button("返回书架", systemImage: "chevron.backward") { dismiss() }
                     .buttonStyle(ReaderToolStyle())
+                Button("目录", systemImage: "list.bullet") { sheet = .contents }
+                    .buttonStyle(ReaderToolStyle())
                 Spacer(minLength: 0)
+                HStack(spacing: Spacing.sm) {
+                    Button("搜索", systemImage: "magnifyingglass") {
+                        sheet = .search
+                    }
+                    let saved = book.hasBookmark(at: pageIndex)
+                    Button(saved ? "取消收藏" : "收藏当前页", systemImage: saved ? "bookmark.fill" : "bookmark") {
+                        let previous = book.pdfBookmarks
+                        book.toggleBookmark(at: pageIndex)
+                        do { try modelContext.save() } catch {
+                            book.pdfBookmarks = previous
+                            saveFailed = true
+                        }
+                    }
+                }
+                .buttonStyle(PDFActionStyle())
+                .padding(.horizontal, Spacing.xs)
+                .glassEffect()
             }
             .labelStyle(.iconOnly)
             .font(.title3.weight(.medium))
         }
     }
+}
+
+private struct PDFActionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: Spacing.minimumTouch, height: Spacing.minimumTouch)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
+
+@MainActor private final class PDFControls {
+    weak var view: ContinuousPDFView?
 }
 
 final class ContinuousPDFView: PDFView {
@@ -76,6 +138,7 @@ final class ContinuousPDFView: PDFView {
 
 private struct PDFPages: UIViewRepresentable {
     let document: PDFDocument
+    let controls: PDFControls
     let onTap: () -> Void
     let onPage: (Int) -> Void
 
@@ -90,6 +153,7 @@ private struct PDFPages: UIViewRepresentable {
         view.addGestureRecognizer(tap)
         NotificationCenter.default.addObserver(coordinator, selector: #selector(Coordinator.changed(_:)),
                                                name: .PDFViewPageChanged, object: view)
+        controls.view = view
         view.display(document)
         return view
     }

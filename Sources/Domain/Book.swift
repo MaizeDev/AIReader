@@ -27,6 +27,19 @@ final class Book {
     var pageCount: Int?
     var contentFingerprint: String?
     var manualOrder: Int?
+    var pdfBookmarks: [Int]?
+
+    func hasBookmark(at index: Int) -> Bool {
+        pdfBookmarks?.contains(index) == true
+    }
+
+    func toggleBookmark(at index: Int) {
+        if hasBookmark(at: index) {
+            pdfBookmarks?.removeAll { $0 == index }
+        } else {
+            pdfBookmarks = (pdfBookmarks ?? []) + [index]
+        }
+    }
 
     var format: BookFormat {
         BookFormat(rawValue: formatRawValue) ?? .txt

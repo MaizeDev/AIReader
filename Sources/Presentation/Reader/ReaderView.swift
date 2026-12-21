@@ -50,7 +50,7 @@ struct ReaderView: View {
     private var pages: some View {
         switch content {
         case .pdf(let document):
-            PDFReader(document: document)
+            PDFReader(document: document, book: book)
         case .loading:
             ProgressView("正在打开…")
         case .failed:
