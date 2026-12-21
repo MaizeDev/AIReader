@@ -24,10 +24,9 @@ struct ReaderView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            bar(isTop: true)
-            pages
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            bar(isTop: false)
+            if !isPDF { bar(isTop: true) }
+            pages.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !isPDF { bar(isTop: false) }
         }
         .background(SwiftUI.Color(uiColor: .systemBackground).ignoresSafeArea())
         .toolbarVisibility(.hidden, for: .navigationBar, .tabBar)
@@ -42,9 +41,16 @@ struct ReaderView: View {
         }
     }
 
+    private var isPDF: Bool {
+        if case .pdf = content { return true }
+        return false
+    }
+
     @ViewBuilder
     private var pages: some View {
         switch content {
+        case .pdf(let document):
+            PDFReader(document: document)
         case .loading:
             ProgressView("正在打开…")
         case .failed:
@@ -53,8 +59,6 @@ struct ReaderView: View {
         case .epub(let navigator):
             EPUBPages(navigator: navigator, preferences: preferences, onTap: toggleTools, onPosition: updatePosition)
                 .padding(.horizontal, Spacing.sm)
-        case .pdf(let document):
-            PDFPages(document: document, onTap: toggleTools, onPosition: updatePosition)
         case .text(let text):
             TextPages(text: text, fontSize: fontSize, onTap: toggleTools, onPosition: updatePosition)
                 .padding(.horizontal, Spacing.xl)
@@ -156,7 +160,7 @@ enum ReaderPosition: Equatable {
     }
 }
 
-private struct ReaderToolStyle: ButtonStyle {
+struct ReaderToolStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
