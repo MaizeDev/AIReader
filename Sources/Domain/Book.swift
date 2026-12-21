@@ -28,6 +28,7 @@ final class Book {
     var contentFingerprint: String?
     var manualOrder: Int?
     var pdfBookmarks: [Int]?
+    @Relationship(deleteRule: .cascade, inverse: \PDFInk.book) var pdfInk: [PDFInk] = []
 
     func hasBookmark(at index: Int) -> Bool {
         pdfBookmarks?.contains(index) == true

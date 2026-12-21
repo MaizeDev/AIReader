@@ -113,16 +113,27 @@ struct PDFContents: View {
     }
 
     @ViewBuilder private var notes: some View {
-        let pages = (book.pdfBookmarks ?? []).sorted()
+        let inkPages = Set(book.pdfInk.map(\.pageIndex))
+        let pages = inkPages.union(book.pdfBookmarks ?? []).sorted()
         if pages.isEmpty {
-            ContentUnavailableView("还没有收藏", systemImage: "bookmark",
-                                   description: Text("轻点阅读工具栏的书签按钮，收藏当前页。"))
+            ContentUnavailableView("还没有笔记或收藏", systemImage: "bookmark",
+                                   description: Text("轻点工具栏的笔尖写笔记，或用书签收藏当前页。"))
         } else {
             List(pages, id: \.self) { index in
                 Button { select(index) } label: {
-                    Label("第 \(index + 1) 页", systemImage: "bookmark.fill")
-                        .frame(maxWidth: .infinity, minHeight: Spacing.minimumTouch, alignment: .leading)
-                        .contentShape(Rectangle())
+                    HStack {
+                        Text("第 \(index + 1) 页").monospacedDigit()
+                        Spacer()
+                        if inkPages.contains(index) {
+                            Label("手写笔记", systemImage: "pencil.tip.crop.circle")
+                        }
+                        if book.hasBookmark(at: index) {
+                            Label("已收藏", systemImage: "bookmark.fill")
+                        }
+                    }
+                    .labelStyle(.iconOnly)
+                    .frame(minHeight: Spacing.minimumTouch)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }

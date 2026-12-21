@@ -11,6 +11,7 @@ struct PDFReader: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var showsTools = true
+    @State private var markup = PDFMarkup()
     @State private var controls = PDFControls()
     @State private var sheet: Sheet?
     private enum Sheet: Int, Identifiable {
@@ -21,13 +22,17 @@ struct PDFReader: View {
     @State private var pageIndex = 0
 
     var body: some View {
-        PDFPages(document: document, controls: controls, onTap: { showsTools.toggle() }) { index in
-            if pageIndex != index, !voiceOver { showsTools = false }
+        PDFPages(document: document, book: book, controls: controls, markup: markup, editing: markup.isEditing,
+                 showPalette: markup.isEditing && markup.showsPalette,
+                 onTap: { if !markup.isEditing { showsTools.toggle() } }) { index in
+            if pageIndex != index, !voiceOver, !markup.isEditing { showsTools = false }
             pageIndex = index
         }
         .ignoresSafeArea(.container)
         .overlay(alignment: .topTrailing) {
-            if showsTools {
+            if markup.isEditing {
+                editingToolbar
+            } else if showsTools {
                 VStack(alignment: .trailing, spacing: Spacing.sm) {
                     toolbar
                     Text("\(pageIndex + 1) / \(document.pageCount)")
@@ -40,6 +45,15 @@ struct PDFReader: View {
                 .padding(.horizontal, Spacing.md)
                 .padding(.top, Spacing.xxs)
                 .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if markup.isEditing && !markup.showsPalette {
+                Button("展开画笔工具", systemImage: "pencil.tip") { markup.showsPalette = true }
+                    .labelStyle(.iconOnly)
+                    .font(.title)
+                    .buttonStyle(ReaderToolStyle())
+                    .padding(Spacing.md)
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsTools)
@@ -63,11 +77,42 @@ struct PDFReader: View {
         .alert("无法保存收藏", isPresented: $saveFailed) {
             Button("好", role: .cancel) {}
         }
-        .task(id: showsTools && !voiceOver && sheet == nil) {
-            guard showsTools, !voiceOver, sheet == nil else { return }
+        .alert("无法保存笔迹", isPresented: $markup.saveFailed) {
+            Button("好", role: .cancel) {}
+        }
+        .task(id: showsTools && !voiceOver && sheet == nil && !markup.isEditing) {
+            guard showsTools, !voiceOver, sheet == nil, !markup.isEditing else { return }
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { showsTools = false }
         }
+    }
+
+    private var editingToolbar: some View {
+        GlassEffectContainer(spacing: Spacing.xs) {
+            HStack(spacing: Spacing.sm) {
+                Button("完成手写", systemImage: "xmark") { markup.isEditing = false }
+                    .buttonStyle(ReaderToolStyle())
+                Spacer()
+                HStack(spacing: Spacing.xs) {
+                    Button("撤销", systemImage: "arrow.uturn.backward", action: markup.undo)
+                        .disabled(!markup.canUndo)
+                    Button("重做", systemImage: "arrow.uturn.forward", action: markup.redo)
+                        .disabled(!markup.canRedo)
+                }
+                .buttonStyle(PDFActionStyle())
+                .padding(.horizontal, Spacing.xs)
+                .glassEffect()
+                Button(markup.showsPalette ? "收起画笔工具" : "展开画笔工具",
+                       systemImage: markup.showsPalette ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle") {
+                    markup.showsPalette.toggle()
+                }
+                .buttonStyle(ReaderToolStyle())
+            }
+            .labelStyle(.iconOnly)
+            .font(.title3.weight(.medium))
+        }
+        .padding(.horizontal, Spacing.md)
+        .padding(.top, Spacing.xxs)
     }
 
     private var toolbar: some View {
@@ -79,6 +124,11 @@ struct PDFReader: View {
                     .buttonStyle(ReaderToolStyle())
                 Spacer(minLength: 0)
                 HStack(spacing: Spacing.sm) {
+                    Button("手写", systemImage: "pencil.tip.crop.circle") {
+                        controls.view?.clearSelection()
+                        markup.showsPalette = true
+                        markup.isEditing = true
+                    }
                     Button("搜索", systemImage: "magnifyingglass") {
                         sheet = .search
                     }
@@ -103,11 +153,13 @@ struct PDFReader: View {
 }
 
 private struct PDFActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(width: Spacing.minimumTouch, height: Spacing.minimumTouch)
             .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.5 : 1)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.5 : 1) : 0.35)
     }
 }
 
@@ -138,7 +190,11 @@ final class ContinuousPDFView: PDFView {
 
 private struct PDFPages: UIViewRepresentable {
     let document: PDFDocument
+    let book: Book
     let controls: PDFControls
+    let markup: PDFMarkup
+    let editing: Bool
+    let showPalette: Bool
     let onTap: () -> Void
     let onPage: (Int) -> Void
 
@@ -154,11 +210,28 @@ private struct PDFPages: UIViewRepresentable {
         NotificationCenter.default.addObserver(coordinator, selector: #selector(Coordinator.changed(_:)),
                                                name: .PDFViewPageChanged, object: view)
         controls.view = view
+        markup.attach(to: view, book: book)
         view.display(document)
         return view
     }
 
-    func updateUIView(_ view: ContinuousPDFView, context: Context) { context.coordinator.parent = self }
+    func updateUIView(_ view: ContinuousPDFView, context: Context) {
+        let previous = context.coordinator.parent
+        context.coordinator.parent = self
+        if view.isInMarkupMode != editing {
+            view.isInMarkupMode = editing
+            for case let scroll as UIScrollView in view.subviews {
+                scroll.panGestureRecognizer.minimumNumberOfTouches = editing ? 2 : 1
+            }
+        }
+        if previous.showPalette != showPalette { markup.updatePalette(visible: showPalette) }
+    }
+
+    static func dismantleUIView(_ view: ContinuousPDFView, coordinator: Coordinator) {
+        coordinator.parent.markup.updatePalette(visible: false)
+        view.pageOverlayViewProvider = nil
+        NotificationCenter.default.removeObserver(coordinator)
+    }
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: PDFPages

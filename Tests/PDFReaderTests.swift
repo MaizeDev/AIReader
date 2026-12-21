@@ -1,4 +1,5 @@
 import PDFKit
+import PencilKit
 import XCTest
 import SwiftData
 
@@ -77,5 +78,48 @@ final class PDFReaderTests: XCTestCase {
         let result = await search.match(on: 2, query: "page 3", url: url)
         let match = try XCTUnwrap(result)
         XCTAssertEqual(pdf.page(at: match.page)?.selection(for: match.range)?.string, "Page 3")
+    }
+
+    func testInkFollowsPageAcrossZoomUndoReopenAndDeletion() throws {
+        let container = try ModelContainer(for: Book.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let book = Book(title: "样书", format: .pdf, storedFileName: "sample.pdf")
+        context.insert(book)
+        let pdf = try document()
+        let page = try XCTUnwrap(pdf.page(at: 2))
+        let view = ContinuousPDFView()
+        let markup = PDFMarkup()
+        markup.attach(to: view, book: book)
+        let overlay = try XCTUnwrap(markup.pdfView(view, overlayViewFor: page) as? PDFInkOverlay)
+        overlay.frame = CGRect(x: 0, y: 0, width: 306, height: 396)
+        overlay.layoutIfNeeded()
+        XCTAssertEqual(overlay.canvas.transform.a, 0.5, accuracy: 0.001)
+        markup.canvasViewDrawingDidChange(overlay.canvas)
+        XCTAssertFalse(markup.canUndo, "空白画布不应产生可撤销操作")
+        XCTAssertEqual(overlay.canvas.drawingPolicy, .anyInput)
+        let points = [10, 20, 30].map { x in
+            PKStrokePoint(location: CGPoint(x: x, y: 10), timeOffset: Double(x) / 100,
+                          size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1)
+        }
+        let stroke = PKStroke(ink: PKInk(.pen, color: .systemBlue),
+                              path: PKStrokePath(controlPoints: points, creationDate: .now))
+        overlay.canvas.drawing = PKDrawing(strokes: [stroke])
+        markup.canvasViewDrawingDidChange(overlay.canvas)
+        XCTAssertEqual(book.pdfInk.map(\.pageIndex), [2])
+        markup.undo()
+        XCTAssertTrue(book.pdfInk.isEmpty)
+        XCTAssertTrue(overlay.canvas.drawing.strokes.isEmpty)
+        XCTAssertTrue(markup.canRedo, "撤销后应允许重做")
+        markup.redo()
+        XCTAssertEqual(overlay.canvas.drawing.strokes.count, 1, "重做应恢复笔迹")
+        let other = ModelContext(container)
+        let restored = try XCTUnwrap(other.fetch(FetchDescriptor<Book>()).first)
+        let reopened = PDFMarkup()
+        reopened.attach(to: view, book: restored)
+        let copy = try XCTUnwrap(reopened.pdfView(view, overlayViewFor: page) as? PDFInkOverlay)
+        XCTAssertEqual(copy.canvas.drawing.strokes.count, 1, "重开应恢复笔迹")
+        other.delete(restored)
+        try other.save()
+        XCTAssertEqual(try other.fetchCount(FetchDescriptor<PDFInk>()), 0)
     }
 }
