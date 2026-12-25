@@ -72,3 +72,20 @@
 - 验证：`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过，`xcrun xcresulttool get test-results summary` 确认 iPhone Air / iOS 27.2 上 44 项通过，0 失败、0 跳过。自动化普通点击未触发导航，改用 AXe 按下/松开事件、`xcrun simctl io` 与 FFmpeg 逐帧检查自制 TXT 样书的网格按压与开书过渡。深色截图三个按钮均为 132×132 像素（3×），另检查了自动收起、轻点唤出和返回。文档链接及 `git diff --check` 通过。
 - 依赖复核：对照 `project.yml`、Readium 3.11.1 清单及构建目标图，Readium、CryptoSwift、DifferenceKit、ReadiumFuzi、ReadiumZIPFoundation、SwiftSoup、Zip 参与构建；GCDWebServer 和 SQLite.swift 仅由未启用的适配器声明。工程副本去掉两条锁定记录后，`xcodebuild -resolvePackageDependencies -skipPackageUpdates` 全新解析时自动补回。没有可单独移除的直接依赖，未修改上游包或仓库锁文件。
 - 待验收：iPhone 真机快速轻点手感、列表与长按拖拽衔接、减少动态效果及工具栏观感。
+
+
+## 2026-12-21 · 同步 PDF 阅读功能文档
+
+- 更新 README、当前产品范围和进度记录，说明 PDF 连续纵向阅读、页面缩略图/章节/笔记与收藏视图、文字层搜索、页面收藏以及 PencilKit 系统笔盒手写。
+- 记录数据边界：PDF 收藏和笔迹保存在 AIReader 本机书籍数据中；笔迹不写回 PDF，也不直接创建 Apple「备忘录」内容。扫描图片页无可搜索文字层时无法由当前搜索检索，章节显示依赖 PDF 内置目录。
+- 验证：检查四份文档中的相对 Markdown 链接目标和本地文档引用；`git diff --check` 通过。
+- 遗留：iPhone 14 Pro 真机视觉、手写体验及旧 SwiftData 数据迁移待验收。
+
+## 2026-12-25 · 修正 PDF 页面分隔与手写保存失败恢复
+
+- PDF 连续阅读背景改为黑色并显示页间分隔，让浅色页面之间的边界清晰；继续隐藏 PDFKit 滚动指示条。
+- 修复无文件 URL 的 PDF 搜索提前退出时仍显示加载状态的问题。
+- 手写笔迹保存失败时改为只补偿本次页面笔迹变更，不再对共享 SwiftData context 执行全局 rollback，避免清掉其他待保存编辑；删除失败通过新建恢复记录保护已有笔迹。
+- 新增笔迹插入/删除失败后续保存与其他待保存书籍变更的回归测试，并验证黑色页间分隔。
+- 验证：`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过；最新 `.xcresult` 确认 iPhone Air / iOS 27.2 共 51 项测试通过，0 失败、0 跳过。`git diff --check` 通过。
+- 遗留：iPhone 14 Pro 真机仍需检查页面占屏、长文滚动与手写笔盒体验。
