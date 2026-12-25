@@ -13,6 +13,7 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
 
     @ObservationIgnored private var overlays: [Int: PDFInkOverlay] = [:]
     @ObservationIgnored private var book: Book?
+    @ObservationIgnored var saveContext: ((ModelContext) throws -> Void)?
     private var undoStack: [Edit] = []
     private var redoStack: [Edit] = []
     var canUndo: Bool { !undoStack.isEmpty }
@@ -106,19 +107,45 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
 
     private func store(_ drawing: PKDrawing, at index: Int) -> Bool {
         guard let book, let context = book.modelContext else { return false }
-        let ink = ink(at: index)
+        let existingInk = ink(at: index)
+        let previousData = existingInk?.data
+        var insertedInk: PDFInk?
         if drawing.strokes.isEmpty {
-            if let ink { context.delete(ink) }
-        } else if let ink {
-            ink.data = drawing.dataRepresentation()
+            if let existingInk { context.delete(existingInk) }
+        } else if let existingInk {
+            existingInk.data = drawing.dataRepresentation()
         } else {
-            book.pdfInk.append(PDFInk(pageIndex: index, data: drawing.dataRepresentation()))
+            let newInk = PDFInk(pageIndex: index, data: drawing.dataRepresentation())
+            insertedInk = newInk
+            book.pdfInk.append(newInk)
         }
         do {
-            try context.save()
+            if let saveContext {
+                try saveContext(context)
+            } else {
+                try context.save()
+            }
             return true
         } catch {
-            context.rollback()
+            // Revert only this page's mutation. A context-wide rollback could discard
+            // unrelated unsaved edits owned by the reader or another screen.
+            if let existingInk {
+                if drawing.strokes.isEmpty, let previousData {
+                    // A pending ModelContext.delete cannot be safely cancelled by
+                    // restoring fields on the same model. Replace it with a fresh
+                    // model so a later context save preserves the original drawing.
+                    book.pdfInk.removeAll { $0 === existingInk }
+                    let restoredInk = PDFInk(pageIndex: index, data: previousData)
+                    context.insert(restoredInk)
+                    book.pdfInk.append(restoredInk)
+                } else if let previousData {
+                    existingInk.data = previousData
+                }
+            }
+            if let insertedInk {
+                book.pdfInk.removeAll { $0 === insertedInk }
+                context.delete(insertedInk)
+            }
             saveFailed = true
             return false
         }

@@ -80,8 +80,11 @@ struct PDFSearchSheet: View {
 
     private func find(_ term: String) async {
         results = []
-        searching = !term.isEmpty
-        guard searching, let url = document.documentURL else { return }
+        guard !term.isEmpty, let url = document.documentURL else {
+            searching = false
+            return
+        }
+        searching = true
         try? await Task.sleep(for: .milliseconds(250))
         for index in 0..<document.pageCount {
             guard !Task.isCancelled else { return }
