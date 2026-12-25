@@ -169,7 +169,8 @@ private struct PDFActionStyle: ButtonStyle {
 
 final class ContinuousPDFView: PDFView {
     func display(_ document: PDFDocument) {
-        backgroundColor = .systemBackground
+        backgroundColor = .black
+        displaysPageBreaks = true
         displayMode = .singlePageContinuous
         displayDirection = .vertical
         pageShadowsEnabled = false
