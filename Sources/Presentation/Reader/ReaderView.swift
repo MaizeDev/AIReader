@@ -203,6 +203,14 @@ struct ReaderView: View {
         .accessibilityLabel(speechLabel)
         .accessibilityValue(speech.totalSegments > 1 && speech.isActive ? "第 \(speech.currentSegment + 1) 段，共 \(speech.totalSegments) 段" : "")
         .accessibilityHint("使用 Fish Audio 朗读本书")
+        .contextMenu {
+            Button("从头重读", systemImage: "backward.end.fill") {
+                speech.restart(text: speechText, bookId: book.id)
+            }
+            Button("停止朗读", systemImage: "stop.fill") {
+                speech.stop()
+            }
+        }
         .alert("朗读失败", isPresented: speechFailure) {
             Button("好", role: .cancel) {}
         } message: {

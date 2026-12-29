@@ -191,3 +191,11 @@
 - 新增断点保存/读取/清除单元测试，测试总数 61。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 61 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
 - 遗留：跨设备同步断点未做；真机验收待完成。
+
+## 2026-12-29 · 朗读浮动按钮长按菜单
+
+- `SpeechReader.restart(text:bookId:)` 清除该书断点并从第一段重新开始朗读；`clearProgress(for:)` 清除单本书断点。
+- 朗读浮动按钮新增长按菜单：「从头重读」与「停止朗读」，方便用户重新开始或彻底停止。
+- 新增断点清除单元测试，测试总数 62。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 62 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
+- 遗留：真机验收待完成。

@@ -161,6 +161,12 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         SpeechProgress.clear(for: bookId)
     }
 
+    /// 从第一段重新开始朗读（清除该书断点）。
+    func restart(text: String, bookId: UUID) {
+        clearProgress(for: bookId)
+        start(text: text, bookId: bookId)
+    }
+
     private func stop(saved: Bool) {
         if saved, let bookId {
             SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation)

@@ -14,6 +14,15 @@ final class SpeechTests: XCTestCase {
         XCTAssertNil(SpeechProgress.load(for: bookId))
     }
 
+    func testRestartAndClearProgressResetBookmark() {
+        let bookId = UUID()
+        defer { SpeechProgress.clear(for: bookId) }
+        SpeechProgress.save(for: bookId, segment: 7, location: 640)
+        XCTAssertNotNil(SpeechProgress.load(for: bookId))
+        SpeechProgress.clear(for: bookId)
+        XCTAssertNil(SpeechProgress.load(for: bookId), "清除后应从头开始")
+    }
+
     func testSegmentationKeepsAllCharactersAndSplitsSentences() {
         let text = "第一句。第二句！\n\n第三句？"
         let segments = SpeechSegmenter.segments(of: text, maxLength: 100)
