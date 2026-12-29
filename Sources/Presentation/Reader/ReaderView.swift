@@ -101,7 +101,17 @@ struct ReaderView: View {
                     .buttonStyle(.borderedProminent)
             }
         case .epub(let navigator):
-            EPUBPages(navigator: navigator, preferences: preferences, onTap: toggleTools, onPosition: updatePosition)
+            EPUBPages(
+                navigator: navigator,
+                preferences: preferences,
+                onTap: toggleTools,
+                onPosition: { newPosition in
+                    updatePosition(newPosition)
+                    if case .progress(let fraction) = newPosition {
+                        ReadingProgress.save(ReadingProgress.Record(progression: fraction), for: book.id)
+                    }
+                }
+            )
                 .padding(.horizontal, Spacing.sm)
         case .text(let text):
             TextPages(
@@ -113,7 +123,11 @@ struct ReaderView: View {
                     guard speech.isActive else { return }
                     speech.jump(toOffset: offset)
                 },
-                speechLocation: speech.isPlaying ? speech.currentLocation : nil
+                speechLocation: speech.isPlaying ? speech.currentLocation : nil,
+                initialOffset: ReadingProgress.load(for: book.id)?.offset,
+                onOffsetChange: { offset in
+                    ReadingProgress.save(ReadingProgress.Record(offset: offset), for: book.id)
+                }
             )
                 .padding(.horizontal, Spacing.xl)
                 .padding(.vertical, Spacing.xs)
@@ -181,10 +195,11 @@ struct ReaderView: View {
             switch book.format {
             case .epub:
                 let service = ReadiumPublicationService()
-                let publication = try await service.openEPUB(at: url)
+                let opened = try await service.openEPUB(at: url, restoringProgression: ReadingProgress.load(for: book.id)?.progression)
                 try Task.checkCancellation()
+                let publication = opened.publication
                 guard !publication.readingOrder.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-                let start = service.initialLocation(in: publication)
+                let start = opened.restoredLocator ?? service.initialLocation(in: publication)
                 loaded = .epub(try EPUBNavigatorViewController(
                     publication: publication, initialLocation: start,
                     config: .init(preferences: preferences, preloadPreviousPositionCount: 1, preloadNextPositionCount: 2)
@@ -234,6 +249,7 @@ struct ReaderView: View {
         .accessibilityHint("使用 Fish Audio 朗读本书")
         .contextMenu {
             Button("从头重读", systemImage: "backward.end.fill") {
+                lastEPUBAnchorOffset = nil
                 speech.restart(text: speechText, bookId: book.id)
             }
             Button("停止朗读", systemImage: "stop.fill") {

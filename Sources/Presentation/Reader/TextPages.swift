@@ -57,6 +57,10 @@ struct TextPages: View {
     /// 朗读位置跟随：朗读到该 UTF-16 偏移时自动翻到对应页。nil 表示未在朗读。
     var speechLocation: Int?
     var followSpeech: Bool = true
+    /// 上次阅读停留的页起始 UTF-16 偏移，用于重新打开时恢复位置。
+    var initialOffset: Int?
+    /// 当前页起始偏移变化时回调，供上层保存阅读位置。
+    var onOffsetChange: ((Int) -> Void)?
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -110,6 +114,10 @@ struct TextPages: View {
                 if edge == .trailing || edge == .leading { turn(forward: edge == .trailing, size: size) }
             }
             .onChange(of: [size.width, size.height, fontSize], initial: true) {
+                if page == nil, let initialOffset, initialOffset > 0, initialOffset < text.length {
+                    // 首次布局时恢复上次阅读位置；之后尺寸/字号变化沿用当前页起点。
+                    starts = [initialOffset]
+                }
                 show(start: starts.last ?? 0, size: size)
             }
             .onChange(of: speechLocation) { oldValue, newValue in
@@ -140,6 +148,7 @@ struct TextPages: View {
         guard let next = TextPage(text: text, start: start, size: size, fontSize: fontSize) else { return }
         page = next
         onPosition(.page(starts.count, total: NSMaxRange(next.range) == text.length ? starts.count : nil))
+        onOffsetChange?(next.range.location)
     }
 
     /// 朗读到某段时，把当前页翻到包含该文本偏移的页。
@@ -168,6 +177,7 @@ struct TextPages: View {
         }
         if let newPage = page {
             onPosition(.page(starts.count, total: NSMaxRange(newPage.range) == text.length ? starts.count : nil))
+            onOffsetChange?(newPage.range.location)
         }
     }
 }

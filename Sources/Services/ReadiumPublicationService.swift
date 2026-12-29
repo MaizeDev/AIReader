@@ -6,6 +6,12 @@ import ReadiumStreamer
 @MainActor
 struct ReadiumPublicationService {
     @concurrent func openEPUB(at fileURL: URL) async throws -> sending Publication {
+        let opened = try await openEPUB(at: fileURL, restoringProgression: nil)
+        return opened.publication
+    }
+
+    /// 打开 EPUB；提供上次阅读进度（0...1）时同时解析出对应定位，定位失败不影响打开。
+    @concurrent func openEPUB(at fileURL: URL, restoringProgression progression: Double?) async throws -> sending (publication: Publication, restoredLocator: Locator?) {
         let httpClient = DefaultHTTPClient()
         let assetRetriever = AssetRetriever(httpClient: httpClient)
         let publicationOpener = PublicationOpener(
@@ -25,8 +31,11 @@ struct ReadiumPublicationService {
         guard publication.conforms(to: .epub) else {
             throw CocoaError(.fileReadUnsupportedScheme)
         }
-
-        return publication
+        var restored: Locator?
+        if let progression, (0...1).contains(progression) {
+            restored = await publication.locate(progression: progression)
+        }
+        return (publication, restored)
     }
 
     /// 优先使用出版方标记的正文起点；没有标记时只跳过明确标记的封面和目录。
@@ -83,6 +92,7 @@ struct EPUBImportMetadata: Sendable {
     let authors: [String]
     let coverJPEG: Data?
 }
+
 
 /// 一个 EPUB 内容元素在全书文本中的起点（UTF-16 偏移）及其章节定位。
 struct EPUBSpeechAnchor: Equatable, Sendable {
