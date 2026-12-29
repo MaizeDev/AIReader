@@ -59,10 +59,55 @@ struct ReadiumPublicationService {
         let text = await content.text(separator: "\n")
         return text?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    /// 提取 EPUB 朗读文本，并返回每个内容元素在全书文本中的 UTF-16 偏移及章节定位。
+    /// 文本组合方式与 `text(separator: "\n")` 保持一致，偏移可直接与朗读分段位置比较。
+    @concurrent func extractSpeechContent(at fileURL: URL) async -> EPUBSpeechContent? {
+        guard let publication = try? await openEPUB(at: fileURL),
+              let content = publication.content(from: nil) else { return nil }
+        let elements = await content.elements()
+        var text = ""
+        var anchors: [EPUBSpeechAnchor] = []
+        for element in elements {
+            guard let piece = (element as? TextualContentElement)?.text, !piece.isEmpty else { continue }
+            if !text.isEmpty { text += "\n" }
+            anchors.append(EPUBSpeechAnchor(offset: text.utf16.count, locator: element.locator))
+            text += piece
+        }
+        return EPUBSpeechContent(text: text, anchors: anchors)
+    }
 }
 
 struct EPUBImportMetadata: Sendable {
     let title: String?
     let authors: [String]
     let coverJPEG: Data?
+}
+
+/// 一个 EPUB 内容元素在全书文本中的起点（UTF-16 偏移）及其章节定位。
+struct EPUBSpeechAnchor: Equatable, Sendable {
+    let offset: Int
+    let locator: Locator
+}
+
+struct EPUBSpeechContent: Sendable {
+    let text: String
+    let anchors: [EPUBSpeechAnchor]
+
+    /// 返回距离给定文本偏移最近（不超过该偏移）的章节定位。
+    func anchor(at offset: Int) -> EPUBSpeechAnchor? {
+        var low = 0
+        var high = anchors.count - 1
+        var best: EPUBSpeechAnchor?
+        while low <= high {
+            let mid = (low + high) / 2
+            if anchors[mid].offset <= offset {
+                best = anchors[mid]
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return best
+    }
 }

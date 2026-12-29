@@ -17,6 +17,8 @@ struct ReaderView: View {
     @State private var speechText = ""
     @State private var confirmsSpeechConsent = false
     @State private var loadsSpeechText = false
+    @State private var epubAnchors: [EPUBSpeechAnchor] = []
+    @State private var lastEPUBAnchorOffset: Int?
     @AppStorage("speech.rate") private var speechRate = 1.0
     @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
@@ -42,6 +44,9 @@ struct ReaderView: View {
         .onDisappear { speech.stop() }
         .onChange(of: speechRate) { speech.updateRate(Float(speechRate)) }
         .onChange(of: speechVoice) { speech.voice = speechVoice }
+        .onChange(of: speech.currentLocation) { _, location in
+            followEPUBIfNeeded(location)
+        }
         .overlay(alignment: .bottomTrailing) {
             if speechAvailable {
                 speechButton
@@ -248,11 +253,40 @@ struct ReaderView: View {
         }
         if book.format == .epub, loadsSpeechText, speechText.isEmpty {
             speech.state = .loading
-            let text = await ReadiumPublicationService().extractText(at: url) ?? ""
-            speechText = text
+            let extracted = await ReadiumPublicationService().extractSpeechContent(at: url)
+            speechText = extracted?.text ?? ""
+            epubAnchors = extracted?.anchors ?? []
+            lastEPUBAnchorOffset = nil
             loadsSpeechText = false
         }
         speech.start(text: speechText)
+    }
+
+    /// EPUB 朗读时跟随当前分段位置跳转到对应章节。
+    private func followEPUBIfNeeded(_ location: Int) {
+        guard speech.isActive, book.format == .epub, !epubAnchors.isEmpty else { return }
+        guard let anchor = anchor(at: location) else { return }
+        guard anchor.offset != lastEPUBAnchorOffset else { return }
+        lastEPUBAnchorOffset = anchor.offset
+        if case .epub(let navigator) = content {
+            Task { _ = await navigator.go(to: anchor.locator) }
+        }
+    }
+
+    private func anchor(at offset: Int) -> EPUBSpeechAnchor? {
+        var low = 0
+        var high = epubAnchors.count - 1
+        var best: EPUBSpeechAnchor?
+        while low <= high {
+            let mid = (low + high) / 2
+            if epubAnchors[mid].offset <= offset {
+                best = epubAnchors[mid]
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return best
     }
 }
 

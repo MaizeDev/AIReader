@@ -169,3 +169,10 @@
 - `project.yml` 声明 `UIBackgroundModes: audio`，锁屏或切到后台时朗读可继续播放；`SpeechReader` 已有的 `.playback` 音频会话配置与之配合。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 60 项测试通过，0 失败、0 跳过；生成的 `Info.plist` 含 `UIBackgroundModes`。后台实际续航与恢复行为待真机验收。
 - 遗留：真机朗读体验、后台播放实际表现与长文本分段续播仍待验收。
+
+## 2026-12-29 · EPUB 朗读进度跟随
+
+- `ReadiumPublicationService.extractSpeechContent` 在提取全书朗读文本的同时，记录每个内容元素的 UTF-16 偏移与章节定位（`Element.locator`），形成可按偏移二分查找的锚点表。
+- `ReaderView` 监听 `speech.currentLocation`，朗读进入新元素时通过 `EPUBNavigatorViewController.go(to:)` 跳转到对应章节位置；同一锚点不重复跳转，避免抖动。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 60 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
+- 遗留：EPUB 真实分页渲染下的跟随效果需真机验收。
