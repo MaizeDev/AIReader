@@ -298,12 +298,19 @@ final class ContinuousPDFView: PDFView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // PDFKit owns the scrolling surface and can replace it during layout.
-        for case let scroll as UIScrollView in subviews {
-            scroll.showsHorizontalScrollIndicator = false
-            scroll.showsVerticalScrollIndicator = false
-            // 布局中重建的 scrollView 会重置手势，按当前标注模式重设单/双指滚动。
-            scroll.panGestureRecognizer.minimumNumberOfTouches = self.isInMarkupMode ? 2 : 1
+        // PDFKit 内部会重建嵌套的滚动视图，递归处理避免内层滚动指示器出现在页面中间。
+        hideScrollIndicators(in: self)
+    }
+
+    private func hideScrollIndicators(in view: UIView) {
+        for subview in view.subviews {
+            if let scroll = subview as? UIScrollView {
+                scroll.showsHorizontalScrollIndicator = false
+                scroll.showsVerticalScrollIndicator = false
+                // 布局中重建的 scrollView 会重置手势，按当前标注模式重设单/双指滚动。
+                scroll.panGestureRecognizer.minimumNumberOfTouches = isInMarkupMode ? 2 : 1
+            }
+            hideScrollIndicators(in: subview)
         }
     }
 }
