@@ -5,6 +5,10 @@ import SwiftData
 
 @testable import AIReader
 
+private final class SaveCounter {
+    var count = 0
+}
+
 @MainActor
 final class PDFReaderTests: XCTestCase {
     private func document() throws -> PDFDocument {
@@ -139,8 +143,8 @@ final class PDFReaderTests: XCTestCase {
         let stroke = PKStroke(ink: PKInk(.pen, color: .systemBlue),
                               path: PKStrokePath(controlPoints: points, creationDate: .now))
         overlay.canvas.drawing = PKDrawing(strokes: [stroke])
-
         markup.canvasViewDrawingDidChange(overlay.canvas)
+        markup.flush()
 
         XCTAssertTrue(markup.saveFailed)
         XCTAssertTrue(book.pdfInk.isEmpty, "失败的笔迹插入应从关系中撤销")
@@ -179,6 +183,7 @@ final class PDFReaderTests: XCTestCase {
         markup.saveContext = { _ in throw SaveError.expected }
         overlay.canvas.drawing = PKDrawing()
         markup.canvasViewDrawingDidChange(overlay.canvas)
+        markup.flush()
 
         XCTAssertTrue(markup.saveFailed)
         XCTAssertEqual(overlay.canvas.drawing, drawing, "失败后画布应恢复原笔迹")
@@ -233,5 +238,144 @@ final class PDFReaderTests: XCTestCase {
         other.delete(restored)
         try other.save()
         XCTAssertEqual(try other.fetchCount(FetchDescriptor<PDFInk>()), 0)
+    }
+
+    func testDebouncedSaveWritesAfterIdle() async throws {
+        let counter = SaveCounter()
+        let container = try ModelContainer(for: Book.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let book = Book(title: "样书", format: .pdf, storedFileName: "sample.pdf")
+        context.insert(book)
+        try context.save()
+
+        let pdf = try document()
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        let view = ContinuousPDFView()
+        let markup = PDFMarkup()
+        markup.saveContext = { _ in counter.count += 1 }
+        markup.attach(to: view, book: book)
+        let overlay = try XCTUnwrap(markup.pdfView(view, overlayViewFor: page) as? PDFInkOverlay)
+        let points = [10, 20].map { x in
+            PKStrokePoint(location: CGPoint(x: x, y: 10), timeOffset: Double(x) / 100,
+                          size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1)
+        }
+        let stroke = PKStroke(ink: PKInk(.pen, color: .systemBlue),
+                              path: PKStrokePath(controlPoints: points, creationDate: .now))
+        overlay.canvas.drawing = PKDrawing(strokes: [stroke])
+        markup.canvasViewDrawingDidChange(overlay.canvas)
+
+        XCTAssertEqual(counter.count, 0, "防抖窗口内不应立即落盘")
+        try await Task.sleep(for: .seconds(0.8))
+        XCTAssertEqual(counter.count, 1, "停笔约 0.6 秒后应自动落盘")
+        XCTAssertEqual(book.pdfInk.count, 1)
+    }
+
+    func testFlushImmediatelySavesWithoutWaiting() throws {
+        let counter = SaveCounter()
+        let container = try ModelContainer(for: Book.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let book = Book(title: "样书", format: .pdf, storedFileName: "sample.pdf")
+        context.insert(book)
+        try context.save()
+
+        let pdf = try document()
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        let view = ContinuousPDFView()
+        let markup = PDFMarkup()
+        markup.saveContext = { _ in counter.count += 1 }
+        markup.attach(to: view, book: book)
+        let overlay = try XCTUnwrap(markup.pdfView(view, overlayViewFor: page) as? PDFInkOverlay)
+        let points = [10, 20].map { x in
+            PKStrokePoint(location: CGPoint(x: x, y: 10), timeOffset: Double(x) / 100,
+                          size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1)
+        }
+        let stroke = PKStroke(ink: PKInk(.pen, color: .systemBlue),
+                              path: PKStrokePath(controlPoints: points, creationDate: .now))
+        overlay.canvas.drawing = PKDrawing(strokes: [stroke])
+        markup.canvasViewDrawingDidChange(overlay.canvas)
+
+        XCTAssertEqual(counter.count, 0, "绘制时不应立即落盘")
+        markup.flush()
+        XCTAssertEqual(counter.count, 1, "flush() 应立即落盘")
+        XCTAssertEqual(book.pdfInk.count, 1)
+    }
+
+    func testLeavingEditingFlushesPendingSave() throws {
+        let counter = SaveCounter()
+        let container = try ModelContainer(for: Book.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let book = Book(title: "样书", format: .pdf, storedFileName: "sample.pdf")
+        context.insert(book)
+        try context.save()
+
+        let pdf = try document()
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        let view = ContinuousPDFView()
+        let markup = PDFMarkup()
+        markup.saveContext = { _ in counter.count += 1 }
+        markup.attach(to: view, book: book)
+        let overlay = try XCTUnwrap(markup.pdfView(view, overlayViewFor: page) as? PDFInkOverlay)
+        let points = [10, 20].map { x in
+            PKStrokePoint(location: CGPoint(x: x, y: 10), timeOffset: Double(x) / 100,
+                          size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1)
+        }
+        let stroke = PKStroke(ink: PKInk(.pen, color: .systemBlue),
+                              path: PKStrokePath(controlPoints: points, creationDate: .now))
+        overlay.canvas.drawing = PKDrawing(strokes: [stroke])
+        markup.canvasViewDrawingDidChange(overlay.canvas)
+        XCTAssertEqual(counter.count, 0, "编辑中防抖不应立即落盘")
+
+        markup.isEditing = true
+        markup.endEditing()
+        XCTAssertEqual(counter.count, 1, "退出手写应立即落盘")
+        XCTAssertEqual(book.pdfInk.count, 1)
+    }
+
+    func testUndoAndRedoSaveImmediately() throws {
+        let counter = SaveCounter()
+        let container = try ModelContainer(for: Book.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let book = Book(title: "样书", format: .pdf, storedFileName: "sample.pdf")
+        context.insert(book)
+        try context.save()
+
+        let pdf = try document()
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        let view = ContinuousPDFView()
+        let markup = PDFMarkup()
+        markup.saveContext = { _ in counter.count += 1 }
+        markup.attach(to: view, book: book)
+        let overlay = try XCTUnwrap(markup.pdfView(view, overlayViewFor: page) as? PDFInkOverlay)
+
+        func makeStroke(at x: Int) -> PKStroke {
+            let points: [PKStrokePoint] = [10, x].map { offset in
+                PKStrokePoint(location: CGPoint(x: offset, y: 10), timeOffset: Double(offset) / 100,
+                              size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1)
+            }
+            return PKStroke(ink: PKInk(.pen, color: .systemBlue),
+                            path: PKStrokePath(controlPoints: points, creationDate: .now))
+        }
+
+        overlay.canvas.drawing = PKDrawing(strokes: [makeStroke(at: 20)])
+        markup.canvasViewDrawingDidChange(overlay.canvas)
+        markup.flush()
+        XCTAssertEqual(counter.count, 1)
+        XCTAssertTrue(markup.canUndo)
+
+        overlay.canvas.drawing = PKDrawing(strokes: [makeStroke(at: 30)])
+        markup.canvasViewDrawingDidChange(overlay.canvas)
+        XCTAssertEqual(counter.count, 1, "第二笔防抖中不应立即落盘")
+        XCTAssertTrue(markup.canUndo)
+
+        markup.undo()
+        XCTAssertEqual(counter.count, 2, "撤销应立即落盘")
+        XCTAssertTrue(markup.canUndo, "撤销一笔后仍剩可撤销操作")
+        XCTAssertTrue(markup.canRedo)
+
+        markup.redo()
+        XCTAssertEqual(counter.count, 3, "重做应立即落盘")
+        XCTAssertTrue(markup.canUndo)
+        XCTAssertFalse(markup.canRedo)
+        XCTAssertEqual(book.pdfInk.count, 1)
     }
 }

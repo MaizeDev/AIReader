@@ -11,11 +11,23 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
         let after: PKDrawing
     }
 
+    /// 某页自最近一次成功保存以来的回滚快照：
+    /// 记录该页当时的笔迹模型与数据，保存失败时把整页恢复到该状态。
+    private struct PendingPage {
+        let index: Int
+        let existingInk: PDFInk?
+        let previousData: Data?
+    }
+
     @ObservationIgnored private var overlays: [Int: PDFInkOverlay] = [:]
     @ObservationIgnored private var book: Book?
     @ObservationIgnored var saveContext: ((ModelContext) throws -> Void)?
     private var undoStack: [Edit] = []
     private var redoStack: [Edit] = []
+    /// 防抖任务：连续书写时取消并重排，停笔约 0.6 秒后统一持久化。
+    @ObservationIgnored private var pendingSaveTask: Task<Void, Never>?
+    /// 有未保存内存变更的页面，保存失败时按页恢复到最近一次成功保存的状态。
+    @ObservationIgnored private var pendingPages: [Int: PendingPage] = [:]
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
     var saveFailed = false
@@ -71,6 +83,8 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
         overlay.canvas.resignFirstResponder()
         if overlays[overlay.index] === overlay { overlays[overlay.index] = nil }
         focusCanvasIfNeeded()
+        // 页面 overlay 即将消失：立即落盘，不等防抖窗口。
+        flush()
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
@@ -87,70 +101,134 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
         undoStack.append(Edit(page: index, before: before, after: after))
         if undoStack.count > 50 { undoStack.removeFirst() }
         redoStack.removeAll()
+        // 内存里逐笔记录（undoStack），SwiftData 保存延迟到停笔后，避免连续书写反复落盘。
+        scheduleDebouncedSave()
     }
 
     func undo() {
         guard let edit = undoStack.last, store(edit.before, at: edit.page) else { return }
+        // 撤销立即写盘：保存失败则整页回滚并留在撤销栈，不进入重做。
+        guard save() else { return }
         redoStack.append(undoStack.removeLast())
         overlays[edit.page]?.setDrawing(edit.before)
     }
 
     func redo() {
         guard let edit = redoStack.last, store(edit.after, at: edit.page) else { return }
+        // 重做立即写盘：保存失败则整页回滚并留在重做栈，不进入撤销。
+        guard save() else { return }
         undoStack.append(redoStack.removeLast())
         overlays[edit.page]?.setDrawing(edit.after)
+    }
+
+    /// 退出手写模式并立即落盘（不等防抖窗口）。
+    func endEditing() {
+        isEditing = false
+        flush()
+    }
+
+    /// 立即持久化所有待保存笔迹并取消防抖任务。
+    /// 退出手写（endEditing）、页面 overlay 即将消失和阅读器拆卸时调用。
+    func flush() {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
+        _ = save()
     }
 
     private func ink(at index: Int) -> PDFInk? {
         book?.pdfInk.first { $0.pageIndex == index }
     }
 
+    /// 把 drawing 写入内存模型与 SwiftData 上下文（不落盘），并登记该页回滚快照。
+    /// 返回 false 表示 book/modelContext 不可用，未做任何变更。
     private func store(_ drawing: PKDrawing, at index: Int) -> Bool {
         guard let book, let context = book.modelContext else { return false }
-        let existingInk = ink(at: index)
-        let previousData = existingInk?.data
-        var insertedInk: PDFInk?
+        if pendingPages[index] == nil {
+            let existingInk = ink(at: index)
+            pendingPages[index] = PendingPage(index: index, existingInk: existingInk, previousData: existingInk?.data)
+        }
         if drawing.strokes.isEmpty {
-            if let existingInk {
+            if let existingInk = ink(at: index) {
                 context.delete(existingInk)
                 book.pdfInk.removeAll { $0 === existingInk }
             }
-        } else if let existingInk {
+        } else if let existingInk = ink(at: index) {
             existingInk.data = drawing.dataRepresentation()
         } else {
-            let newInk = PDFInk(pageIndex: index, data: drawing.dataRepresentation())
-            insertedInk = newInk
-            book.pdfInk.append(newInk)
+            book.pdfInk.append(PDFInk(pageIndex: index, data: drawing.dataRepresentation()))
         }
+        return true
+    }
+
+    /// 持久化全部待保存变更；成功后清空回滚快照。
+    /// 失败时把每个待保存页面恢复到最近一次成功保存的状态（含画布），并置 saveFailed。
+    private func save() -> Bool {
+        guard let book, let context = book.modelContext else { return false }
         do {
             if let saveContext {
                 try saveContext(context)
             } else {
                 try context.save()
             }
+            pendingSaveTask?.cancel()
+            pendingSaveTask = nil
+            pendingPages.removeAll()
             return true
         } catch {
-            // Revert only this page's mutation. A context-wide rollback could discard
-            // unrelated unsaved edits owned by the reader or another screen.
-            if let existingInk {
-                if drawing.strokes.isEmpty, let previousData {
-                    // A pending ModelContext.delete cannot be safely cancelled by
-                    // restoring fields on the same model. Replace it with a fresh
-                    // model so a later context save preserves the original drawing.
-                    book.pdfInk.removeAll { $0 === existingInk }
-                    let restoredInk = PDFInk(pageIndex: index, data: previousData)
-                    context.insert(restoredInk)
-                    book.pdfInk.append(restoredInk)
-                } else if let previousData {
-                    existingInk.data = previousData
-                }
-            }
-            if let insertedInk {
-                book.pdfInk.removeAll { $0 === insertedInk }
-                context.delete(insertedInk)
-            }
+            rollbackPendingPages()
             saveFailed = true
             return false
+        }
+    }
+
+    /// 保存失败后按页恢复内存模型与画布到最近一次成功保存的状态。
+    private func rollbackPendingPages() {
+        guard let book, let context = book.modelContext else {
+            pendingPages.removeAll()
+            return
+        }
+        for pending in pendingPages.values {
+            let currentInk = ink(at: pending.index)
+            if let originalInk = pending.existingInk {
+                if currentInk === originalInk {
+                    if let previousData = pending.previousData {
+                        originalInk.data = previousData
+                    }
+                } else {
+                    // 原模型已被删除或被替换：移除现存的，用新模型恢复原数据。
+                    // 挂起的 ModelContext.delete 无法靠还原字段取消，只能重建。
+                    if let currentInk {
+                        book.pdfInk.removeAll { $0 === currentInk }
+                        context.delete(currentInk)
+                    }
+                    if let previousData = pending.previousData {
+                        let restoredInk = PDFInk(pageIndex: pending.index, data: previousData)
+                        context.insert(restoredInk)
+                        book.pdfInk.append(restoredInk)
+                    }
+                }
+            } else if let currentInk {
+                // 最近一次保存时该页无笔迹：移除本次新增的。
+                book.pdfInk.removeAll { $0 === currentInk }
+                context.delete(currentInk)
+            }
+            // 画布与 lastDrawing 一并恢复，后续笔画差异计算不受失败影响。
+            if let previousData = pending.previousData, let drawing = try? PKDrawing(data: previousData) {
+                overlays[pending.index]?.setDrawing(drawing)
+            } else {
+                overlays[pending.index]?.setDrawing(PKDrawing())
+            }
+        }
+        pendingPages.removeAll()
+    }
+
+    /// 停笔约 0.6 秒后再持久化；连续书写时取消并重排任务。
+    private func scheduleDebouncedSave() {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(0.6))
+            guard !Task.isCancelled else { return }
+            _ = self?.save()
         }
     }
 }

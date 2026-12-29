@@ -94,7 +94,9 @@ struct PDFReader: View {
     private var editingToolbar: some View {
         GlassEffectContainer(spacing: Spacing.xs) {
             HStack(spacing: Spacing.sm) {
-                Button("完成手写", systemImage: "xmark") { markup.isEditing = false }
+                Button("完成手写", systemImage: "xmark") {
+                    markup.endEditing()
+                }
                     .buttonStyle(ReaderToolStyle())
                 Spacer()
                 HStack(spacing: Spacing.xs) {
@@ -300,6 +302,8 @@ private struct PDFPages: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: ContinuousPDFView, coordinator: Coordinator) {
+        // 关闭阅读器/拆卸视图前立即持久化未落盘的笔迹。
+        coordinator.parent.markup.flush()
         coordinator.parent.markup.updatePalette(visible: false)
         view.pageOverlayViewProvider = nil
         NotificationCenter.default.removeObserver(coordinator)
