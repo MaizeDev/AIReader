@@ -32,7 +32,7 @@ PDF 朗读按钮标签随播放状态变化（暂停朗读 / 继续朗读 / 停�
   - TXT 编码：GB18030 字节恰为合法 UTF-8 时正确回退，修复中文乱码。
   - 界面：阅读失败页提供返回出路；EPUB 首次朗读先弹同意并提取文本；移除死按钮；搜索结果可直接进入阅读；无障碍标签与对比度修补。
   - 第二轮：书架手动排序无障碍重排与删除确认统一；PDF 缩略图自适应；TXT 点按翻页；存储读取失败提示；全局 tint 语义。
-- 最近一次构建与测试验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 110 项测试通过，0 失败、0 跳过；详见 [工作日志](LOG.md)。
+- 最近一次构建与测试验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 114 项测试通过，0 失败、0 跳过；详见 [工作日志](LOG.md)。
 - 待验收：在 iPhone 14 Pro 真机检查 PDF 页面占屏比例、长文档滚动表现、系统笔盒与手指/Apple Pencil 操作体验，以及既有 SwiftData 数据迁移；书架历史检查结果见 [工作日志](LOG.md)。
 - 待验收：App 内真实设备上的 Fish Audio 朗读播放、后台音频会话、长文本分段续播，以及系统钥匙串在真机上的持久化。
 - 待验收：SwiftData 尚未配置 VersionedSchema/MigrationPlan，模型后续变更需先补迁移方案；朗读进度按 bookId 保存，删除书籍时清理、重新导入不复用旧断点。
