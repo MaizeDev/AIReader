@@ -26,7 +26,15 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     private var configuredVoice: String = FishAudioClient.defaultVoiceID
     var voice: String {
         get { configuredVoice.isEmpty ? FishAudioClient.defaultVoiceID : configuredVoice }
-        set { configuredVoice = newValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard configuredVoice != trimmed else { return }
+            configuredVoice = trimmed
+            // 音色变化后已有预取音频全部失效，取消在途预取并清空缓存。
+            prefetchTask?.cancel()
+            prefetchTask = nil
+            prefetched.removeAll()
+        }
     }
 
     private var segments: [SpeechSegment] = []
@@ -36,6 +44,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private let client: FishAudioClient
     @ObservationIgnored private var bookId: UUID?
+    /// 当前暂停是否由音频打断触发，打断结束后仅据此决定是否自动恢复。
+    @ObservationIgnored private var pausedByInterruption = false
 
     override init() {
         self.client = FishAudioClient()
@@ -62,10 +72,11 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         case .began:
             guard state == .playing else { return }
             pause()
+            pausedByInterruption = true
         case .ended:
             let options = (notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
                 .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
-            guard state == .paused, options.contains(.shouldResume) else { return }
+            guard state == .paused, pausedByInterruption, options.contains(.shouldResume) else { return }
             resume()
         @unknown default:
             break
@@ -149,15 +160,22 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         guard state == .playing, let player else { return }
         player.pause()
         if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
+        pausedByInterruption = false
         UIApplication.shared.isIdleTimerDisabled = false
         state = .paused
     }
 
     func resume() {
         guard state == .paused, let player else { return }
-        UIApplication.shared.isIdleTimerDisabled = true
+        pausedByInterruption = false
+        configureAudioSession()
         player.rate = rate
-        player.play()
+        guard player.play() else {
+            UIApplication.shared.isIdleTimerDisabled = false
+            state = .failed("无法恢复播放。")
+            return
+        }
+        UIApplication.shared.isIdleTimerDisabled = true
         state = .playing
     }
 
@@ -200,7 +218,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         player = nil
         // jump 后当前分段与位置切换到目标，state 置 .loading 表示等待目标段合成。
         currentSegment = index
-        currentLocation = segments[index].location
+        currentLocation = offset
         state = .loading
         loadTask = Task { [weak self] in
             await self?.playSegment(index, apiKey: key)
@@ -236,6 +254,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         }
         self.bookId = nil
         UIApplication.shared.isIdleTimerDisabled = false
+        pausedByInterruption = false
         loadTask?.cancel()
         loadTask = nil
         prefetchTask?.cancel()
@@ -248,6 +267,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         totalSegments = 0
         currentLocation = 0
         segments = []
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func playSegment(_ index: Int, apiKey: String) async {
@@ -256,8 +276,10 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             return
         }
         state = .loading
-        currentSegment = index
-        currentLocation = segments[index].location
+        if currentSegment != index || currentLocation < segments[index].location {
+            currentSegment = index
+            currentLocation = segments[index].location
+        }
         do {
             let data: Data
             if let cached = prefetched.removeValue(forKey: index) {
@@ -279,6 +301,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             player?.stop()
             player = next
             next.play()
+            UIApplication.shared.isIdleTimerDisabled = true
             state = .playing
             if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
             prefetch(after: index, apiKey: apiKey)
@@ -326,7 +349,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     /// 只保留下一段邻近的预取音频，长书连续朗读时避免音频数据在内存中累积。
     private func trimPrefetched(keeping index: Int) {
-        for key in prefetched.keys where key != index && abs(key - index) > 1 {
+        let stale = prefetched.keys.filter { $0 != index && abs($0 - index) > 1 }
+        for key in stale {
             prefetched.removeValue(forKey: key)
         }
     }
