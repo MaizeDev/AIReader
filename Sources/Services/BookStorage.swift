@@ -9,9 +9,13 @@ enum BookStorage {
             appropriateFor: nil,
             create: createIfNeeded
         )
-        let directory = base.appending(path: "Books", directoryHint: .isDirectory)
+        var directory = base.appending(path: "Books", directoryHint: .isDirectory)
         if createIfNeeded {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            // 尽力排除 iCloud 备份；设置失败不阻断书籍导入。
+            try? directory.setResourceValues(values)
         }
         return directory
     }

@@ -473,6 +473,7 @@ struct LibraryView: View {
 
         for book in targets {
             modelContext.delete(book)
+            SpeechProgress.clear(for: book.id)
         }
         do {
             try modelContext.save()

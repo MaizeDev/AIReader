@@ -21,7 +21,7 @@ xcodegen generate
 
 `./scripts/verify.sh` 会复用现有兼容模拟器（可用 `SIMULATOR_UDID` 指定）构建并运行单元测试。向模拟器批量导入本地样书可使用 `scripts/import_simulator_books.sh`（默认读取 `/Users/Shared/books`，支持 `AI_READER_BOOKS_DIR` 与 `SIMULATOR_UDID`）。
 
-书籍和封面默认保存在设备本地的 Application Support/Books 目录。
+书籍和封面默认保存在设备本地的 Application Support/Books 目录，该目录已标记不参与 iCloud 备份。
 
 ## 开发文档
 

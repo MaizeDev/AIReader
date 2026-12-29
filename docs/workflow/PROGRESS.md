@@ -35,3 +35,4 @@ PDF 朗读按钮标签随播放状态变化（暂停朗读 / 继续朗读 / 停�
 - 最近一次构建与测试验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 76 项测试通过，0 失败、0 跳过；详见 [工作日志](LOG.md)。
 - 待验收：在 iPhone 14 Pro 真机检查 PDF 页面占屏比例、长文档滚动表现、系统笔盒与手指/Apple Pencil 操作体验，以及既有 SwiftData 数据迁移；书架历史检查结果见 [工作日志](LOG.md)。
 - 待验收：App 内真实设备上的 Fish Audio 朗读播放、后台音频会话、长文本分段续播，以及系统钥匙串在真机上的持久化。
+- 待验收：SwiftData 尚未配置 VersionedSchema/MigrationPlan，模型后续变更需先补迁移方案；朗读进度按 bookId 保存，删除书籍时清理、重新导入不复用旧断点。
