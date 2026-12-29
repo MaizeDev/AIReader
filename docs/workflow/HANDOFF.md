@@ -1,29 +1,32 @@
 # AIReader 交接状态
 
-> 供新会话 / 断线重连后直接继续，无需回看长对话。
+> 供新会话 / 断线重连后直接继续，无需回看长对话。最近更新：2026-12-30 07:14 CST。
 
-## 当前状态（2026-12-29）
+## 当前状态
 
-- 目标：24 小时持续打磨，00:00 起算；禁止中途 commit / push；删除只能进废纸篓。
-- 最近一次验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，57 项测试，0 失败。
-- 工作区未提交：文档整理、朗读功能、语速/进度/预取。`scripts/evaluate_mac_tts.py` 已移入废纸篓。
+- 目标：累计 24 小时深度打磨（2026-12-29 21:28 起至 2026-12-30 21:28 止）。当前约 10 小时，已完成 13 轮审查与修复。
+- 最近一次验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，**114 项测试，0 失败**；`xcodebuild clean build` 无源码警告。
+- 工作区干净；本地 `main` 领先远端约 48 个提交（未推送，用户未要求推送）。
+- 模拟器 iPhone 18 Pro / iOS 27.2（725F4E92-009C-4BEA-B3B8-0A35F159FBAA）已安装最新构建，书架已有样书（债务危机/咸的玩笑/系统论 PDF 等）。
+- 持续目标 id：goal-5a952666-dd8d-4931-af1b-2a1defa9d389（每次新会话需 update_goal resume 才能自动续跑）。
 
-## 本轮已完成
+## 已完成的主要改动（按功能）
 
-1. Fish Audio 朗读：`FishAudioClient`（`/apikey/self`、`/v1/tts`，默认 `s3-pro-free`）、`SpeechKeychain`、`SpeechSegmenter`、`SpeechReader`（播放/暂停/续播/预取/本地语速）。
-2. 设置页：Scoped Key 配置 + 连接测试（显示 Scoped/Classic 与 `tts:write`）+ 语速 0.5x–2.0x（`@AppStorage("speech.rate")`）。
-3. 阅读器：EPUB/TXT 整本朗读、PDF 当前页朗读、首次朗读数据流向确认、EPUB 文本按需提取、离开页面停止、分段进度显示。
-4. 测试：`Tests/SpeechTests.swift`（分段、鉴权头、免费模型、错误码映射）。
+- 朗读状态机：暂停/完成竞态、jump 偏移与状态、打断恢复仅限打断导致、音频会话激活/释放、音色切换清理预取、取消语义、inspectKey 超时、cache-control no-store、后台分段。
+- 阅读：PDF 手写保存防抖与回滚、空笔迹清理、滚动手势恢复、EPUB 目录入口、阅读位置记忆（ReadingProgress：PDF 页码/TXT 偏移/EPUB 进度）、TXT 左右边缘点按翻页、EPUB 朗读中手动翻页同步跳转、减少动态效果。
+- 导入/存储：删除文件失败登记待清理、启动清理、删除书籍清进度（保存成功后）、Books 目录排除 iCloud 备份、TXT GB18030 误判修复、书名空值兜底、死代码移除、导入失败友好映射、书名清洗缓存。
+- 设置/隐私：Keychain 仅本机可访问、先验证后保存 Key、清除确认、Scoped/Classic 中文释义、恢复默认语音按钮、语速语义描述。
+- 无障碍：书架单元素、动态字体缩放、选中态对比度、PDF 搜索行与目录分段标签、搜索中文空态。
+- 工程：SwiftData 版本化 Schema 与迁移计划（stages 为空）。
 
-## 下一步候选（未做）
+## 验证与提交规范
 
-- 音色选择（Fish Audio 公共 voice id）与设置项。
-- 真机验收：音频播放、后台音频会话、Keychain 持久化、长文本分段续播。
-- 朗读中断后的自动恢复（网络抖动重试）。
+- 每次改动后跑 `./scripts/verify.sh`，通过后按功能单独提交，并更新 `docs/workflow/PROGRESS.md`、`docs/workflow/LOG.md`。
+- 每个新会话开始：先读 `docs/workflow/PROGRESS.md`、`LOG.md` 末尾、`git status -sb`、`git log --oneline -5`。
 
-## 已知风险
+## 下一步候选（未做 / 待验证）
 
-- 免费模型 `s3-pro-free` 有 fair-use 限制，不建议用于超长整本书连续朗读。
-- App 内尚未在真机验证实际播放；仅模拟器编译与单元测试通过。
-- 免费模型不支持服务端 speed，语速为本地 `AVAudioPlayer.rate`。
-- 当前会话上下文已超过免费模型约 60k 上限，继续长对话会再次触发 `free_request_too_large`；建议新开会话或使用付费模型继续。
+- PDF 渲染：模拟器上某 PDF 页在点按/滚动后页面中央出现细竖线（Quick Look 渲染无此线，疑为 PDFKit 内部残留），已尝试清除选择与隐藏滚动指示器，待真机确认。
+- 真机验收：朗读播放、后台音频、锁屏计时器、Kiosk 手势、SwiftData 旧数据迁移。
+- 可选优化：PDF 搜索分批展示结果、PDF 大纲与搜索复用文档、本地化（英文界面）、独立笔记管理、标注导出、OCR。
+- 测试覆盖可继续补：PDF 搜索、朗读 jump/打断的注入测试。
