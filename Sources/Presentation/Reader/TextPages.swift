@@ -82,7 +82,7 @@ struct TextPages: View {
                         }
                     }
                     .id(page.range.location)
-                    .transition(.push(from: isForward ? .trailing : .leading))
+                    .transition(reduceMotion ? .identity : .push(from: isForward ? .trailing : .leading))
                     .accessibilityElement()
                     .accessibilityLabel(text.substring(with: page.range))
                     .accessibilityHint("左右边缘点按翻页，中间点按显示工具")

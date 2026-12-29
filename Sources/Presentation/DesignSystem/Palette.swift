@@ -17,6 +17,13 @@ enum Palette {
             : UIColor(red: 0.965, green: 0.957, blue: 0.925, alpha: 1)
     })
 
+    /// 缩略图卡片底色：浅色下比画布略亮、深色下比画布略浅，都能与画布区分。
+    static let card = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.20, green: 0.21, blue: 0.20, alpha: 1)
+            : UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1)
+    })
+
     /// 主要文字颜色。
     static let ink = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark

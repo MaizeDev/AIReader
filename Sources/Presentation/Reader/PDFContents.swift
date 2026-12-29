@@ -170,7 +170,7 @@ private struct PDFCard: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.cover)
-        Color.white.aspectRatio(0.75, contentMode: .fit)
+        Palette.card.aspectRatio(0.75, contentMode: .fit)
             .overlay {
                 if let image { Image(uiImage: image).resizable().scaledToFit() }
             }

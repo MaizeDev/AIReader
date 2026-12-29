@@ -123,6 +123,8 @@ struct ReaderView: View {
                 .frame(maxWidth: .infinity, minHeight: Spacing.minimumTouch)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: toggleTools)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("显示或隐藏阅读工具")
             if showsTools {
                 GlassEffectContainer {
                     HStack {
@@ -135,7 +137,7 @@ struct ReaderView: View {
                     .font(.title3.weight(.medium))
                     .buttonStyle(ReaderToolStyle())
                 }
-                .transition(.opacity)
+                .transition(reduceMotion ? .identity : .opacity)
             }
         }
         .frame(height: Spacing.minimumTouch + Spacing.sm)

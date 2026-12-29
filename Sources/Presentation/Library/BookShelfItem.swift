@@ -32,7 +32,7 @@ struct BookShelfItem: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(book.shelfIdentity)
     }
 }

@@ -289,10 +289,12 @@ struct LibraryView: View {
     }
 
     private func selectionIndicator(for book: Book) -> some View {
-        Image(systemName: selectionIDs.contains(book.id) ? "checkmark.circle.fill" : "circle")
+        let selected = selectionIDs.contains(book.id)
+        return Image(systemName: selected ? "checkmark.circle.fill" : "circle")
             .font(.title2)
             .symbolRenderingMode(.palette)
-            .foregroundStyle(.white, Palette.accent)
+            // 未选中时描边用主色；选中时对勾压在主色实心圆上，保证两种模式下都清晰可辨。
+            .foregroundStyle(selected ? Palette.canvas : Palette.accent, Palette.accent)
             .background(Circle().fill(Palette.canvas))
             .padding(Spacing.xs)
             .accessibilityHidden(true)

@@ -48,7 +48,7 @@ struct PDFReader: View {
                 }
                 .padding(.horizontal, Spacing.md)
                 .padding(.top, Spacing.xxs)
-                .transition(.opacity)
+                .transition(reduceMotion ? .identity : .opacity)
             }
         }
         .overlay(alignment: .bottomLeading) {
