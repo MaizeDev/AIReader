@@ -1,0 +1,206 @@
+import AVFoundation
+import Foundation
+import UIKit
+import Observation
+
+/// 管理 Fish Audio 语音合成的播放生命周期。文本只在生成中被发送，不写入日志或缓存。
+@MainActor
+@Observable
+final class SpeechReader: NSObject, AVAudioPlayerDelegate {
+    enum State: Equatable {
+        case idle
+        case loading
+        case playing
+        case paused
+        case failed(String)
+    }
+
+    var state: State = .idle
+    var currentSegment = 0
+    var totalSegments = 0
+    /// 当前朗读分段在原文本中的 UTF-16 起始位置，供阅读器同步翻页。
+    var currentLocation = 0
+    /// 本地播放速率（0.5–2.0）。免费模型不支持服务端语速，所以在 AVAudioPlayer 上调整。
+    var rate: Float = 1.0
+    /// 当前使用的语音 ID；设置页可改为自定义语音 ID。
+    var voice: String = FishAudioClient.defaultVoiceID {
+        didSet { guard oldValue != voice else { return } }
+    }
+
+    private var segments: [SpeechSegment] = []
+    private var player: AVAudioPlayer?
+    @ObservationIgnored private var prefetched: [Int: Data] = [:]
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private let client: FishAudioClient
+
+    override init() {
+        self.client = FishAudioClient()
+        super.init()
+    }
+
+    var isActive: Bool {
+        switch state {
+        case .loading, .playing, .paused: true
+        case .idle, .failed: false
+        }
+    }
+
+    var isPlaying: Bool { state == .playing }
+
+    /// 根据当前状态开始、暂停、继续或重新开始朗读。
+    func toggle(text: String) {
+        switch state {
+        case .playing:
+            pause()
+        case .paused:
+            resume()
+        case .loading:
+            stop()
+        case .idle, .failed:
+            start(text: text)
+        }
+    }
+
+    func start(text: String) {
+        stop()
+        UIApplication.shared.isIdleTimerDisabled = true
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            state = .failed("没有可朗读的内容。")
+            return
+        }
+        guard let key = SpeechKeychain.load(), !key.isEmpty else {
+            state = .failed(FishAudioError.missingKey.localizedDescription)
+            return
+        }
+        segments = SpeechSegmenter.details(of: text)
+        totalSegments = segments.count
+        currentSegment = 0
+        currentLocation = 0
+        configureAudioSession()
+        loadTask = Task { [weak self] in
+            await self?.playSegment(0, apiKey: key)
+        }
+    }
+
+    func pause() {
+        guard state == .playing, let player else { return }
+        player.pause()
+        state = .paused
+    }
+
+    func resume() {
+        guard state == .paused, let player else { return }
+        player.rate = rate
+        player.play()
+        state = .playing
+    }
+
+    /// 播放中调整语速，立即生效。
+    func updateRate(_ newRate: Float) {
+        let clamped = min(max(newRate, 0.5), 2.0)
+        rate = clamped
+        player?.enableRate = true
+        player?.rate = clamped
+    }
+
+    func stop() {
+        UIApplication.shared.isIdleTimerDisabled = false
+        loadTask?.cancel()
+        loadTask = nil
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        player?.stop()
+        player = nil
+        prefetched.removeAll()
+        state = .idle
+        currentSegment = 0
+        totalSegments = 0
+        currentLocation = 0
+        segments = []
+    }
+
+    private func playSegment(_ index: Int, apiKey: String) async {
+        guard !Task.isCancelled, index >= 0, index < segments.count else {
+            if !Task.isCancelled { state = .idle }
+            return
+        }
+        state = .loading
+        currentSegment = index
+        currentLocation = segments[index].location
+        do {
+            let data: Data
+            if let cached = prefetched.removeValue(forKey: index) {
+                data = cached
+            } else {
+                data = try await client.synthesize(
+                    text: segments[index].text,
+                    apiKey: apiKey,
+                    voiceID: voice,
+                    model: FishAudioClient.defaultModel
+                )
+            }
+            guard !Task.isCancelled else { return }
+            let next = try AVAudioPlayer(data: data)
+            next.delegate = self
+            next.enableRate = true
+            next.rate = rate
+            next.prepareToPlay()
+            player?.stop()
+            player = next
+            next.play()
+            state = .playing
+            prefetch(after: index, apiKey: apiKey)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled else { return }
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    private func configureAudioSession() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try session.setActive(true)
+        } catch {
+            // 播放器仍可尝试播放；无法激活音频会话时由 AVAudioPlayer 给出反馈。
+        }
+    }
+
+    /// 播放当前段的同时预取下一段，减少段间等待。
+    private func prefetch(after index: Int, apiKey: String) {
+        let next = index + 1
+        guard next < segments.count, prefetched[next] == nil else { return }
+        let text = segments[next].text
+        let client = self.client
+        let voice = self.voice
+        prefetchTask?.cancel()
+        prefetchTask = Task { [weak self] in
+            do {
+                let data = try await client.synthesize(text: text, apiKey: apiKey, voiceID: voice, model: FishAudioClient.defaultModel)
+                guard !Task.isCancelled else { return }
+                self?.prefetched[next] = data
+            } catch {
+                // 预取失败不中断播放；播放到下一段时再按需请求。
+            }
+        }
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor [weak self] in
+            guard let self, self.player === player else { return }
+            let next = self.currentSegment + 1
+            guard next < self.segments.count, let key = SpeechKeychain.load() else {
+                self.state = .idle
+                self.currentSegment = 0
+                return
+            }
+            self.loadTask = Task { [weak self] in
+                await self?.playSegment(next, apiKey: key)
+            }
+        }
+    }
+}

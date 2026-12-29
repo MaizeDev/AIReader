@@ -20,6 +20,10 @@ struct PDFReader: View {
     }
     @State private var saveFailed = false
     @State private var pageIndex = 0
+    @State private var speech = SpeechReader()
+    @State private var confirmsSpeechConsent = false
+    @AppStorage("speech.rate") private var speechRate = 1.0
+    @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
     var body: some View {
         PDFPages(document: document, book: book, controls: controls, markup: markup, editing: markup.isEditing,
@@ -132,6 +136,13 @@ struct PDFReader: View {
                     Button("搜索", systemImage: "magnifyingglass") {
                         sheet = .search
                     }
+                    Button("朗读当前页", systemImage: speechIcon) {
+                        if speech.state == .idle {
+                            confirmsSpeechConsent = true
+                        } else if let text = document.page(at: pageIndex)?.string {
+                            speech.toggle(text: text)
+                        }
+                    }
                     let saved = book.hasBookmark(at: pageIndex)
                     Button(saved ? "取消收藏" : "收藏当前页", systemImage: saved ? "bookmark.fill" : "bookmark") {
                         let previous = book.pdfBookmarks
@@ -149,6 +160,39 @@ struct PDFReader: View {
             .labelStyle(.iconOnly)
             .font(.title3.weight(.medium))
         }
+        .alert("朗读失败", isPresented: speechFailure) {
+            Button("好", role: .cancel) {}
+        } message: {
+            if case .failed(let message) = speech.state { Text(message) }
+        }
+        .confirmationDialog("使用 Fish Audio 朗读", isPresented: $confirmsSpeechConsent, titleVisibility: .visible) {
+            Button("同意并开始朗读") {
+                if let text = document.page(at: pageIndex)?.string {
+                    speech.updateRate(Float(speechRate))
+                    speech.voice = speechVoice
+                    speech.start(text: text)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("当前页文字会发送到 Fish Audio 进行语音合成。API Key 只保存在本机钥匙串。")
+        }
+    }
+
+    private var speechIcon: String {
+        switch speech.state {
+        case .playing: "speaker.wave.2.fill"
+        case .loading: "hourglass"
+        case .paused: "speaker.slash"
+        case .idle, .failed: "speaker.wave.2"
+        }
+    }
+
+    private var speechFailure: Binding<Bool> {
+        Binding(
+            get: { if case .failed = speech.state { true } else { false } },
+            set: { if !$0 { if case .failed = speech.state { speech.state = .idle } } }
+        )
     }
 }
 

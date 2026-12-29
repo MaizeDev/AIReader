@@ -51,6 +51,14 @@ struct ReadiumPublicationService {
             coverJPEG: coverJPEG ?? nil
         )
     }
+
+    /// 提取 EPUB 的纯文本供朗读使用；只读取本地内容，不写入磁盘。
+    @concurrent func extractText(at fileURL: URL) async -> String? {
+        guard let publication = try? await openEPUB(at: fileURL),
+              let content = publication.content(from: nil) else { return nil }
+        let text = await content.text(separator: "\n")
+        return text?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
 struct EPUBImportMetadata: Sendable {

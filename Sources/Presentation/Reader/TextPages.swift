@@ -41,6 +41,9 @@ struct TextPages: View {
     let fontSize: CGFloat
     let onTap: () -> Void
     let onPosition: (ReaderPosition) -> Void
+    /// 朗读位置跟随：朗读到该 UTF-16 偏移时自动翻到对应页。nil 表示未在朗读。
+    var speechLocation: Int?
+    var followSpeech: Bool = true
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -83,6 +86,10 @@ struct TextPages: View {
             .onChange(of: [size.width, size.height, fontSize], initial: true) {
                 show(start: starts.last ?? 0, size: size)
             }
+            .onChange(of: speechLocation) { oldValue, newValue in
+                guard followSpeech, let location = newValue else { return }
+                follow(location, size: size)
+            }
         }
     }
 
@@ -106,5 +113,34 @@ struct TextPages: View {
         guard let next = TextPage(text: text, start: start, size: size, fontSize: fontSize) else { return }
         page = next
         onPosition(.page(starts.count, total: NSMaxRange(next.range) == text.length ? starts.count : nil))
+    }
+
+    /// 朗读到某段时，把当前页翻到包含该文本偏移的页。
+    private func follow(_ location: Int, size: CGSize) {
+        guard let current = page else { return }
+        if NSLocationInRange(location, current.range) { return }
+        if location >= NSMaxRange(current.range) {
+            isForward = true
+            var start = NSMaxRange(current.range)
+            while start < text.length,
+                  let next = TextPage(text: text, start: start, size: size, fontSize: fontSize) {
+                starts.append(start)
+                page = next
+                if NSLocationInRange(location, next.range) { break }
+                start = NSMaxRange(next.range)
+            }
+        } else {
+            while starts.count > 1, let last = starts.last, location < last {
+                starts.removeLast()
+                isForward = false
+            }
+            if let last = starts.last,
+               let target = TextPage(text: text, start: last, size: size, fontSize: fontSize) {
+                page = target
+            }
+        }
+        if let newPage = page {
+            onPosition(.page(starts.count, total: NSMaxRange(newPage.range) == text.length ? starts.count : nil))
+        }
     }
 }

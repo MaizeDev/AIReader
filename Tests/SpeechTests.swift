@@ -1,0 +1,169 @@
+import Foundation
+import XCTest
+
+@testable import AIReader
+
+final class SpeechTests: XCTestCase {
+    func testSegmentationKeepsAllCharactersAndSplitsSentences() {
+        let text = "第一句。第二句！\n\n第三句？"
+        let segments = SpeechSegmenter.segments(of: text, maxLength: 100)
+        XCTAssertEqual(segments, ["第一句。第二句！", "第三句？"])
+        XCTAssertEqual(segments.joined(), "第一句。第二句！第三句？")
+    }
+
+    func testSegmentationHardSplitsLongSentenceWithoutDroppingText() {
+        let text = String(repeating: "长", count: 25)
+        let segments = SpeechSegmenter.segments(of: text, maxLength: 10)
+        XCTAssertEqual(segments, [String(repeating: "长", count: 10), String(repeating: "长", count: 10), String(repeating: "长", count: 5)])
+    }
+
+    func testSegmentationSkipsWhitespaceOnlyText() {
+        XCTAssertEqual(SpeechSegmenter.segments(of: " \n\t "), [])
+    }
+
+    func testInspectKeyUsesAuthorizationAndParsesScopes() async throws {
+        let session = makeSession { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/apikey/self")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sk-test")
+            let body = #"{"key_type":"scoped","effective_scopes":["tts:write"]}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        let client = FishAudioClient(session: session)
+        let info = try await client.inspectKey("sk-test")
+        XCTAssertEqual(info.keyType, "scoped")
+        XCTAssertTrue(info.canSynthesize)
+    }
+
+    func testSynthesizeUsesFreeModelAndParsesAudio() async throws {
+        let session = makeSession { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/v1/tts")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sk-test")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "model"), "s3-pro-free")
+            let body = try XCTUnwrap(request.httpBody ?? bodyText(from: request.httpBodyStream))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            XCTAssertEqual(json["text"] as? String, "你好")
+            XCTAssertEqual(json["format"] as? String, "mp3")
+            XCTAssertEqual(json["reference_id"] as? String, FishAudioClient.defaultVoiceID)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data([1, 2, 3]))
+        }
+        let client = FishAudioClient(session: session)
+        let audio = try await client.synthesize(text: "你好", apiKey: "sk-test", voiceID: FishAudioClient.defaultVoiceID)
+        XCTAssertEqual(audio, Data([1, 2, 3]))
+    }
+
+    func testSynthesizeMapsErrorStatuses() async {
+        for (status, expected) in [(401, FishAudioError.invalidKey), (402, .insufficientCredit), (403, .missingScope), (429, .rateLimited)] {
+            let session = makeSession { request in
+                (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data())
+            }
+            let client = FishAudioClient(session: session)
+            do {
+                _ = try await client.synthesize(text: "你好", apiKey: "sk-test", voiceID: "voice")
+                XCTFail("HTTP \(status) 应抛出错误")
+            } catch let error as FishAudioError {
+                XCTAssertEqual(error, expected)
+            } catch {
+                XCTFail("意外错误：\(error)")
+            }
+        }
+    }
+
+    func testSynthesizeRetriesTransientNetworkFailure() async throws {
+        var attempts = 0
+        let session = makeSession { request in
+            attempts += 1
+            if attempts < 2 {
+                throw URLError(.timedOut)
+            }
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data([9]))
+        }
+        let client = FishAudioClient(session: session)
+        let audio = try await client.synthesize(text: "你好", apiKey: "sk-test", voiceID: "voice")
+        XCTAssertEqual(audio, Data([9]))
+        XCTAssertEqual(attempts, 2)
+    }
+
+    func testSynthesizeRetriesServerErrorThenFails() async {
+        var attempts = 0
+        let session = makeSession { request in
+            attempts += 1
+            return (HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        let client = FishAudioClient(session: session)
+        do {
+            _ = try await client.synthesize(text: "你好", apiKey: "sk-test", voiceID: "voice")
+            XCTFail("503 应抛出错误")
+        } catch let error as FishAudioError {
+            XCTAssertEqual(error, .server(503))
+        } catch {
+            XCTFail("意外错误：\(error)")
+        }
+        XCTAssertEqual(attempts, 3, "5xx 应重试 3 次后失败")
+    }
+
+    func testUnauthorizedIsNotRetried() async {
+        var attempts = 0
+        let session = makeSession { request in
+            attempts += 1
+            return (HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        let client = FishAudioClient(session: session)
+        do {
+            _ = try await client.synthesize(text: "你好", apiKey: "sk-test", voiceID: "voice")
+            XCTFail("401 应抛出错误")
+        } catch let error as FishAudioError {
+            XCTAssertEqual(error, .invalidKey)
+        } catch {
+            XCTFail("意外错误：\(error)")
+        }
+        XCTAssertEqual(attempts, 1, "401 不应重试")
+    }
+
+    private func makeSession(handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)) -> URLSession {
+        StubURLProtocol.handler = handler
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        return URLSession(configuration: config)
+    }
+
+}
+
+private func bodyText(from stream: InputStream?) -> Data? {
+    guard let stream else { return nil }
+    stream.open()
+    defer { stream.close() }
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while stream.hasBytesAvailable {
+        let read = stream.read(&buffer, maxLength: buffer.count)
+        if read <= 0 { break }
+        data.append(buffer, count: read)
+    }
+    return data.isEmpty ? nil : data
+}
+
+private final class StubURLProtocol: URLProtocol {
+    nonisolated(unsafe) static var handler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let handler = Self.handler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}

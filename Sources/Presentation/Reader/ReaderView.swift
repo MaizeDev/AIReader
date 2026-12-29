@@ -13,6 +13,12 @@ struct ReaderView: View {
     @State private var content: Content = .loading
     @State private var showsTools = true
     @State private var position: ReaderPosition?
+    @State private var speech = SpeechReader()
+    @State private var speechText = ""
+    @State private var confirmsSpeechConsent = false
+    @State private var loadsSpeechText = false
+    @AppStorage("speech.rate") private var speechRate = 1.0
+    @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
     private enum Content {
         case loading
@@ -33,6 +39,15 @@ struct ReaderView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsTools)
         .accessibilityAction(.escape) { dismiss() }
         .task { await open() }
+        .onDisappear { speech.stop() }
+        .onChange(of: speechRate) { speech.updateRate(Float(speechRate)) }
+        .onChange(of: speechVoice) { speech.voice = speechVoice }
+        .overlay(alignment: .bottomTrailing) {
+            if speechAvailable {
+                speechButton
+                    .padding(Spacing.md)
+            }
+        }
         .task(id: showsTools && position != nil && !voiceOver) {
             guard showsTools, position != nil, !voiceOver else { return }
             try? await Task.sleep(for: .seconds(3))
@@ -44,6 +59,11 @@ struct ReaderView: View {
     private var isPDF: Bool {
         if case .pdf = content { return true }
         return false
+    }
+
+    private var speechAvailable: Bool {
+        if case .epub = content { return true }
+        return !speechText.isEmpty
     }
 
     @ViewBuilder
@@ -60,7 +80,13 @@ struct ReaderView: View {
             EPUBPages(navigator: navigator, preferences: preferences, onTap: toggleTools, onPosition: updatePosition)
                 .padding(.horizontal, Spacing.sm)
         case .text(let text):
-            TextPages(text: text, fontSize: fontSize, onTap: toggleTools, onPosition: updatePosition)
+            TextPages(
+                text: text,
+                fontSize: fontSize,
+                onTap: toggleTools,
+                onPosition: updatePosition,
+                speechLocation: speech.isPlaying ? speech.currentLocation : nil
+            )
                 .padding(.horizontal, Spacing.xl)
                 .padding(.vertical, Spacing.xs)
         }
@@ -131,10 +157,14 @@ struct ReaderView: View {
                     publication: publication, initialLocation: start,
                     config: .init(preferences: preferences, preloadPreviousPositionCount: 1, preloadNextPositionCount: 2)
                 ))
+                // EPUB 文本按需提取，避免打开书籍时额外解包整本书。
+                loadsSpeechText = true
             case .pdf:
                 loaded = .pdf(try await ReaderFile.pdf(at: url))
             case .txt:
-                loaded = .text(try await ReaderFile.text(at: url))
+                let text = try await ReaderFile.text(at: url)
+                loaded = .text(text)
+                speechText = text as String
             }
             guard !Task.isCancelled else { return }
             content = loaded
@@ -142,6 +172,87 @@ struct ReaderView: View {
             guard !Task.isCancelled else { return }
             content = .failed
         }
+    }
+
+    private var speechButton: some View {
+        Button {
+            if speech.state == .idle && !loadsSpeechText {
+                confirmsSpeechConsent = true
+            } else {
+                speech.toggle(text: speechText)
+            }
+        } label: {
+            HStack(spacing: Spacing.xs) {
+                Image(systemName: speechIcon)
+                    .font(.title3.weight(.medium))
+                if speech.totalSegments > 1, speech.isActive {
+                    Text("\(speech.currentSegment + 1)/\(speech.totalSegments)")
+                        .font(.caption.monospacedDigit().weight(.medium))
+                }
+            }
+            .padding(.horizontal, Spacing.xs)
+            .frame(minWidth: Spacing.minimumTouch, minHeight: Spacing.minimumTouch)
+            .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(speechLabel)
+        .accessibilityValue(speech.totalSegments > 1 && speech.isActive ? "第 \(speech.currentSegment + 1) 段，共 \(speech.totalSegments) 段" : "")
+        .accessibilityHint("使用 Fish Audio 朗读本书")
+        .alert("朗读失败", isPresented: speechFailure) {
+            Button("好", role: .cancel) {}
+        } message: {
+            if case .failed(let message) = speech.state { Text(message) }
+        }
+        .confirmationDialog("使用 Fish Audio 朗读", isPresented: $confirmsSpeechConsent, titleVisibility: .visible) {
+            Button("同意并开始朗读") {
+                Task { await beginSpeech() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("书籍文字会发送到 Fish Audio 进行语音合成。API Key 只保存在本机钥匙串。")
+        }
+    }
+
+    private var speechIcon: String {
+        switch speech.state {
+        case .playing: "speaker.wave.2.fill"
+        case .loading: "hourglass"
+        case .paused: "speaker.slash"
+        case .idle, .failed: "speaker.wave.2"
+        }
+    }
+
+    private var speechLabel: String {
+        switch speech.state {
+        case .playing: "暂停朗读"
+        case .loading: "正在生成语音"
+        case .paused: "继续朗读"
+        case .idle: "朗读本书"
+        case .failed: "朗读失败"
+        }
+    }
+
+    private var speechFailure: Binding<Bool> {
+        Binding(
+            get: { if case .failed = speech.state { true } else { false } },
+            set: { if !$0 { if case .failed = speech.state { speech.state = .idle } } }
+        )
+    }
+
+    private func beginSpeech() async {
+        speech.updateRate(Float(speechRate))
+        speech.voice = speechVoice
+        guard let url = try? BookStorage.fileURL(named: book.storedFileName) else {
+            speech.state = .failed("找不到本机书籍文件。")
+            return
+        }
+        if book.format == .epub, loadsSpeechText, speechText.isEmpty {
+            speech.state = .loading
+            let text = await ReadiumPublicationService().extractText(at: url) ?? ""
+            speechText = text
+            loadsSpeechText = false
+        }
+        speech.start(text: speechText)
     }
 }
 

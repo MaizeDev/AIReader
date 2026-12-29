@@ -89,3 +89,77 @@
 - 新增笔迹插入/删除失败后续保存与其他待保存书籍变更的回归测试，并验证黑色页间分隔。
 - 验证：`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过；最新 `.xcresult` 确认 iPhone Air / iOS 27.2 共 51 项测试通过，0 失败、0 跳过。`git diff --check` 通过。
 - 遗留：iPhone 14 Pro 真机仍需检查页面占屏、长文滚动与手写笔盒体验。
+
+## 2026-12-28 · 整理开发文档
+
+- 在 `AGENTS.md` 增加文档结构约定；`README.md` 补齐书架管理与开发命令、汇总文档入口；`docs/README.md` 收缩为当前范围摘要与索引，去除与 README 的重复描述；`docs/workflow/PROGRESS.md` 修正日期、悬空引用与验证结论。
+- 仅保留当前有效说明，不再在新文档中记录旧阶段文档与脚本状态。
+- 验证：检查所有文档相对 Markdown 链接目标与本地文档引用，无失效链接；`git diff --check` 通过。本次仅改动文档，未运行 `./scripts/verify.sh`，最近一次构建与测试结果沿用 2026-12-25 记录。
+- 遗留：iPhone 14 Pro 真机视觉、手写体验、SwiftData 旧库迁移仍待验收。
+
+## 2026-12-29 · 接入 Fish Audio 朗读
+
+- 新增 `FishAudioClient`：调用 `GET /apikey/self` 检查 Key 类型与 scope，调用 `POST /v1/tts` 生成 MP3；默认使用免费模型 `s3-pro-free`，错误分为缺少 Key、无效 Key、额度不足、缺少 `tts:write`、限流、服务错误和空音频。
+- 新增 `SpeechKeychain` 使用系统钥匙串保存 API Key；`SpeechSegmenter` 按句子和长度切分长文本；`SpeechReader` 管理加载、播放、暂停、继续与分段续播。
+- 设置页改为 Fish Audio Scoped API Key 配置与连接测试；EPUB/TXT 阅读器增加整本书朗读按钮，PDF 阅读器增加当前页朗读按钮。
+- 实测 Scoped Key（含 `tts:write`）与 Classic Key 均可用 `s3-pro-free` 成功返回 MP3；App 默认使用 Scoped Key。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 57 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：需在真机验收实际音频播放、后台播放、长文本分段体验及 Keychain 持久化；朗读位置跟随和句子高亮尚未实现。
+
+## 2026-12-29 · 朗读体验打磨
+
+- EPUB 打开时不再同步提取整本书文本，改为首次点「朗读」并确认后再按需提取，缩短开书时间。
+- 离开阅读页（返回书架或切换书籍）时自动停止朗读并释放音频会话。
+- 朗读按钮的可用性改为按内容判断：EPUB 就绪即可见，TXT/PDF 在文本可用后可见。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 57 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机朗读体验、后台播放与长文本分段续播仍待验收。
+
+## 2026-12-29 · 朗读段落进度显示
+
+- 朗读激活且分段多于一段时，朗读按钮显示「当前段/总段数」胶囊样式进度；VoiceOver 同步播报当前段与总段数。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 57 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机朗读体验、后台播放与长文本分段续播仍待验收。
+
+## 2026-12-29 · 朗读下一段预取
+
+- `SpeechReader` 播完当前段后直接开始下一段的同时，后台预取下一段音频；播放到下一段时优先使用预取结果，减少段间等待。
+- 预取任务在停止朗读、切换书籍或离开页面时取消并清空缓存；预取失败不打断当前播放，播放到该段时再按需请求。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 57 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机朗读体验、后台播放与长文本分段续播仍待验收。
+
+## 2026-12-29 · 朗读语速调节
+
+- 设置页新增「朗读语速」滑杆（0.5x–2.0x，步进 0.1，`@AppStorage("speech.rate")` 持久化）。
+- `SpeechReader.updateRate` 在 `AVAudioPlayer` 上实时调整播放速率（免费模型不支持服务端 speed），播放中即时生效；阅读器进入时读取已保存语速。
+- 说明：本地变速不变更 Fish Audio 请求参数，不影响免费模型额度。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 57 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机朗读体验、后台播放与长文本分段续播仍待验收。
+
+## 2026-12-29 · TXT 朗读翻页跟随
+
+- `SpeechSegmenter` 返回带 UTF-16 原文偏移的分段，段落与句边界保持完整；`SpeechReader.currentLocation` 暴露当前段位置。
+- `TextPages` 新增 `speechLocation` / `followSpeech`，朗读播放到某段时自动翻到对应页，支持向前推进与历史栈回退；用户手动翻页不干扰后续跟随。
+- `ReaderView` 在 TXT 阅读页接入跟随，朗读位置与书页位置同步。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 57 项测试通过，0 失败、0 跳过；`git diff --check` 通过；Swift 6 无弃用警告。
+- 遗留：真机朗读体验、后台播放与长文本分段续播仍待验收。
+
+## 2026-12-29 · 朗读请求自动重试
+
+- `FishAudioClient` 对 `POST /v1/tts` 增加有限自动重试（最多 3 次）：网络超时等瞬时故障、HTTP 5xx 与 429 限流会再试，退避 0.5s / 1s；401、402、403、400 等客户端错误直接抛出，不重试。
+- 新增 3 个单元测试：瞬时网络失败自动恢复、5xx 重试用尽后抛错、401 不重试。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 60 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机朗读体验、后台播放与长文本分段续播仍待验收。
+
+## 2026-12-29 · 朗读音色选择
+
+- `SpeechReader` 将固定的语音 ID 改为可变属性 `voice`，朗读与下一段预取均使用当前值调用 `POST /v1/tts`。
+- 设置页新增「语音」输入框，可填写 Fish Audio 语音模型 ID（留空使用默认）；通过 `@AppStorage("speech.voice")` 持久化，朗读开始时读取并立即生效。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 60 项测试通过，0 失败、0 跳过；无编译警告；`git diff --check` 通过。
+- 遗留：真机朗读体验、后台播放与长文本分段续播仍待验收。
+
+## 2026-12-29 · 朗读时保持屏幕常亮
+
+- `SpeechReader.start` 设置 `UIApplication.shared.isIdleTimerDisabled = true`，朗读播放期间屏幕不自动熄灭；`stop` 恢复为 `false`。
+- 离开阅读页、暂停或切换书籍时通过既有 `stop()` 自动恢复系统默认锁屏行为。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 60 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机朗读体验、后台播放与长文本分段续播仍待验收。

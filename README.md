@@ -2,8 +2,8 @@
 
 AIReader 当前功能：
 
-- 书架：读取设备本地书籍列表，添加 EPUB、PDF、TXT 文件并显示封面、标题和作者。长按可选择或确认移除单本书。
-- 阅读：EPUB、TXT 采用横向翻页。PDF 以页面宽度连续纵向滚动，显示悬浮工具栏和页码，可浏览页面缩略图及内置章节目录、搜索 PDF 文字层、收藏页面，并用 PencilKit 系统笔盒手写标注。
+- 书架：读取设备本地书籍列表，添加 EPUB、PDF、TXT 文件并显示封面、标题和作者。支持网格/列表切换、排序、多选、拖拽排序和确认移除单本或批量书籍。
+- 阅读：EPUB、TXT 采用横向翻页；PDF 以页面宽度连续纵向滚动，显示悬浮工具栏和页码，可浏览页面缩略图及内置章节目录、搜索 PDF 文字层、收藏页面，并用 PencilKit 系统笔盒手写标注。
 - 笔记：保留底部导航入口。PDF 手写笔迹可按页查看，独立笔记功能待后续设计。
 - 设置：保留底部导航入口，功能待后续单独设计。
 - 搜索：搜索书架中的书名和作者，只展示结果，不进入正文。PDF 阅读器内另有文档文字搜索。
@@ -12,11 +12,20 @@ PDF 页面收藏和手写笔迹保存在 AIReader 的本机书籍数据中。笔
 
 ## 开发
 
-工程由 `project.yml` 通过 XcodeGen 生成：
+工程由 `project.yml` 通过 XcodeGen 生成，当前要求 iOS 26.1+、Swift 6、Xcode 27.2，以 Readium 3.11.1 作为唯一外部 Package 依赖：
 
 ```sh
 xcodegen generate
 ./scripts/verify.sh
 ```
 
+`./scripts/verify.sh` 会复用现有兼容模拟器（可用 `SIMULATOR_UDID` 指定）构建并运行单元测试。向模拟器批量导入本地样书可使用 `scripts/import_simulator_books.sh`（默认读取 `/Users/Shared/books`，支持 `AI_READER_BOOKS_DIR` 与 `SIMULATOR_UDID`）。
+
 书籍和封面默认保存在设备本地的 Application Support/Books 目录。
+
+## 开发文档
+
+- [开发规则](AGENTS.md)：开工顺序、交付与实现约束。
+- [当前产品范围与文档索引](docs/README.md)：范围边界与文档维护约定。
+- [当前进度](docs/workflow/PROGRESS.md)：已实现状态、验证结果与待验收项。
+- [工作日志](docs/workflow/LOG.md)：按日期记录的改动与验证证据。
