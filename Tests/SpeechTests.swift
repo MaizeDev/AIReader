@@ -4,6 +4,7 @@ import XCTest
 @testable import AIReader
 
 final class SpeechTests: XCTestCase {
+    @MainActor
     func testProgressSaveLoadAndClear() {
         let bookId = UUID()
         defer { SpeechProgress.clear(for: bookId) }
@@ -32,6 +33,7 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(speech.voice, "custom-voice-id")
     }
 
+    @MainActor
     func testRestartAndClearProgressResetBookmark() {
         let bookId = UUID()
         defer { SpeechProgress.clear(for: bookId) }
