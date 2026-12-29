@@ -16,6 +16,7 @@ struct ReaderView: View {
     @State private var speech = SpeechReader()
     @State private var speechText = ""
     @State private var confirmsSpeechConsent = false
+    @State private var showsMissingKeyAlert = false
     @State private var loadsSpeechText = false
     @State private var epubAnchors: [EPUBSpeechAnchor] = []
     @State private var lastEPUBAnchorOffset: Int?
@@ -226,7 +227,12 @@ struct ReaderView: View {
     private var speechButton: some View {
         Button {
             if speech.state == .idle {
-                confirmsSpeechConsent = true
+                if SpeechKeychain.load() == nil {
+                    // 没有 API Key：直接提示去设置，而不是先同意再失败。
+                    showsMissingKeyAlert = true
+                } else {
+                    confirmsSpeechConsent = true
+                }
             } else {
                 speech.toggle(text: speechText, bookId: book.id)
             }
@@ -266,6 +272,15 @@ struct ReaderView: View {
             Button("好", role: .cancel) {}
         } message: {
             if case .failed(let message) = speech.state { Text(message) }
+        }
+        .alert("还没有填写朗读 API Key", isPresented: $showsMissingKeyAlert) {
+            Button("前往设置") {
+                AppRouter.shared.selectedTab = .settings
+                dismiss()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("朗读需要 Fish Audio API Key。前往「设置」填写并测试后，回到这本书再点朗读即可。")
         }
         .confirmationDialog("使用 Fish Audio 朗读", isPresented: $confirmsSpeechConsent, titleVisibility: .visible) {
             Button("同意并开始朗读") {
