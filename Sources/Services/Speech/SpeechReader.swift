@@ -22,9 +22,11 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     var currentLocation = 0
     /// 本地播放速率（0.5–2.0）。免费模型不支持服务端语速，所以在 AVAudioPlayer 上调整。
     var rate: Float = 1.0
-    /// 当前使用的语音 ID；设置页可改为自定义语音 ID。
-    var voice: String = FishAudioClient.defaultVoiceID {
-        didSet { guard oldValue != voice else { return } }
+    /// 当前使用的语音 ID；设置页可改为自定义语音 ID。留空则回退默认音色。
+    private var configuredVoice: String = FishAudioClient.defaultVoiceID
+    var voice: String {
+        get { configuredVoice.isEmpty ? FishAudioClient.defaultVoiceID : configuredVoice }
+        set { configuredVoice = newValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
     private var segments: [SpeechSegment] = []

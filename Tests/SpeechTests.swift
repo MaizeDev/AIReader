@@ -23,6 +23,15 @@ final class SpeechTests: XCTestCase {
         XCTAssertNil(speech.segmentIndex(containing: 100))
     }
 
+    @MainActor
+    func testVoiceFallsBackToDefaultWhenBlank() {
+        let speech = SpeechReader()
+        speech.voice = "   "
+        XCTAssertEqual(speech.voice, FishAudioClient.defaultVoiceID)
+        speech.voice = "  custom-voice-id  "
+        XCTAssertEqual(speech.voice, "custom-voice-id")
+    }
+
     func testRestartAndClearProgressResetBookmark() {
         let bookId = UUID()
         defer { SpeechProgress.clear(for: bookId) }
