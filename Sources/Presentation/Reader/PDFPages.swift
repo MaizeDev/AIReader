@@ -198,6 +198,12 @@ struct PDFReader: View {
             .font(.title3.weight(.medium))
         }
         .alert("朗读失败", isPresented: speechFailure) {
+            if speechFailureNeedsSettings {
+                Button("前往设置") {
+                    AppRouter.shared.selectedTab = .settings
+                    dismiss()
+                }
+            }
             Button("好", role: .cancel) {}
         } message: {
             if case .failed(let message) = speech.state { Text(message) }
@@ -240,6 +246,11 @@ struct PDFReader: View {
             get: { if case .failed = speech.state { true } else { false } },
             set: { if !$0 { if case .failed = speech.state { speech.state = .idle } } }
         )
+    }
+
+    private var speechFailureNeedsSettings: Bool {
+        guard case .failed(let message) = speech.state else { return false }
+        return message.contains("API Key") || message.contains("Key") || message.contains("tts:write") || message.contains("额度")
     }
 }
 

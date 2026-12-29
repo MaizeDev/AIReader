@@ -257,6 +257,12 @@ struct ReaderView: View {
             }
         }
         .alert("朗读失败", isPresented: speechFailure) {
+            if speechFailureNeedsSettings {
+                Button("前往设置") {
+                    AppRouter.shared.selectedTab = .settings
+                    dismiss()
+                }
+            }
             Button("好", role: .cancel) {}
         } message: {
             if case .failed(let message) = speech.state { Text(message) }
@@ -295,6 +301,12 @@ struct ReaderView: View {
             get: { if case .failed = speech.state { true } else { false } },
             set: { if !$0 { if case .failed = speech.state { speech.state = .idle } } }
         )
+    }
+
+    /// 失败是否与 API Key 配置有关（无 Key、Key 失效、缺权限、额度不足），是则提供「前往设置」。
+    private var speechFailureNeedsSettings: Bool {
+        guard case .failed(let message) = speech.state else { return false }
+        return message.contains("API Key") || message.contains("Key") || message.contains("tts:write") || message.contains("额度")
     }
 
     private func beginSpeech() async {

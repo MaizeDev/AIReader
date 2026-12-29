@@ -22,6 +22,8 @@ struct LibraryView: View {
     @State private var importReport: ImportReport?
     @State private var importError: String?
     @State private var errorTitle: String = "操作失败"
+    /// 移除书籍后的短暂反馈文案，自动消失。
+    @State private var removalNotice: String?
 
     private let columns = [
         GridItem(
@@ -94,7 +96,22 @@ struct LibraryView: View {
                         .background(Palette.canvas, in: Capsule())
                         .shadow(color: Palette.coverShadow, radius: 12, x: 0, y: 4)
                         .padding(.bottom, Spacing.lg)
+                } else if let removalNotice {
+                    Text(removalNotice)
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, Spacing.md)
+                        .padding(.vertical, Spacing.sm)
+                        .background(Palette.canvas, in: Capsule())
+                        .shadow(color: Palette.coverShadow, radius: 12, x: 0, y: 4)
+                        .padding(.bottom, Spacing.lg)
+                        .accessibilityAddTraits(.isStaticText)
                 }
+            }
+            .task(id: removalNotice) {
+                guard removalNotice != nil else { return }
+                try? await Task.sleep(for: .seconds(2.4))
+                guard !Task.isCancelled else { return }
+                removalNotice = nil
             }
             .navigationDestination(item: $readingBook) { book in
                 if reduceMotion {
@@ -508,6 +525,10 @@ struct LibraryView: View {
             }
             finishSelection()
             pendingRemoval = []
+            // 移除成功后给出明确反馈（失败路径另有错误弹窗）。
+            removalNotice = targets.count == 1
+                ? "已移除《\(targets[0].displayTitle)》"
+                : "已移除 \(targets.count) 本书"
             if !failures.isEmpty {
                 errorTitle = "删除本地文件"
                 importError = "书籍已从书架移除，但有 \(failures.count) 个本地文件未能删除。残留文件将在下次启动时自动清理。"

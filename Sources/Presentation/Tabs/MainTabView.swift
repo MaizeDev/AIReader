@@ -4,7 +4,7 @@ import SwiftUI
 /// App 的基础框架。书架负责书籍列表和导入，其余 Tab 先保留独立入口。
 struct MainTabView: View {
     @Environment(\.modelContext) private var modelContext
-    @State private var selectedTab: AppTab = .shelf
+    @State private var router = AppRouter.shared
     @State private var didCheckSimulatorImport = false
 
     var body: some View {
@@ -57,7 +57,7 @@ struct MainTabView: View {
     }
 
     private func tabView(searchRole: TabRole) -> some View {
-        TabView(selection: $selectedTab) {
+        TabView(selection: Binding(get: { router.selectedTab }, set: { router.selectedTab = $0 })) {
             Tab("书架", systemImage: "books.vertical", value: .shelf) {
                 LibraryView()
                     .tint(Palette.accent)
