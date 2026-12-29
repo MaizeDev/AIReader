@@ -105,7 +105,6 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     func start(text: String, bookId: UUID? = nil) {
         stop(saved: true)
-        self.bookId = bookId
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             state = .failed("没有可朗读的内容。")
@@ -115,6 +114,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             state = .failed(FishAudioError.missingKey.localizedDescription)
             return
         }
+        self.bookId = bookId
         UIApplication.shared.isIdleTimerDisabled = true
         segments = SpeechSegmenter.details(of: text)
         totalSegments = segments.count

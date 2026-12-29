@@ -283,3 +283,9 @@
 - `SpeechReader.stop(saved:)` 仅在本轮确实开始过朗读（`totalSegments > 0`）时才写入进度；未读先退出或直接返回书架不再把 `segment: 0` 写回并覆盖用户原有断点。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
 - 遗留：真机验收待完成。
+
+## 2026-12-29 · 校验通过后才绑定当前书籍
+
+- `SpeechReader.start` 的 `self.bookId = bookId` 移到文本与 API Key 校验通过之后，校验失败时不会把当前书籍绑定状态改掉。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机验收待完成。
