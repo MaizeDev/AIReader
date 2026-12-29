@@ -30,6 +30,7 @@ struct PDFReader: View {
         if let saved = ReadingProgress.load(for: book.id)?.page,
            saved >= 0, saved < document.pageCount {
             self.initialPage = saved
+            _pageIndex = State(initialValue: saved)
         } else {
             self.initialPage = nil
         }

@@ -163,7 +163,11 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
     /// 持久化全部待保存变更；成功后清空回滚快照。
     /// 失败时把每个待保存页面恢复到最近一次成功保存的状态（含画布），并置 saveFailed。
     private func save() -> Bool {
-        guard let book, let context = book.modelContext else { return false }
+        guard let book, let context = book.modelContext else {
+            // 上下文不可用（书籍记录已被移除）时不能静默丢弃未保存的笔迹。
+            saveFailed = true
+            return false
+        }
         do {
             if let saveContext {
                 try saveContext(context)

@@ -17,18 +17,24 @@ enum ReadingProgress {
         "reading.progress.\(bookId.uuidString)"
     }
 
+    /// 上次写入的记录，用于去重：连续翻页时相同记录不重复写盘。
+    private static var lastSaved: [UUID: Record] = [:]
+
     static func load(for bookId: UUID) -> Record? {
         guard let data = UserDefaults.standard.data(forKey: key(for: bookId)) else { return nil }
         return try? JSONDecoder().decode(Record.self, from: data)
     }
 
     static func save(_ record: Record, for bookId: UUID) {
+        if lastSaved[bookId] == record { return }
+        lastSaved[bookId] = record
         if let data = try? JSONEncoder().encode(record) {
             UserDefaults.standard.set(data, forKey: key(for: bookId))
         }
     }
 
     static func clear(for bookId: UUID) {
+        lastSaved.removeValue(forKey: bookId)
         UserDefaults.standard.removeObject(forKey: key(for: bookId))
     }
 }

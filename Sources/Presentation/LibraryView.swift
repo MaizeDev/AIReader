@@ -495,7 +495,6 @@ struct LibraryView: View {
 
         for book in targets {
             modelContext.delete(book)
-            SpeechProgress.clear(for: book.id)
         }
         do {
             try modelContext.save()
@@ -504,6 +503,11 @@ struct LibraryView: View {
             errorTitle = "移除书籍"
             importError = error.localizedDescription
             return
+        }
+        // 仅在删除真正落盘后再清理进度；保存失败回滚时保留书籍的阅读与朗读进度。
+        for book in targets {
+            SpeechProgress.clear(for: book.id)
+            ReadingProgress.clear(for: book.id)
         }
 
         do {
