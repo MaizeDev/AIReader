@@ -44,6 +44,39 @@ final class ReaderTests: XCTestCase {
         } catch CocoaError.fileReadInapplicableStringEncoding {}
     }
 
+    func testUTF8ChineseTextWithoutWhitespaceDecodesCorrectly() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let text = "一本书第一章正文没有任何空白字符"
+        try XCTUnwrap(text.data(using: .utf8)).write(to: url)
+        let decoded = try await ReaderFile.text(at: url)
+        XCTAssertEqual(decoded as String, text)
+    }
+
+    func testGB18030EncodedChineseTextDecodesCorrectly() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let gb18030Raw = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
+        let gb18030 = String.Encoding(rawValue: gb18030Raw)
+        let text = "一本书"
+        try XCTUnwrap(text.data(using: gb18030)).write(to: url)
+        let decoded = try await ReaderFile.text(at: url)
+        XCTAssertEqual(decoded as String, text)
+    }
+
+    func testGB18030BytesThatLookLikeValidUTF8DecodeAsChinese() async throws {
+        // “为一”的 GB18030 字节 ce aa d2 bb 恰为合法 UTF-8，旧逻辑会误按 UTF-8
+        // 解成“Ϊһ”并直接返回，不再回退到 GB18030。
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let gb18030Raw = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
+        let gb18030 = String.Encoding(rawValue: gb18030Raw)
+        let text = "为一"
+        try XCTUnwrap(text.data(using: gb18030)).write(to: url)
+        let decoded = try await ReaderFile.text(at: url)
+        XCTAssertEqual(decoded as String, text)
+    }
+
     func testPDFPageCountAndInvalidFile() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).pdf")
         defer { try? FileManager.default.removeItem(at: url) }
