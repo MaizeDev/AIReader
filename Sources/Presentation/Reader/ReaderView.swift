@@ -127,6 +127,7 @@ struct ReaderView: View {
                 .font(isTop ? .subheadline.weight(.medium) : .body.monospacedDigit().weight(.medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .padding(.horizontal, Spacing.minimumTouch + Spacing.sm)
                 .frame(maxWidth: .infinity, minHeight: Spacing.minimumTouch)
                 .contentShape(Rectangle())

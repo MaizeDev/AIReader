@@ -22,12 +22,14 @@ struct BookShelfItem: View {
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .multilineTextAlignment(.leading)
+                .minimumScaleFactor(0.8)
             if !metadata.author.isEmpty {
                 Text(metadata.author)
                     .font(Typography.shelfAuthor)
                     .foregroundStyle(Palette.secondaryInk)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .minimumScaleFactor(0.8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)

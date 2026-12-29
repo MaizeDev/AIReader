@@ -267,15 +267,18 @@ struct LibraryView: View {
                     .font(Typography.shelfTitle)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                 if !book.displayAuthor.isEmpty {
                     Text(book.displayAuthor)
                         .font(Typography.shelfAuthor)
                         .foregroundStyle(Palette.secondaryInk)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 Text(book.format.displayName)
                     .font(Typography.detailBody)
                     .foregroundStyle(Palette.secondaryInk)
+                    .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if isSelecting {
