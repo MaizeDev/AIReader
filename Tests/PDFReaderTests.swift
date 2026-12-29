@@ -69,6 +69,39 @@ final class PDFReaderTests: XCTestCase {
         XCTAssertFalse(restored.hasBookmark(at: 4))
     }
 
+    private func inkDrawing() -> PKDrawing {
+        let points = [10, 20].map { x in
+            PKStrokePoint(location: CGPoint(x: x, y: 10), timeOffset: Double(x) / 100,
+                          size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1)
+        }
+        let stroke = PKStroke(ink: PKInk(.pen, color: .systemBlue),
+                              path: PKStrokePath(controlPoints: points, creationDate: .now))
+        return PKDrawing(strokes: [stroke])
+    }
+
+    func testDeletingEmptyStrokeRemovesInkFromBookRelationship() throws {
+        let container = try ModelContainer(for: Book.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let book = Book(title: "样书", format: .pdf, storedFileName: "sample.pdf")
+        context.insert(book)
+        let pdf = try document()
+        let page = try XCTUnwrap(pdf.page(at: 0))
+        let view = ContinuousPDFView()
+        let markup = PDFMarkup()
+        markup.attach(to: view, book: book)
+        let overlay = try XCTUnwrap(markup.pdfView(view, overlayViewFor: page) as? PDFInkOverlay)
+        let drawing = inkDrawing()
+        overlay.setDrawing(drawing)
+        let ink = PDFInk(pageIndex: 0, data: drawing.dataRepresentation())
+        book.pdfInk.append(ink)
+        try context.save()
+
+        overlay.canvas.drawing = PKDrawing()
+        markup.canvasViewDrawingDidChange(overlay.canvas)
+
+        XCTAssertTrue(book.pdfInk.isEmpty, "空笔迹删除后关系数组中不应残留模型")
+    }
+
     func testSearchReturnsSelectableRangeOnMatchingPage() async throws {
         let pdf = try document()
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).pdf")

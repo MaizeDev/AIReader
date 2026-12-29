@@ -111,7 +111,10 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
         let previousData = existingInk?.data
         var insertedInk: PDFInk?
         if drawing.strokes.isEmpty {
-            if let existingInk { context.delete(existingInk) }
+            if let existingInk {
+                context.delete(existingInk)
+                book.pdfInk.removeAll { $0 === existingInk }
+            }
         } else if let existingInk {
             existingInk.data = drawing.dataRepresentation()
         } else {

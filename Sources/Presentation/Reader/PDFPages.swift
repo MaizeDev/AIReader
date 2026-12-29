@@ -251,6 +251,8 @@ final class ContinuousPDFView: PDFView {
         for case let scroll as UIScrollView in subviews {
             scroll.showsHorizontalScrollIndicator = false
             scroll.showsVerticalScrollIndicator = false
+            // 布局中重建的 scrollView 会重置手势，按当前标注模式重设单/双指滚动。
+            scroll.panGestureRecognizer.minimumNumberOfTouches = self.isInMarkupMode ? 2 : 1
         }
     }
 }
@@ -285,11 +287,9 @@ private struct PDFPages: UIViewRepresentable {
     func updateUIView(_ view: ContinuousPDFView, context: Context) {
         let previous = context.coordinator.parent
         context.coordinator.parent = self
-        if view.isInMarkupMode != editing {
-            view.isInMarkupMode = editing
-            for case let scroll as UIScrollView in view.subviews {
-                scroll.panGestureRecognizer.minimumNumberOfTouches = editing ? 2 : 1
-            }
+        view.isInMarkupMode = editing
+        for case let scroll as UIScrollView in view.subviews {
+            scroll.panGestureRecognizer.minimumNumberOfTouches = editing ? 2 : 1
         }
         if previous.showPalette != showPalette { markup.updatePalette(visible: showPalette) }
     }
