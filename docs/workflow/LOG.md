@@ -233,3 +233,9 @@
 - 新增语音回退单元测试，测试总数 67。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
 - 遗留：真机验收待完成。
+
+## 2026-12-29 · 暂停时恢复系统锁屏
+
+- 朗读暂停时恢复系统自动锁屏（`isIdleTimerDisabled = false`），继续播放时再禁止锁屏；此前只在停止朗读时恢复，暂停期间屏幕常亮浪费电量。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
+- 遗留：真机锁屏行为待验收。

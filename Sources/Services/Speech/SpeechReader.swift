@@ -136,11 +136,13 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     func pause() {
         guard state == .playing, let player else { return }
         player.pause()
+        UIApplication.shared.isIdleTimerDisabled = false
         state = .paused
     }
 
     func resume() {
         guard state == .paused, let player else { return }
+        UIApplication.shared.isIdleTimerDisabled = true
         player.rate = rate
         player.play()
         state = .playing
