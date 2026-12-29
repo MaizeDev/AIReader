@@ -19,6 +19,7 @@ struct ReaderView: View {
     @State private var loadsSpeechText = false
     @State private var epubAnchors: [EPUBSpeechAnchor] = []
     @State private var lastEPUBAnchorOffset: Int?
+    @State private var epubFollowTask: Task<Void, Never>?
     @AppStorage("speech.rate") private var speechRate = 1.0
     @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
@@ -41,7 +42,11 @@ struct ReaderView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsTools)
         .accessibilityAction(.escape) { dismiss() }
         .task { await open() }
-        .onDisappear { speech.stop() }
+        .onDisappear {
+            epubFollowTask?.cancel()
+            epubFollowTask = nil
+            speech.stop()
+        }
         .onChange(of: speechRate) { speech.updateRate(Float(speechRate)) }
         .onChange(of: speechVoice) { speech.voice = speechVoice }
         .onChange(of: speech.currentLocation) { _, location in
@@ -285,7 +290,8 @@ struct ReaderView: View {
         guard anchor.offset != lastEPUBAnchorOffset else { return }
         lastEPUBAnchorOffset = anchor.offset
         if case .epub(let navigator) = content {
-            Task { _ = await navigator.go(to: anchor.locator) }
+            epubFollowTask?.cancel()
+            epubFollowTask = Task { _ = await navigator.go(to: anchor.locator) }
         }
     }
 

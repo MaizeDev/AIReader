@@ -302,7 +302,9 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             do {
                 let data = try await client.synthesize(text: text, apiKey: apiKey, voiceID: voice, model: FishAudioClient.defaultModel)
                 guard !Task.isCancelled else { return }
-                self?.prefetched[next] = data
+                // 预取期间用户改了音色：丢弃旧音色结果，避免下一段播放时用错声音。
+                guard let self, self.voice == voice else { return }
+                self.prefetched[next] = data
             } catch {
                 // 预取失败不中断播放；播放到下一段时再按需请求。
             }

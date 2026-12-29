@@ -71,12 +71,22 @@ struct TextPages: View {
                     .transition(.push(from: isForward ? .trailing : .leading))
                     .accessibilityElement()
                     .accessibilityLabel(text.substring(with: page.range))
+                    .accessibilityHint("左右边缘点按翻页，中间点按显示工具")
                 }
             }
             .frame(width: size.width, height: size.height)
             .clipped()
             .contentShape(Rectangle())
-            .onTapGesture(perform: onTap)
+            .gesture(SpatialTapGesture().onEnded { value in
+                let width = size.width
+                if value.location.x < width * 0.22 {
+                    turn(forward: false, size: size)
+                } else if value.location.x > width * 0.78 {
+                    turn(forward: true, size: size)
+                } else {
+                    onTap()
+                }
+            })
             .gesture(DragGesture(minimumDistance: 20).onEnded { value in
                 let delta = value.translation
                 guard abs(delta.width) > max(30, abs(delta.height)) else { return }
