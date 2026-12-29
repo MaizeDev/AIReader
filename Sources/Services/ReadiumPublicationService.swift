@@ -98,6 +98,26 @@ struct EPUBImportMetadata: Sendable {
 struct EPUBSpeechAnchor: Equatable, Sendable {
     let offset: Int
     let locator: Locator
+
+    /// 找出与导航位置最接近的朗读锚点（按全书进度比较）。
+    /// 导航位置没有全书进度时返回 nil，调用方应忽略本次位置变化。
+    static func nearest(to locator: Locator, in anchors: [EPUBSpeechAnchor]) -> EPUBSpeechAnchor? {
+        guard let target = locator.locations.totalProgression else { return nil }
+        var best: EPUBSpeechAnchor?
+        var bestDistance = Double.infinity
+        var bestMatchesHref = false
+        for anchor in anchors {
+            guard let progression = anchor.locator.locations.totalProgression else { continue }
+            let distance = abs(progression - target)
+            let matchesHref = anchor.locator.href == locator.href
+            if distance < bestDistance || (distance == bestDistance && matchesHref && !bestMatchesHref) {
+                best = anchor
+                bestDistance = distance
+                bestMatchesHref = matchesHref
+            }
+        }
+        return best
+    }
 }
 
 struct EPUBSpeechContent: Sendable {

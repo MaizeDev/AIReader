@@ -7,6 +7,8 @@ struct EPUBPages: UIViewControllerRepresentable {
     let preferences: EPUBPreferences
     let onTap: () -> Void
     let onPosition: (ReaderPosition) -> Void
+    /// 导航位置发生变化时回调（用户翻页或程序跳转均会触发）。
+    let onLocationChange: (@MainActor (Locator) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -24,6 +26,10 @@ struct EPUBPages: UIViewControllerRepresentable {
     @MainActor final class Coordinator: EPUBNavigatorDelegate {
         var parent: EPUBPages
         init(_ parent: EPUBPages) { self.parent = parent }
+
+        func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+            parent.onLocationChange?(locator)
+        }
 
         func navigatorContentInset(_ navigator: VisualNavigator) -> UIEdgeInsets? {
             // SwiftUI 已经为状态栏和工具栏预留空间。

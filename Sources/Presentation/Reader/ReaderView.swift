@@ -1,6 +1,10 @@
 import PDFKit
 import ReadiumNavigator
+import ReadiumShared
 import SwiftUI
+
+/// 混合 PDFKit 与 ReadiumShared 时消解 PDFDocument 歧义。
+private typealias PDFDocument = PDFKit.PDFDocument
 
 struct ReaderView: View {
     let book: Book
@@ -21,6 +25,8 @@ struct ReaderView: View {
     @State private var epubAnchors: [EPUBSpeechAnchor] = []
     @State private var lastEPUBAnchorOffset: Int?
     @State private var epubFollowTask: Task<Void, Never>?
+    @State private var isProgrammaticEPUBTurn = false
+    @State private var epubFollowGeneration = 0
     @State private var epubContents: [EPUBTOCEntry] = []
     @State private var showsEPUBContents = false
     @AppStorage("speech.rate") private var speechRate = 1.0
@@ -111,6 +117,9 @@ struct ReaderView: View {
                     if case .progress(let fraction) = newPosition {
                         ReadingProgress.save(ReadingProgress.Record(progression: fraction), for: book.id)
                     }
+                },
+                onLocationChange: { locator in
+                    handleEPUBLocationChange(locator)
                 }
             )
                 .padding(.horizontal, Spacing.sm)
@@ -350,8 +359,27 @@ struct ReaderView: View {
         lastEPUBAnchorOffset = anchor.offset
         if case .epub(let navigator) = content {
             epubFollowTask?.cancel()
-            epubFollowTask = Task { _ = await navigator.go(to: anchor.locator) }
+            epubFollowGeneration += 1
+            let generation = epubFollowGeneration
+            isProgrammaticEPUBTurn = true
+            epubFollowTask = Task {
+                defer {
+                    if generation == epubFollowGeneration { isProgrammaticEPUBTurn = false }
+                }
+                _ = await navigator.go(to: anchor.locator)
+            }
         }
+    }
+
+    /// 用户手动翻页（或目录跳转）后，朗读跳到新位置对应的文本继续。
+    private func handleEPUBLocationChange(_ locator: Locator) {
+        guard speech.isActive, book.format == .epub, !epubAnchors.isEmpty else { return }
+        guard !isProgrammaticEPUBTurn else { return }
+        guard let anchor = EPUBSpeechAnchor.nearest(to: locator, in: epubAnchors) else { return }
+        // 程序自身跳转到达的目标锚点不触发朗读跳转，避免与 go(to:) 形成回环。
+        guard anchor.offset != lastEPUBAnchorOffset else { return }
+        lastEPUBAnchorOffset = anchor.offset
+        speech.jump(toOffset: anchor.offset)
     }
 
     private func anchor(at offset: Int) -> EPUBSpeechAnchor? {
