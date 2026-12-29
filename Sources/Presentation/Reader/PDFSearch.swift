@@ -49,19 +49,27 @@ struct PDFSearchSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(results) { match in
-                Button {
-                    select(match)
-                    dismiss()
-                } label: {
-                    VStack(alignment: .leading, spacing: Spacing.xxs) {
-                        Text("第 \(match.page + 1) 页").font(.headline)
-                        Text(verbatim: match.excerpt).foregroundStyle(.secondary).lineLimit(3)
+            List {
+                ForEach(results) { match in
+                    Button {
+                        select(match)
+                        dismiss()
+                    } label: {
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
+                            Text("第 \(match.page + 1) 页").font(.headline)
+                            Text(verbatim: match.excerpt).foregroundStyle(.secondary).lineLimit(3)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
+                if !results.isEmpty {
+                    Text("每页显示第一处匹配")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .listRowSeparator(.hidden)
+                }
             }
             .listStyle(.plain)
             .overlay {

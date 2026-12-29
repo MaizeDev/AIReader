@@ -160,7 +160,12 @@ struct PDFReader: View {
                         let previous = book.pdfBookmarks
                         book.toggleBookmark(at: pageIndex)
                         do { try modelContext.save() } catch {
+                            // 只恢复数组还不够：SwiftData 的 change 集中仍挂着
+                            // toggle 后的修改，后续任何 save 都可能把它写回。
+                            // 与 PDFMarkup 的做法一致，不用全局 rollback（会丢弃
+                            // 其他待保存编辑），恢复数组后再尝试保存清空 change 集。
                             book.pdfBookmarks = previous
+                            try? modelContext.save()
                             saveFailed = true
                         }
                     }

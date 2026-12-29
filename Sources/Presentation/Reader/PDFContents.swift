@@ -70,7 +70,7 @@ struct PDFContents: View {
     private var grid: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Spacing.md), count: 3),
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 180), spacing: Spacing.md)],
                           spacing: Spacing.md) {
                     ForEach(0..<document.pageCount, id: \.self) { index in
                         Button { select(index) } label: {
@@ -154,7 +154,9 @@ private actor PDFThumbnails {
     func image(at index: Int, url: URL) -> UIImage? {
         guard !Task.isCancelled else { return nil }
         if document == nil { document = PDFDocument(url: url) }
-        return document?.page(at: index)?.thumbnail(of: CGSize(width: 150, height: 200), for: .cropBox)
+        // 按自适应网格的最大单元格（180pt）× 2 倍以上渲染，避免 iPad 上缩略图发糊；
+        // PDFKit 的 thumbnail(of:for:) 会保持页面宽高比，卡片用 scaledToFit 自适应缩放。
+        return document?.page(at: index)?.thumbnail(of: CGSize(width: 320, height: 420), for: .cropBox)
     }
 }
 
