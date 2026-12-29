@@ -318,3 +318,16 @@
 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 76 项测试 0 失败；`git diff --cached --check` 通过。
 
 说明：round2-library agent 因长时间未回报由 lead 复核接管确认落盘；未提交任何未验证改动。
+
+## 2026-12-30 · 24 小时深度审查第三轮（网络/迁移/性能）
+
+新增三路只读审查（网络异常与朗读恢复、数据迁移与模型兼容、性能与内存），按高价值项修复：
+
+- `fix: 朗读请求取消语义、超时与缓存策略` — `perform` 将 URLError.cancelled / Task.isCancelled 识别为 CancellationError，取消后不再重试；inspectKey 15 秒超时；请求禁用本地缓存并加 Cache-Control: no-store；新增 3 个测试。
+- `fix: 设置页 API Key 先验证后保存` — 验证通过后才写钥匙串，失败不覆盖旧 Key；清除 Key 增加确认弹窗。
+- `fix: 删除书籍清理朗读进度，书籍目录排除 iCloud 备份` — removeBooks 同步清理 SpeechProgress；Books 目录设置 isExcludedFromBackup；PROGRESS 补充迁移方案待办与断点局限。
+- `perf: 封面缓存与朗读预取内存上限` — 封面 NSCache 设 120 条/96MB 上限；预取音频仅保留邻近段。
+
+验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 81 项测试通过，0 失败；`git diff --cached --check` 通过。
+
+待办（性能审查）：TextPage 分页窗口倍增加迭代上限、TXT/EPUB 朗读文本内存占用、@Query 全量加载与 displayMetadata 重复计算、朗读分段主线程阻塞、PDF 大纲与搜索重复解析等。
