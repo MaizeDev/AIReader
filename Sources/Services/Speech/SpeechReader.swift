@@ -136,6 +136,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     func pause() {
         guard state == .playing, let player else { return }
         player.pause()
+        if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
         UIApplication.shared.isIdleTimerDisabled = false
         state = .paused
     }
