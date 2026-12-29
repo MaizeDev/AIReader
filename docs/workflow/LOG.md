@@ -259,3 +259,9 @@
 - `ReaderView` 的朗读按钮在暂停/继续/失败重试分支统一传入 `book.id`。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
 - 遗留：真机验收待完成。
+
+## 2026-12-29 · 只在朗读开始时禁用锁屏
+
+- `SpeechReader.start` 在校验文本、API Key 均通过后才设置 `isIdleTimerDisabled = true`；校验失败时不再让屏幕常亮。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机验收待完成。
