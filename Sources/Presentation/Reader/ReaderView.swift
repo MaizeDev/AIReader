@@ -166,12 +166,8 @@ struct ReaderView: View {
                     HStack {
                         if isTop {
                             Button("返回书架", systemImage: "chevron.backward") { dismiss() }
-                        }
-                        Spacer()
-                        if isTop, case .epub = content {
-                            Button("目录", systemImage: "list.bullet") { showsEPUBContents = true }
-                        }
-                        if !isTop {
+                        } else {
+                            // 字号控件放左侧，避开右下角的朗读悬浮按钮。
                             Button("缩小字号", systemImage: "textformat.size.smaller") {
                                 fontScale = max(0.8, (fontScale * 10 - 1).rounded() / 10)
                             }
@@ -180,6 +176,10 @@ struct ReaderView: View {
                                 fontScale = min(1.6, (fontScale * 10 + 1).rounded() / 10)
                             }
                             .disabled(fontScale >= 1.59)
+                        }
+                        Spacer()
+                        if isTop, case .epub = content {
+                            Button("目录", systemImage: "list.bullet") { showsEPUBContents = true }
                         }
                     }
                     .labelStyle(.iconOnly)
