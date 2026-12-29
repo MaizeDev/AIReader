@@ -25,6 +25,35 @@ final class SpeechTests: XCTestCase {
     }
 
     @MainActor
+    func testSegmentIndexReturnsNilBeforeFirstSegment() {
+        // 首段起点之前的偏移（如正文前空白）不应被误判为第 0 段。
+        let segments = [
+            SpeechSegment(text: "第一句。", location: 3),
+            SpeechSegment(text: "第二句。", location: 12),
+        ]
+        XCTAssertNil(SpeechReader.segmentIndex(containing: 0, in: segments))
+        XCTAssertNil(SpeechReader.segmentIndex(containing: 2, in: segments))
+        // 首段起点与段内偏移命中。
+        XCTAssertEqual(SpeechReader.segmentIndex(containing: 3, in: segments), 0)
+        XCTAssertEqual(SpeechReader.segmentIndex(containing: 11, in: segments), 0)
+        // 段边界命中下一段，最后一段之后的偏移仍落在最后一段。
+        XCTAssertEqual(SpeechReader.segmentIndex(containing: 12, in: segments), 1)
+        XCTAssertEqual(SpeechReader.segmentIndex(containing: 99, in: segments), 1)
+    }
+
+    @MainActor
+    func testSegmentIndexHandlesSegmentsWithLeadingWhitespace() {
+        // 换行分隔成两个段落，首段前有空白导致首段 location > 0。
+        let details = SpeechSegmenter.details(of: "  第一句。\n\n第二句。")
+        XCTAssertEqual(details.count, 2)
+        XCTAssertGreaterThan(details.first?.location ?? 0, 0)
+        // offset 小于首段起点时不应被误判为第 0 段。
+        XCTAssertNil(SpeechReader.segmentIndex(containing: 0, in: details))
+        XCTAssertEqual(SpeechReader.segmentIndex(containing: details[0].location, in: details), 0)
+        XCTAssertEqual(SpeechReader.segmentIndex(containing: details[1].location, in: details), 1)
+    }
+
+    @MainActor
     func testVoiceFallsBackToDefaultWhenBlank() {
         let speech = SpeechReader()
         speech.voice = "   "

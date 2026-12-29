@@ -186,17 +186,26 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         prefetched.removeAll()
         player?.stop()
         player = nil
+        // jump 后当前分段与位置切换到目标，state 置 .loading 表示等待目标段合成。
+        currentSegment = index
+        currentLocation = segments[index].location
+        state = .loading
         loadTask = Task { [weak self] in
             await self?.playSegment(index, apiKey: key)
         }
     }
 
-    /// 找到包含该原文偏移（UTF-16）的分段索引。
+    /// 找到包含该原文偏移（UTF-16）的分段索引；offset 小于首段起点时返回 nil。
     func segmentIndex(containing offset: Int) -> Int? {
+        Self.segmentIndex(containing: offset, in: segments)
+    }
+
+    /// 在给定分段中二分查找覆盖该 UTF-16 偏移的索引；无匹配（含 offset 小于首段起点）返回 nil。
+    static func segmentIndex(containing offset: Int, in segments: [SpeechSegment]) -> Int? {
         guard !segments.isEmpty else { return nil }
         var low = 0
         var high = segments.count - 1
-        var best = 0
+        var best: Int? = nil
         while low <= high {
             let mid = (low + high) / 2
             if segments[mid].location <= offset {
@@ -227,7 +236,6 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         totalSegments = 0
         currentLocation = 0
         segments = []
-        self.bookId = nil
     }
 
     private func playSegment(_ index: Int, apiKey: String) async {
@@ -267,6 +275,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         } catch {
             guard !Task.isCancelled else { return }
             state = .failed(error.localizedDescription)
+            // 合成失败进入 .failed 时恢复锁屏计时器，避免屏幕永久常亮。
+            UIApplication.shared.isIdleTimerDisabled = false
         }
     }
 
@@ -301,7 +311,9 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
-            guard let self, self.player === player else { return }
+            guard let self, self.player === player, self.state == .playing else { return }
+            // state == .playing 守卫：段尾瞬间若已被 pause() 置为 .paused，
+            // 不再推进到下一段；player 保持非 nil，以便 resume 继续播放。
             let next = self.currentSegment + 1
             guard next < self.segments.count, let key = SpeechKeychain.load() else {
                 // 全书朗读完毕，清除断点，下次重新开始。
