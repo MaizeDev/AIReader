@@ -63,6 +63,7 @@ struct PDFSearchSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("第 \(match.page + 1) 页，\(match.excerpt)")
                 }
                 if !results.isEmpty {
                     Text("每页显示第一处匹配")

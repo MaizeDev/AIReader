@@ -58,6 +58,8 @@ struct PDFContents: View {
                     }
                     .pickerStyle(.segmented)
                     .frame(minWidth: Spacing.minimumTouch * 3)
+                    .accessibilityLabel("浏览方式")
+                    .accessibilityHint("切换页面、章节、笔记三种浏览方式")
                 }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭", systemImage: "xmark") { dismiss() }

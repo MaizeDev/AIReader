@@ -52,6 +52,7 @@ struct SearchTabView: View {
                                 Image(systemName: "chevron.forward")
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(Palette.secondaryInk)
+                                    .accessibilityHidden(true)
                             }
                             .contentShape(Rectangle())
                         }

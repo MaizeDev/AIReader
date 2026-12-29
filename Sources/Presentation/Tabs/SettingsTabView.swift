@@ -127,7 +127,7 @@ struct SettingsTabView: View {
             do {
                 let info = try await FishAudioClient().inspectKey(trimmed)
                 SpeechKeychain.save(trimmed)
-                let type = info.keyType == "scoped" ? "Scoped" : "Classic"
+                let type = info.keyType == "scoped" ? "Scoped（仅限当前范围）" : "Classic（完整权限）"
                 let permission = info.canSynthesize ? "可朗读" : "缺少 tts:write"
                 status = .valid("\(type) Key · \(permission)")
             } catch {
