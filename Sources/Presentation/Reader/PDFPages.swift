@@ -365,7 +365,11 @@ private struct PDFPages: UIViewRepresentable {
         var parent: PDFPages
         init(_ parent: PDFPages) { self.parent = parent }
 
-        @objc func tapped() { parent.onTap() }
+        @objc func tapped() {
+            // 点按翻页/唤出工具时清除文字选择，避免页面上残留一条选择光标。
+            parent.controls.view?.clearSelection()
+            parent.onTap()
+        }
 
         @objc func changed(_ notification: Notification) {
             guard let view = notification.object as? PDFView, let page = view.currentPage else { return }
