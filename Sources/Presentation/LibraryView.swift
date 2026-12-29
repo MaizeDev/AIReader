@@ -21,6 +21,7 @@ struct LibraryView: View {
     @State private var importProgress: (completed: Int, total: Int)?
     @State private var importReport: ImportReport?
     @State private var importError: String?
+    @State private var errorTitle: String = "操作失败"
 
     private let columns = [
         GridItem(
@@ -123,7 +124,16 @@ struct LibraryView: View {
             } message: { book in
                 Text("将从书架和本机永久删除《\(book.displayTitle)》及其封面，且无法恢复。")
             }
-            .alert("操作失败", isPresented: errorPresented) {
+            .alert(
+                "移除所选的 \(pendingRemoval.count) 本书？",
+                isPresented: removalConfirmationPresented
+            ) {
+                Button("移除书籍", role: .destructive) { removeBooks(pendingRemoval) }
+                Button("取消", role: .cancel) { pendingRemoval = [] }
+            } message: {
+                Text("这些书籍仅保存在本机。移除后会从书架和此 iPhone 删除书籍及封面文件，且无法恢复。")
+            }
+            .alert(errorTitle, isPresented: errorPresented) {
                 Button("好", role: .cancel) { importError = nil }
             } message: {
                 Text(importError ?? "请稍后重试。")
@@ -184,6 +194,8 @@ struct LibraryView: View {
                 .draggable(book.id.uuidString) {
                     BookCoverArtwork(book: book).frame(width: layout == .grid ? 96 : 72)
                 }
+                .accessibilityAction(named: "上移") { moveBookUp(book) }
+                .accessibilityAction(named: "下移") { moveBookDown(book) }
                 .dropDestination(for: String.self) { items, _ in
                     return handleReorder(draggedID: items.first, before: book)
                 }
@@ -214,6 +226,18 @@ struct LibraryView: View {
                     isSelecting = true
                 }
                 Divider()
+                if sortOrder == .manual {
+                    let bookIndex = visibleBooks.firstIndex(where: { $0.id == book.id }) ?? visibleBooks.count
+                    Button("上移一格", systemImage: "arrow.up") {
+                        moveBookUp(book)
+                    }
+                    .disabled(bookIndex <= 0)
+                    Button("下移一格", systemImage: "arrow.down") {
+                        moveBookDown(book)
+                    }
+                    .disabled(bookIndex >= visibleBooks.count - 1)
+                    Divider()
+                }
                 Button("移除书籍", systemImage: "trash", role: .destructive) {
                     singleRemoval = book
                 }
@@ -331,13 +355,6 @@ struct LibraryView: View {
             }
             .disabled(selectedBooks.isEmpty)
             .accessibilityValue("已选择 \(selectedBooks.count) 本")
-            .popover(
-                isPresented: removalConfirmationPresented,
-                attachmentAnchor: .rect(.bounds),
-                arrowEdge: .bottom
-            ) {
-                removalConfirmationPopover
-            }
         }
         ToolbarSpacer(.flexible, placement: .bottomBar)
         ToolbarItem(placement: .bottomBar) {
@@ -352,66 +369,6 @@ struct LibraryView: View {
         }
     }
 
-
-    private var removalConfirmationPopover: some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
-            Text("移除所选的 \(pendingRemoval.count) 本书？")
-                .font(.headline)
-                .foregroundStyle(Palette.ink)
-            Text("这些书籍仅保存在本机。移除后会从书架和此 iPhone 删除书籍及封面文件，且无法恢复。")
-                .font(.body)
-                .foregroundStyle(Palette.secondaryInk)
-                .fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Spacing.sm) {
-                    removalButton
-                    cancelRemovalButton
-                }
-
-                VStack(spacing: Spacing.sm) {
-                    removalButton
-                    cancelRemovalButton
-                }
-            }
-        }
-        .padding(Spacing.md)
-        .frame(width: 340)
-        .presentationCompactAdaptation(.popover)
-    }
-
-    private var removalButton: some View {
-        Button(role: .destructive) {
-            removeBooks(pendingRemoval)
-        } label: {
-            Text("移除书籍")
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .padding(.horizontal, Spacing.sm)
-                .background(.red, in: Capsule())
-                .foregroundStyle(.white)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("从书架和此 iPhone 永久删除所选书籍及封面文件")
-    }
-
-    private var cancelRemovalButton: some View {
-        Button("取消", role: .cancel) {
-            pendingRemoval = []
-        }
-        .font(.body.weight(.semibold))
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
-        .frame(maxWidth: .infinity, minHeight: 54)
-        .padding(.horizontal, Spacing.sm)
-        .foregroundStyle(Palette.accent)
-        .background(Palette.accent.opacity(0.14), in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(Palette.accent.opacity(0.24), lineWidth: 1)
-        }
-        .buttonStyle(.plain)
-    }
 
     private var selectedFileURLs: [URL] {
         selectedBooks.compactMap { try? BookStorage.fileURL(named: $0.storedFileName) }
@@ -467,6 +424,29 @@ struct LibraryView: View {
               let targetIndex = orderedIDs.firstIndex(of: target.id) else { return false }
         orderedIDs.remove(at: fromIndex)
         orderedIDs.insert(draggedUUID, at: targetIndex)
+        return persistManualOrder(orderedIDs)
+    }
+
+    private func moveBookUp(_ book: Book) {
+        moveBook(book, by: -1)
+    }
+
+    private func moveBookDown(_ book: Book) {
+        moveBook(book, by: 1)
+    }
+
+    private func moveBook(_ book: Book, by offset: Int) {
+        guard sortOrder == .manual else { return }
+        var orderedIDs = visibleBooks.map(\.id)
+        guard let index = orderedIDs.firstIndex(of: book.id) else { return }
+        let targetIndex = index + offset
+        guard orderedIDs.indices.contains(targetIndex) else { return }
+        orderedIDs.swapAt(index, targetIndex)
+        _ = persistManualOrder(orderedIDs)
+    }
+
+    @discardableResult
+    private func persistManualOrder(_ orderedIDs: [UUID]) -> Bool {
         let positions = Dictionary(uniqueKeysWithValues: orderedIDs.enumerated().map { ($0.element, $0.offset) })
         for book in books {
             book.manualOrder = positions[book.id]
@@ -476,6 +456,7 @@ struct LibraryView: View {
             return true
         } catch {
             modelContext.rollback()
+            errorTitle = "排序保存"
             importError = error.localizedDescription
             return false
         }
@@ -497,6 +478,7 @@ struct LibraryView: View {
             try modelContext.save()
         } catch {
             modelContext.rollback()
+            errorTitle = "移除书籍"
             importError = error.localizedDescription
             return
         }
@@ -518,11 +500,13 @@ struct LibraryView: View {
             finishSelection()
             pendingRemoval = []
             if !failures.isEmpty {
+                errorTitle = "删除本地文件"
                 importError = "书籍已从书架移除，但有 \(failures.count) 个本地文件未能删除。残留文件将在下次启动时自动清理。"
             }
         } catch {
             finishSelection()
             pendingRemoval = []
+            errorTitle = "删除本地文件"
             importError = "书籍已从书架移除，但无法访问本地书籍目录：\(error.localizedDescription)"
         }
     }
@@ -530,6 +514,7 @@ struct LibraryView: View {
     private func handleImport(_ result: Result<[URL], Error>) {
         switch result {
         case .failure(let error):
+            errorTitle = "导入书籍"
             importError = error.localizedDescription
         case .success(let urls):
             guard !urls.isEmpty else { return }
