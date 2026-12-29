@@ -20,7 +20,20 @@ struct PDFReader: View {
     }
     @State private var saveFailed = false
     @State private var pageIndex = 0
+    /// 重新打开时恢复的页码（nil 表示从头开始）。
+    private let initialPage: Int?
     @State private var speech = SpeechReader()
+
+    init(document: PDFDocument, book: Book) {
+        self.document = document
+        self.book = book
+        if let saved = ReadingProgress.load(for: book.id)?.page,
+           saved >= 0, saved < document.pageCount {
+            self.initialPage = saved
+        } else {
+            self.initialPage = nil
+        }
+    }
     @State private var confirmsSpeechConsent = false
     @AppStorage("speech.rate") private var speechRate = 1.0
     @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
@@ -28,10 +41,14 @@ struct PDFReader: View {
     var body: some View {
         PDFPages(document: document, book: book, controls: controls, markup: markup, editing: markup.isEditing,
                  showPalette: markup.isEditing && markup.showsPalette,
-                 onTap: { if !markup.isEditing { showsTools.toggle() } }) { index in
-            if pageIndex != index, !voiceOver, !markup.isEditing { showsTools = false }
-            pageIndex = index
-        }
+                 onTap: { if !markup.isEditing { showsTools.toggle() } },
+                 onPage: { index in
+                     if pageIndex != index, !voiceOver, !markup.isEditing { showsTools = false }
+                     pageIndex = index
+                     ReadingProgress.save(ReadingProgress.Record(page: index), for: book.id)
+                 },
+                 initialPage: initialPage)
+        .onAppear { pageIndex = initialPage ?? 0 }
         .ignoresSafeArea(.container)
         .overlay(alignment: .topTrailing) {
             if markup.isEditing {
@@ -84,6 +101,7 @@ struct PDFReader: View {
         .alert("无法保存笔迹", isPresented: $markup.saveFailed) {
             Button("好", role: .cancel) {}
         }
+        .onDisappear { speech.stop() }
         .task(id: showsTools && !voiceOver && sheet == nil && !markup.isEditing) {
             guard showsTools, !voiceOver, sheet == nil, !markup.isEditing else { return }
             try? await Task.sleep(for: .seconds(3))
@@ -142,7 +160,7 @@ struct PDFReader: View {
                         if speech.state == .idle {
                             confirmsSpeechConsent = true
                         } else if let text = document.page(at: pageIndex)?.string {
-                            speech.toggle(text: text)
+                            speech.toggle(text: text, bookId: book.id)
                         }
                     }
                     .contextMenu {
@@ -151,7 +169,7 @@ struct PDFReader: View {
                             speech.stop()
                             speech.updateRate(Float(speechRate))
                             speech.voice = speechVoice
-                            speech.start(text: text)
+                            speech.start(text: text, bookId: book.id)
                         }
                         Button("停止朗读", systemImage: "stop.fill") {
                             speech.stop()
@@ -189,7 +207,7 @@ struct PDFReader: View {
                 if let text = document.page(at: pageIndex)?.string {
                     speech.updateRate(Float(speechRate))
                     speech.voice = speechVoice
-                    speech.start(text: text)
+                    speech.start(text: text, bookId: book.id)
                 }
             }
             Button("取消", role: .cancel) {}
@@ -273,6 +291,8 @@ private struct PDFPages: UIViewRepresentable {
     let showPalette: Bool
     let onTap: () -> Void
     let onPage: (Int) -> Void
+    /// 打开时要跳转到的初始页码；nil 表示保持文档默认位置。
+    let initialPage: Int?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -288,6 +308,12 @@ private struct PDFPages: UIViewRepresentable {
         controls.view = view
         markup.attach(to: view, book: book)
         view.display(document)
+        if let initialPage, let page = document.page(at: initialPage) {
+            // 布局完成前 go(to:) 可能被重置，延到下一轮主线程再恢复页码。
+            DispatchQueue.main.async { [weak view] in
+                view?.go(to: page)
+            }
+        }
         return view
     }
 
