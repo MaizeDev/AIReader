@@ -119,6 +119,24 @@ final class PDFReaderTests: XCTestCase {
         XCTAssertEqual(pdf.page(at: match.page)?.selection(for: match.range)?.string, "Page 3")
     }
 
+    func testSearchReturnsEveryOccurrenceOnSamePage() async throws {
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
+        let data = renderer.pdfData { context in
+            context.beginPage()
+            ("echo one echo two echo three" as NSString).draw(at: CGPoint(x: 50, y: 50), withAttributes: nil)
+        }
+        let pdf = try XCTUnwrap(PDFDocument(data: data))
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertTrue(pdf.write(to: url))
+
+        let search = PDFSearch()
+        let matches = await search.matches(on: 0, query: "echo", url: url)
+        XCTAssertEqual(matches.count, 3, "同一页多处匹配都应列出")
+        XCTAssertEqual(matches.map(\.occurrence), [0, 1, 2])
+        XCTAssertEqual(Set(matches.map(\.id)).count, 3, "每条匹配的 id 应唯一")
+    }
+
     func testFailedInkSavePreservesUnrelatedPendingBookChanges() throws {
         enum SaveError: Error { case expected }
 

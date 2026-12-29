@@ -5,33 +5,56 @@ struct PDFMatch: Identifiable {
     let page: Int
     let range: NSRange
     let excerpt: String
-    var id: Int { page }
+    /// 同一页内的第几处匹配，用于生成唯一标识并排序展示。
+    let occurrence: Int
+    var id: String { "\(page)-\(occurrence)" }
 }
 
 // Search an independent document so the reader remains responsive and cancellation
-// can stop a long scan between pages. Show the first occurrence on each matching page.
+// can stop a long scan between pages. Enumerates every occurrence on a matching page.
 actor PDFSearch {
     private var document: PDFDocument?
     /// 打不开（损坏/加锁）时置为 true，避免后续每页重复尝试打开整个文档。
     private var failedToOpen = false
 
-    func match(on index: Int, query: String, url: URL) -> PDFMatch? {
-        guard !Task.isCancelled, !query.isEmpty, !failedToOpen else { return nil }
+    /// 返回该页所有匹配；第一处等价于历史上的单结果行为。
+    func matches(on index: Int, query: String, url: URL) -> [PDFMatch] {
+        guard !Task.isCancelled, !query.isEmpty, !failedToOpen else { return [] }
         if document == nil {
             let opened = PDFDocument(url: url)
             guard let opened, !opened.isLocked else {
                 failedToOpen = true
-                return nil
+                return []
             }
             document = opened
         }
-        guard let text = document?.page(at: index)?.string as NSString? else { return nil }
-        let range = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive])
-        guard range.location != NSNotFound else { return nil }
-        let start = max(0, range.location - 32)
-        let end = min(text.length, NSMaxRange(range) + 48)
-        let excerpt = text.substring(with: NSRange(location: start, length: end - start))
-        return PDFMatch(page: index, range: range, excerpt: excerpt.replacingOccurrences(of: "\n", with: " "))
+        guard let text = document?.page(at: index)?.string as NSString?, text.length > 0 else { return [] }
+        var output: [PDFMatch] = []
+        var searchStart = 0
+        while searchStart < text.length {
+            let range = text.range(
+                of: query,
+                options: [.caseInsensitive, .diacriticInsensitive],
+                range: NSRange(location: searchStart, length: text.length - searchStart)
+            )
+            guard range.location != NSNotFound else { break }
+            let start = max(0, range.location - 32)
+            let end = min(text.length, NSMaxRange(range) + 48)
+            let excerpt = text.substring(with: NSRange(location: start, length: end - start))
+            output.append(PDFMatch(
+                page: index,
+                range: range,
+                excerpt: excerpt.replacingOccurrences(of: "\n", with: " "),
+                occurrence: output.count
+            ))
+            searchStart = NSMaxRange(range)
+        }
+        return output
+    }
+
+    /// 该页第一处匹配（保留给已有调用方与测试）。
+    func match(on index: Int, query: String, url: URL) -> PDFMatch? {
+        matches(on: index, query: query, url: url).first
     }
 }
 
@@ -56,7 +79,7 @@ struct PDFSearchSheet: View {
                         dismiss()
                     } label: {
                         VStack(alignment: .leading, spacing: Spacing.xxs) {
-                            Text("第 \(match.page + 1) 页").font(.headline)
+                            Text(match.excerpt.isEmpty ? "第 \(match.page + 1) 页" : "第 \(match.page + 1) 页 · 第 \(match.occurrence + 1) 处").font(.headline)
                             Text(verbatim: match.excerpt).foregroundStyle(.secondary).lineLimit(3)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -66,7 +89,7 @@ struct PDFSearchSheet: View {
                     .accessibilityLabel("第 \(match.page + 1) 页，\(match.excerpt)")
                 }
                 if !results.isEmpty {
-                    Text("每页显示第一处匹配")
+                    Text("共找到 \(results.count) 处匹配")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .listRowSeparator(.hidden)
@@ -107,9 +130,9 @@ struct PDFSearchSheet: View {
         try? await Task.sleep(for: .milliseconds(250))
         for index in 0..<document.pageCount {
             guard !Task.isCancelled else { return }
-            let match = await search.match(on: index, query: term, url: url)
+            let matches = await search.matches(on: index, query: term, url: url)
             guard !Task.isCancelled else { return }
-            if let match { results.append(match) }
+            results.append(contentsOf: matches)
         }
     }
 }
