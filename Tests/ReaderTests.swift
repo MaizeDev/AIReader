@@ -108,4 +108,22 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(start.locations.fragments, ["start"])
         XCTAssertEqual(publication.readingOrder.count, 2)
     }
+
+    func testTextPageNeverLoopsOnExtremelyLongText() throws {
+        // 超长单段文本：分页窗口倍增应在有限轮次内收敛，不能因窗口持续增大而死循环。
+        let text = String(repeating: "长句，没有任何空白字符。", count: 20000) as NSString
+        let size = CGSize(width: 320, height: 568)
+        var offset = 0
+        var pages = 0
+        while offset < text.length {
+            guard let page = TextPage(text: text, start: offset, size: size, fontSize: 23) else { break }
+            XCTAssertEqual(page.range.location, offset)
+            XCTAssertGreaterThan(page.range.length, 0)
+            offset = NSMaxRange(page.range)
+            pages += 1
+            XCTAssertLessThanOrEqual(pages, 10_000, "分页应在有限轮次内完成，不应死循环")
+        }
+        XCTAssertGreaterThan(pages, 0)
+        XCTAssertEqual(offset, text.length)
+    }
 }

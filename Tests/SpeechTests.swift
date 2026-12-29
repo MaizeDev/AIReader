@@ -109,6 +109,25 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(details.map(\.text), ["第一段。", "第二段。"])
     }
 
+    func testEmojiSegmentationKeepsTextAndUsesUTF16Offsets() {
+        let original = "👨‍👩‍👦👨‍👩‍👦👨‍👩‍👦"
+        let details = SpeechSegmenter.details(of: original, maxLength: 2)
+
+        XCTAssertEqual(details.map(\.text), ["👨‍👩‍👦👨‍👩‍👦", "👨‍👩‍👦"])
+        XCTAssertEqual(details.map(\.text).joined(), original)
+        // 每个连字 emoji 在 UTF-16 中占 8 个单元，第二段从 16 开始。
+        XCTAssertEqual(details.map(\.location), [0, 16])
+    }
+
+    func testCRLFParagraphsSplitAndCRLFOnlyIsEmpty() {
+        let details = SpeechSegmenter.details(of: "第一段。\r\n第二段。")
+        XCTAssertEqual(details.count, 2)
+        XCTAssertEqual(details.map(\.text), ["第一段。", "第二段。"])
+        XCTAssertEqual(details.map(\.location), [0, 6])
+        // 只有一个 CRLF 时没有可朗读文本。
+        XCTAssertEqual(SpeechSegmenter.segments(of: "\r\n"), [])
+    }
+
     func testInspectKeyUsesAuthorizationAndParsesScopes() async throws {
         let session = makeSession { request in
             XCTAssertEqual(request.httpMethod, "GET")

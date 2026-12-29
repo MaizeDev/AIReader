@@ -62,6 +62,15 @@ final class ImportReportTests: XCTestCase {
         XCTAssertEqual(failure.displayName, "扫描件.pdf")
     }
 
+    func testSummaryIncludesPendingCleanupHint() {
+        var report = ImportReport()
+        report.append(.imported(title: "甲"))
+        report.pendingCleanupCount = 2
+
+        XCTAssertEqual(report.summary, "导入 1 本 · 还有 2 个副本未删除，下次导入时重试清理")
+        XCTAssertTrue(report.summary.contains("下次导入时重试清理"))
+    }
+
     func testOrderOfResultsIsPreserved() {
         var report = ImportReport()
         report.append(.failed(fileName: "a.txt", reason: "x"))

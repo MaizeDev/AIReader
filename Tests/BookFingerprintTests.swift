@@ -33,6 +33,43 @@ final class BookFingerprintTests: XCTestCase {
         XCTAssertTrue(fingerprint.allSatisfy { $0.isHexDigit })
     }
 
+    func testCopyAndFingerprintCopiesFileAndMatchesMake() throws {
+        let source = try makeTemporaryFile("复制并指纹")
+        let destination = FileManager.default.temporaryDirectory
+            .appending(path: "fingerprint-copy-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: destination) }
+
+        let copied = try BookFingerprint.copyAndFingerprint(from: source, to: destination)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path))
+        XCTAssertEqual(try Data(contentsOf: destination), try Data(contentsOf: source))
+        XCTAssertEqual(copied, try BookFingerprint.make(for: source))
+    }
+
+    func testEmptyFileHashIsSHA256OfEmptyString() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: "fingerprint-empty-\(UUID().uuidString).txt")
+        try Data().write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+
+        XCTAssertEqual(
+            try BookFingerprint.make(for: url),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        )
+    }
+
+    func testMissingSourceThrows() {
+        let missing = FileManager.default.temporaryDirectory
+            .appending(path: "fingerprint-missing-\(UUID().uuidString).txt")
+
+        XCTAssertThrowsError(try BookFingerprint.make(for: missing))
+
+        let destination = FileManager.default.temporaryDirectory
+            .appending(path: "fingerprint-missing-dest-\(UUID().uuidString).txt")
+        XCTAssertThrowsError(try BookFingerprint.copyAndFingerprint(from: missing, to: destination))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
     func testLargeFileIsReadInChunks() throws {
         let url = FileManager.default.temporaryDirectory
             .appending(path: "fingerprint-large-\(UUID().uuidString).txt")
