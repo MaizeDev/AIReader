@@ -7,7 +7,11 @@ import UIKit
 /// Xcode Canvas 专用书架数据。直接读取样书与封面，不复制书籍文件。
 @MainActor
 enum PreviewLibrary {
-    static let bookFolder = URL(fileURLWithPath: "/Users/Shared/books", isDirectory: true)
+    /// 可用环境变量覆盖样书目录，避免不同开发机的路径写死。
+    static let bookFolder = URL(
+        fileURLWithPath: ProcessInfo.processInfo.environment["AIREADER_PREVIEW_BOOKS_DIR"] ?? "/Users/Shared/books",
+        isDirectory: true
+    )
     static let bookPaths: [URL] = []
 
     private static let container: ModelContainer = {

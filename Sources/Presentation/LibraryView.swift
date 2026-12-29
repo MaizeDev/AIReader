@@ -122,7 +122,7 @@ struct LibraryView: View {
                 Button("移除书籍", role: .destructive) { removeBooks([book]) }
                 Button("取消", role: .cancel) {}
             } message: { book in
-                Text("将从书架和本机永久删除《\(book.displayTitle)》及其封面，且无法恢复。")
+                Text("将从书架和本机移除《\(book.displayTitle)》及其封面，移除后无法从 App 恢复。")
             }
             .alert(
                 "移除所选的 \(pendingRemoval.count) 本书？",
@@ -131,7 +131,7 @@ struct LibraryView: View {
                 Button("移除书籍", role: .destructive) { removeBooks(pendingRemoval) }
                 Button("取消", role: .cancel) { pendingRemoval = [] }
             } message: {
-                Text("这些书籍仅保存在本机。移除后会从书架和此 iPhone 删除书籍及封面文件，且无法恢复。")
+                Text("这些书籍仅保存在本机。移除后会从书架和此 iPhone 移除书籍及封面文件，无法从 App 恢复。")
             }
             .alert(errorTitle, isPresented: errorPresented) {
                 Button("好", role: .cancel) { importError = nil }
@@ -488,6 +488,9 @@ struct LibraryView: View {
             let directory = try BookStorage.directory()
             var failures: [String] = []
             for fileName in fileNames {
+                // 只接受 App 生成的纯文件名，拒绝任何路径分隔或相对路径，避免越出书籍目录。
+                guard !fileName.isEmpty, !fileName.contains("/"), !fileName.contains("\\"),
+                      fileName != ".", fileName != ".." else { continue }
                 let fileURL = directory.appending(path: fileName)
                 guard FileManager.default.fileExists(atPath: fileURL.path) else { continue }
                 do {

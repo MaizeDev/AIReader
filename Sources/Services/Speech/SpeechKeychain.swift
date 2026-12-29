@@ -39,6 +39,8 @@ enum SpeechKeychain {
         if status == errSecItemNotFound {
             var insert = query
             insert[kSecValueData as String] = data
+            // 仅本机可访问、解锁后可用；不随 iCloud 钥匙串同步到其他设备。
+            insert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             SecItemAdd(insert as CFDictionary, nil)
         }
     }
