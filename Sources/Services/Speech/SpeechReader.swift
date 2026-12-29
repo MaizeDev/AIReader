@@ -305,9 +305,17 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
                 // 预取期间用户改了音色：丢弃旧音色结果，避免下一段播放时用错声音。
                 guard let self, self.voice == voice else { return }
                 self.prefetched[next] = data
+                self.trimPrefetched(keeping: next)
             } catch {
                 // 预取失败不中断播放；播放到下一段时再按需请求。
             }
+        }
+    }
+
+    /// 只保留下一段邻近的预取音频，长书连续朗读时避免音频数据在内存中累积。
+    private func trimPrefetched(keeping index: Int) {
+        for key in prefetched.keys where key != index && abs(key - index) > 1 {
+            prefetched.removeValue(forKey: key)
         }
     }
 

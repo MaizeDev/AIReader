@@ -77,18 +77,28 @@ final class CoverImageCache {
     static let shared = CoverImageCache()
     private let cache = NSCache<NSString, UIImage>()
 
+    init() {
+        // 书架滑过大量封面时避免图片常驻内存：按条目数与像素字节两层限制。
+        cache.countLimit = 120
+        cache.totalCostLimit = 96 * 1024 * 1024
+    }
+
     func image(named fileName: String) -> UIImage? {
         if let cached = cache.object(forKey: fileName as NSString) { return cached }
         #if DEBUG
         if let image = PreviewLibrary.coverImage(named: fileName) {
-            cache.setObject(image, forKey: fileName as NSString)
+            cache.setObject(image, forKey: fileName as NSString, cost: cost(of: image))
             return image
         }
         #endif
         guard let url = try? BookStorage.fileURL(named: fileName),
               let image = UIImage(contentsOfFile: url.path) else { return nil }
-        cache.setObject(image, forKey: fileName as NSString)
+        cache.setObject(image, forKey: fileName as NSString, cost: cost(of: image))
         return image
+    }
+
+    private func cost(of image: UIImage) -> Int {
+        Int(image.size.width * image.size.height * image.scale * image.scale * 4)
     }
 }
 
