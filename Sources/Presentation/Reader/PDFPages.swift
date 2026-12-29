@@ -333,8 +333,7 @@ private struct PDFPages: UIViewRepresentable {
         let view = ContinuousPDFView()
         let coordinator = context.coordinator
         let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.tapped))
-        // 独占单击：避免 PDFView 同时把这次点按当作文字选择而在页面上留下选择光标。
-        tap.cancelsTouchesInView = true
+        tap.cancelsTouchesInView = false
         tap.delegate = coordinator
         view.addGestureRecognizer(tap)
         NotificationCenter.default.addObserver(coordinator, selector: #selector(Coordinator.changed(_:)),
@@ -383,13 +382,14 @@ private struct PDFPages: UIViewRepresentable {
             guard let view = notification.object as? PDFView, let page = view.currentPage else { return }
             let index = parent.document.index(for: page)
             guard index < parent.document.pageCount else { return }
+            // 翻页后清除可能残留的文字选择光标，避免页面上出现一条竖线。
+            view.clearSelection()
             Task { @MainActor [weak self] in self?.parent.onPage(index) }
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            // 单击唤出工具栏时不与 PDFView 内置手势同时识别，避免触发文字选择留下光标。
-            false
+            true
         }
     }
 }
