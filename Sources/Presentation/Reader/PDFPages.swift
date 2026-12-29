@@ -136,7 +136,7 @@ struct PDFReader: View {
                     Button("搜索", systemImage: "magnifyingglass") {
                         sheet = .search
                     }
-                    Button("朗读当前页", systemImage: speechIcon) {
+                    Button(speechActionLabel, systemImage: speechIcon) {
                         if speech.state == .idle {
                             confirmsSpeechConsent = true
                         } else if let text = document.page(at: pageIndex)?.string {
@@ -197,6 +197,16 @@ struct PDFReader: View {
         case .loading: "hourglass"
         case .paused: "speaker.slash"
         case .idle, .failed: "speaker.wave.2"
+        }
+    }
+
+    /// 按钮标签随播放状态变化：未朗读时为「朗读当前页」，播放中/暂停时切换为对应操作。
+    private var speechActionLabel: String {
+        switch speech.state {
+        case .playing: "暂停朗读"
+        case .paused: "继续朗读"
+        case .loading: "停止"
+        case .idle, .failed: "朗读当前页"
         }
     }
 

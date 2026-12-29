@@ -220,3 +220,9 @@
 - 测试总数 66，全部通过。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 66 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
 - 遗留：真机验收待完成。
+
+## 2026-12-29 · PDF 朗读按钮状态标签
+
+- PDF 阅读器「朗读当前页」按钮的 VoiceOver 标签随播放状态变化：未朗读时「朗读当前页」，播放中「暂停朗读」，暂停时「继续朗读」，加载中「停止」。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 66 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
+- 遗留：真机验收待完成。
