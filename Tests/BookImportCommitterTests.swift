@@ -320,4 +320,22 @@ final class BookImportCommitterTests: XCTestCase {
                                     in: fixture.context, save: unexpectedSave)
         XCTAssertEqual(failed.results, [.failed(fileName: "a", reason: "损坏"), .failed(fileName: "b", reason: "锁定")])
     }
+
+    func testPerformPendingCleanupOnStartupRemovesUnreferencedCopiesAndKeepsBooks() throws {
+        let fixture = try Fixture()
+        defer { try? fixture.tearDown() }
+        let service = BookImportCommitter(directory: { fixture.directory }, defaults: fixture.defaults)
+        let orphan = "\(UUID()).txt"
+        try Data([9]).write(to: fixture.directory.appending(path: orphan))
+        // 残留副本与已入库书籍的引用都登记待清理。
+        for name in [orphan, fixture.existing.storedFileName] {
+            BookImportCommitter.recordPendingCleanup(name, in: fixture.defaults)
+        }
+        let before = try fixture.files()
+        XCTAssertEqual(service.performPendingCleanup(in: fixture.context), 0, "未入库副本应被清理，已入库引用保留")
+        XCTAssertEqual(try fixture.files(), before.subtracting([orphan]))
+        XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<Book>()), 1)
+        // 再次调用时没有残留，直接返回 0。
+        XCTAssertEqual(service.performPendingCleanup(in: fixture.context), 0)
+    }
 }

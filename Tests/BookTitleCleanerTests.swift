@@ -106,4 +106,15 @@ extension BookTitleCleanerTests {
         XCTAssertEqual(BookTitleCleaner.clean(title: "春（北岸工作室）", author: "北岸").title, "春（北岸工作室）")
         XCTAssertEqual(BookTitleCleaner.clean(title: "春（初版） (叶岚 著) (www.example.com)", author: "").title, "春（初版）")
     }
+
+    func testPureSourceMarkerTitleFallsBackToPlaceholder() {
+        // 整个标题只是来源标记时不能原样显示广告文本。
+        for title in ["(z-library.sk)", "(www.example.com)", "(Anna’s Archive)"] {
+            let result = BookTitleCleaner.clean(title: title, author: "")
+            XCTAssertEqual(result.title, "未命名书籍")
+            XCTAssertFalse(result.title.localizedCaseInsensitiveContains("z-library"))
+            XCTAssertFalse(result.title.localizedCaseInsensitiveContains("example.com"))
+            XCTAssertFalse(result.title.localizedCaseInsensitiveContains("archive"))
+        }
+    }
 }

@@ -122,6 +122,12 @@ struct BookImportCommitter {
         defaults.set(Array(pending), forKey: cleanupKey)
     }
 
+    /// 启动时重试上次未清理成功的副本；只处理未入库的文件。
+    @discardableResult
+    func performPendingCleanup(in context: ModelContext) -> Int {
+        cleanUp([], in: context, shared: context)
+    }
+
     /// 只清理未入库的副本。即使上次清理中断，也要重新核对数据库引用。
     private func cleanUp(_ copies: Set<String>, in context: ModelContext, shared: ModelContext) -> Int {
         var pending = Set(defaults.stringArray(forKey: Self.cleanupKey) ?? []).union(copies)

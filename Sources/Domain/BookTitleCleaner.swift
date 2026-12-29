@@ -50,7 +50,11 @@ enum BookTitleCleaner {
                 title = group.prefix
             }
         }
-        return Result(title: BookDisplayMetadata.title(from: title.isEmpty ? rawTitle : title), author: displayAuthor)
+        // 清洗后为空时回退再清洗一次原名，仍为空说明只是来源标记，用占位标题。
+        if title.isEmpty {
+            title = removingSources(from: normalized(rawTitle))
+        }
+        return Result(title: BookDisplayMetadata.title(from: title.isEmpty ? "未命名书籍" : title), author: displayAuthor)
     }
 
     private static func normalized(_ text: String) -> String {

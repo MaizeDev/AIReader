@@ -43,16 +43,6 @@ struct BookImportService {
     private let coverService = BookCoverService()
     var defaults: UserDefaults = .standard
 
-    func contentFingerprint(for sourceURL: URL) async throws -> String {
-        let hasAccess = sourceURL.startAccessingSecurityScopedResource()
-        defer {
-            if hasAccess { sourceURL.stopAccessingSecurityScopedResource() }
-        }
-        return try await Task.detached(priority: .userInitiated) {
-            try BookFingerprint.make(for: sourceURL)
-        }.value
-    }
-
     /// 让系统提前开始下载这些 iCloud 文件，后面逐本处理时就不用再等。
     func startDownloads(for urls: [URL]) {
         for url in urls {
@@ -178,19 +168,5 @@ struct BookImportService {
         )
         importCompleted = true
         return importedBook
-    }
-
-    /// 单本导入（复制 + 解析）。批量导入请用 `BookBatchImporter`。
-    func importBook(from sourceURL: URL, knownFingerprint: String? = nil) async throws -> ImportedBookMetadata {
-        let staged = try await stage(from: sourceURL)
-        return try await finish(staged)
-    }
-
-    /// 为已导入但还没有封面的 PDF 补一张缩略封面。返回封面文件名。
-    func backfillCover(for book: Book) async -> String? {
-        guard book.format == .pdf, book.coverFileName == nil,
-              let url = try? BookStorage.fileURL(named: book.storedFileName),
-              FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return try? coverService.makePDFCover(for: url)
     }
 }

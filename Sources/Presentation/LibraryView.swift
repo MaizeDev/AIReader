@@ -64,6 +64,10 @@ struct LibraryView: View {
             .navigationTitle("书架")
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbarVisibility(isSelecting ? .hidden : .automatic, for: .tabBar)
+            .task {
+                // 首次出现时重试上次未清理成功的未入库副本。
+                BookImportCommitter().performPendingCleanup(in: modelContext)
+            }
             .toolbar {
                 if isSelecting {
                     selectionToolbar
@@ -341,6 +345,10 @@ struct LibraryView: View {
                 Label("分享书籍", systemImage: "square.and.arrow.up")
             }
             .disabled(selectedFileURLs.isEmpty || selectedFileURLs.count != selectedBooks.count)
+            .accessibilityHint(
+                selectedFileURLs.isEmpty || selectedFileURLs.count != selectedBooks.count
+                    ? "部分所选书籍的文件缺失，无法分享" : ""
+            )
         }
     }
 
@@ -503,12 +511,14 @@ struct LibraryView: View {
                     try FileManager.default.removeItem(at: fileURL)
                 } catch {
                     failures.append(fileName)
+                    // 文件删除失败时登记待清理，下次启动重试，避免残留孤儿文件。
+                    BookImportCommitter.recordPendingCleanup(fileName, in: .standard)
                 }
             }
             finishSelection()
             pendingRemoval = []
             if !failures.isEmpty {
-                importError = "书籍已从书架移除，但有 \(failures.count) 个本地文件未能删除。"
+                importError = "书籍已从书架移除，但有 \(failures.count) 个本地文件未能删除。残留文件将在下次启动时自动清理。"
             }
         } catch {
             finishSelection()
