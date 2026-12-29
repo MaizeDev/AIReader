@@ -163,3 +163,9 @@
 - 离开阅读页、暂停或切换书籍时通过既有 `stop()` 自动恢复系统默认锁屏行为。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 60 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
 - 遗留：真机朗读体验、后台播放与长文本分段续播仍待验收。
+
+## 2026-12-29 · 朗读支持后台播放
+
+- `project.yml` 声明 `UIBackgroundModes: audio`，锁屏或切到后台时朗读可继续播放；`SpeechReader` 已有的 `.playback` 音频会话配置与之配合。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 60 项测试通过，0 失败、0 跳过；生成的 `Info.plist` 含 `UIBackgroundModes`。后台实际续航与恢复行为待真机验收。
+- 遗留：真机朗读体验、后台播放实际表现与长文本分段续播仍待验收。

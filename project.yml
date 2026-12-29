@@ -22,6 +22,8 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: AI Reader
+        UIBackgroundModes:
+          - audio
         UILaunchScreen: {}
         UIUserInterfaceStyle: Automatic
         UISupportedInterfaceOrientations:
