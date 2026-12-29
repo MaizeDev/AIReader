@@ -331,3 +331,13 @@
 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 81 项测试通过，0 失败；`git diff --cached --check` 通过。
 
 待办（性能审查）：TextPage 分页窗口倍增加迭代上限、TXT/EPUB 朗读文本内存占用、@Query 全量加载与 displayMetadata 重复计算、朗读分段主线程阻塞、PDF 大纲与搜索重复解析等。
+
+## 2026-12-30 · 24 小时深度审查第四轮（隐私/测试/分页性能）
+
+- `perf: 分页迭代上限与朗读分段移出主线程` — TextPage 倍增窗口最多 8 轮防超长文本陷入长布局；SpeechReader.start 背景下分段，完成回主线程恢复断点并播放。
+- `fix: Keychain 仅本机可访问与删除文件名校验` — API Key 增加 `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`；删除书籍前校验文件名不含路径分隔；删除确认文案与实际行为对齐；PreviewLibrary 样书目录可由环境变量覆盖。
+- `test: 补充排序、存储统计、分段边界与指纹等核心测试` — 新增 ShelfSortOrderTests、BookStorageUsageTests、SpeechProgressCleanupTests，追加 emoji/CRLF 分段、指纹复制、ImportReport 清理提示、ReaderFile 边界等测试。测试总数 94。
+
+验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，94 项测试 0 失败；`git diff --cached --check` 通过。
+
+隐私审查遗留（未做）：证书固定（需评估）、设置术语统一、测试断言中 sk-test fixture 加注释。
