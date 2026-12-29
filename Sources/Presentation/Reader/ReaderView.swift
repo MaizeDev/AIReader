@@ -188,7 +188,7 @@ struct ReaderView: View {
             if speech.state == .idle && !loadsSpeechText {
                 confirmsSpeechConsent = true
             } else {
-                speech.toggle(text: speechText)
+                speech.toggle(text: speechText, bookId: book.id)
             }
         } label: {
             HStack(spacing: Spacing.xs) {

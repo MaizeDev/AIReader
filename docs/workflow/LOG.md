@@ -252,3 +252,10 @@
 - `SpeechReader.pause()` 立即把当前段与位置写入 `SpeechProgress`，锁屏、切入其他 App 或系统结束进程后重新打开同一本书也能从暂停处继续。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
 - 遗留：真机验收待完成。
+
+## 2026-12-29 · 朗读失败后重试保留书籍断点
+
+- `SpeechReader.toggle(text:bookId:)` 在失败重试路径传入当前书籍 ID，避免朗读失败后再次点按丢失断点保存与恢复。
+- `ReaderView` 的朗读按钮在暂停/继续/失败重试分支统一传入 `book.id`。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机验收待完成。

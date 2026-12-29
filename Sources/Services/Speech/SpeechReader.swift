@@ -90,7 +90,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     var isPlaying: Bool { state == .playing }
 
     /// 根据当前状态开始、暂停、继续或重新开始朗读。
-    func toggle(text: String) {
+    func toggle(text: String, bookId: UUID? = nil) {
         switch state {
         case .playing:
             pause()
@@ -99,7 +99,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         case .loading:
             stop()
         case .idle, .failed:
-            start(text: text)
+            start(text: text, bookId: bookId)
         }
     }
 
