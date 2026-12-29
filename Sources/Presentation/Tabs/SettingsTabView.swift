@@ -77,11 +77,16 @@ struct SettingsTabView: View {
                         Text("语速")
                         Slider(value: $speechRate, in: 0.5...2.0, step: 0.1)
                             .accessibilityLabel("语速")
-                            .accessibilityValue(String(format: "%.1f 倍", speechRate))
-                        Text(String(format: "%.1fx", speechRate))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 44, alignment: .trailing)
+                            .accessibilityValue("\(String(format: "%.1f", speechRate)) 倍，\(rateDescription)")
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(String(format: "%.1fx", speechRate))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                            Text(rateDescription)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(minWidth: 44, alignment: .trailing)
                     }
                 } header: {
                     Text("朗读")
@@ -93,6 +98,11 @@ struct SettingsTabView: View {
                     TextField("语音 ID（留空使用默认）", text: $speechVoice)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                    if speechVoice != FishAudioClient.defaultVoiceID {
+                        Button("恢复默认语音") {
+                            speechVoice = FishAudioClient.defaultVoiceID
+                        }
+                    }
                 } header: {
                     Text("语音")
                 } footer: {
@@ -118,6 +128,13 @@ struct SettingsTabView: View {
             }
         }
         .tint(Palette.accent)
+    }
+
+    private var rateDescription: String {
+        let rounded = (speechRate * 10).rounded() / 10
+        if rounded < 0.9 { return "较慢" }
+        if rounded > 1.1 { return "较快" }
+        return "正常"
     }
 
     private func saveAndTest() {
