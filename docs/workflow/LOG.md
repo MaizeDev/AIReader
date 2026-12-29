@@ -341,3 +341,14 @@
 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，94 项测试 0 失败；`git diff --cached --check` 通过。
 
 隐私审查遗留（未做）：证书固定（需评估）、设置术语统一、测试断言中 sk-test fixture 加注释。
+
+## 2026-12-30 · 24 小时深度审查第五、六轮（Schema/无障碍/EPUB 目录）
+
+- `feat: SwiftData 版本化 Schema 与迁移计划` — 新增 AIReaderSchemaV1 与 AIReaderMigrationPlan（stages 为空），容器改用 Schema(versionedSchema:) 创建；新增 3 项 schema 测试（含旧式未版本化磁盘存储的兼容读取）。
+- `fix: 无障碍与对比度打磨` — 减少动态效果时禁用分页推挤与工具栏淡入；书架项合并为单一 VoiceOver 元素；阅读器标题栏补按钮语义与提示；选中态对勾去白底改用画布色；PDF 缩略图卡片使用 Palette.card 底色。
+- `test: 分页超长文本与空白朗读快速失败回归测试` — 补两处性能修复的回归。
+- `feat: EPUB 阅读器增加目录入口` — 新增 EPUBContents 与 EPUBTOCEntry：展平 Readium 嵌套目录、按层级缩进、空目录空状态；顶栏目录按钮调用 navigator.go(to:) 跳转；新增 2 项目录展平测试。测试总数 100。
+
+验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，100 项测试 0 失败；模拟器实机走查确认 EPUB 顶栏出现目录按钮。
+
+遗留：PDF 旋转页与 cropBox 原点的手写坐标经复核为 display 空间一致（未改）；PDFMarkup 每次笔画落盘与跨页 undo 栈待优化；动态字体下部分 lineLimit/固定高度待改进。
