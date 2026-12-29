@@ -41,6 +41,8 @@ struct TextPages: View {
     let fontSize: CGFloat
     let onTap: () -> Void
     let onPosition: (ReaderPosition) -> Void
+    /// 用户手动翻页时通知，供朗读跳段到新页对应的分段。
+    var onPageTurn: ((Int) -> Void)?
     /// 朗读位置跟随：朗读到该 UTF-16 偏移时自动翻到对应页。nil 表示未在朗读。
     var speechLocation: Int?
     var followSpeech: Bool = true
@@ -107,6 +109,7 @@ struct TextPages: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
             show(start: starts.last ?? 0, size: size)
         }
+        onPageTurn?(page.range.location)
     }
 
     private func show(start: Int, size: CGSize) {

@@ -167,6 +167,41 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         start(text: text, bookId: bookId)
     }
 
+    /// 用户手动翻页时，跳到新页对应的分段继续朗读。
+    /// 仅当朗读进行中（播放/暂停）才生效；目标分段与当前相同则忽略。
+    func jump(toOffset offset: Int) {
+        guard isActive, !segments.isEmpty, let key = SpeechKeychain.load() else { return }
+        guard let index = segmentIndex(containing: offset), index != currentSegment else { return }
+        loadTask?.cancel()
+        loadTask = nil
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetched.removeAll()
+        player?.stop()
+        player = nil
+        loadTask = Task { [weak self] in
+            await self?.playSegment(index, apiKey: key)
+        }
+    }
+
+    /// 找到包含该原文偏移（UTF-16）的分段索引。
+    func segmentIndex(containing offset: Int) -> Int? {
+        guard !segments.isEmpty else { return nil }
+        var low = 0
+        var high = segments.count - 1
+        var best = 0
+        while low <= high {
+            let mid = (low + high) / 2
+            if segments[mid].location <= offset {
+                best = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return best
+    }
+
     private func stop(saved: Bool) {
         if saved, let bookId {
             SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation)

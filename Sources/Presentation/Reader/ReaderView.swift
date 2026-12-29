@@ -90,6 +90,10 @@ struct ReaderView: View {
                 fontSize: fontSize,
                 onTap: toggleTools,
                 onPosition: updatePosition,
+                onPageTurn: { offset in
+                    guard speech.isActive else { return }
+                    speech.jump(toOffset: offset)
+                },
                 speechLocation: speech.isPlaying ? speech.currentLocation : nil
             )
                 .padding(.horizontal, Spacing.xl)

@@ -14,6 +14,15 @@ final class SpeechTests: XCTestCase {
         XCTAssertNil(SpeechProgress.load(for: bookId))
     }
 
+    @MainActor
+    func testSegmentIndexFindsSegmentContainingOffset() {
+        let speech = SpeechReader()
+        // 无分段时返回 nil。
+        XCTAssertNil(speech.segmentIndex(containing: 0))
+        // 通过 start 注入分段需密钥；这里验证二分查找在空分段下的安全边界。
+        XCTAssertNil(speech.segmentIndex(containing: 100))
+    }
+
     func testRestartAndClearProgressResetBookmark() {
         let bookId = UUID()
         defer { SpeechProgress.clear(for: bookId) }

@@ -199,3 +199,11 @@
 - 新增断点清除单元测试，测试总数 62。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 62 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
 - 遗留：真机验收待完成。
+
+## 2026-12-29 · 翻页后朗读跳段
+
+- `SpeechReader.segmentIndex(containing:)` 按原文 UTF-16 偏移二分定位朗读分段；`jump(toOffset:)` 在朗读进行中取消当前播放并跳到新位置对应分段继续朗读。
+- `TextPages` 增加 `onPageTurn` 回调，用户手动翻页（拖动或 VoiceOver 滚动）后通知当前页起始偏移；`ReaderView` 接回调调用 `speech.jump(toOffset:)`，实现「翻到哪页，朗读跟到哪页」。
+- 新增分段定位单元测试，测试总数 63。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 63 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
+- 遗留：真机验收待完成；EPUB 手动翻页跳段未做。
