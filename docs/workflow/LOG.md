@@ -277,3 +277,9 @@
 - 从 `SpeechProgress` 恢复时，`currentLocation` 改为取当前分段实际记录的原文位置，不再信任可能过期的旧位置；书文件被替换或内容变化时也不会与当前分段错位。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
 - 遗留：真机验收待完成。
+
+## 2026-12-29 · 未开始朗读时不覆盖已有断点
+
+- `SpeechReader.stop(saved:)` 仅在本轮确实开始过朗读（`totalSegments > 0`）时才写入进度；未读先退出或直接返回书架不再把 `segment: 0` 写回并覆盖用户原有断点。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机验收待完成。

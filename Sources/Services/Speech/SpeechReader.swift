@@ -210,7 +210,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     private func stop(saved: Bool) {
-        if saved, let bookId {
+        if saved, let bookId, totalSegments > 0 {
             SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation)
         }
         self.bookId = nil
