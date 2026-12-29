@@ -6,6 +6,7 @@ struct SettingsTabView: View {
     @State private var apiKey = ""
     @State private var status: Status = .idle
     @State private var showsKey = false
+    @State private var showsClearConfirmation = false
     @AppStorage("speech.rate") private var speechRate = 1.0
     @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
@@ -35,9 +36,7 @@ struct SettingsTabView: View {
                         .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || status == .testing)
                     if !apiKey.isEmpty {
                         Button("清除 API Key", role: .destructive) {
-                            apiKey = ""
-                            SpeechKeychain.delete()
-                            status = .idle
+                            showsClearConfirmation = true
                         }
                     }
                 } header: {
@@ -107,22 +106,32 @@ struct SettingsTabView: View {
                     apiKey = stored
                 }
             }
+            .alert("清除 API Key？", isPresented: $showsClearConfirmation) {
+                Button("清除", role: .destructive) {
+                    apiKey = ""
+                    SpeechKeychain.delete()
+                    status = .idle
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("将从本机钥匙串中移除已保存的 API Key。")
+            }
         }
         .tint(Palette.accent)
     }
 
     private func saveAndTest() {
         let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        SpeechKeychain.save(trimmed)
         status = .testing
         Task {
             do {
                 let info = try await FishAudioClient().inspectKey(trimmed)
+                SpeechKeychain.save(trimmed)
                 let type = info.keyType == "scoped" ? "Scoped" : "Classic"
                 let permission = info.canSynthesize ? "可朗读" : "缺少 tts:write"
                 status = .valid("\(type) Key · \(permission)")
             } catch {
-                status = .failed(error.localizedDescription)
+                status = .failed("\(error.localizedDescription)（验证失败，未保存该 Key）")
             }
         }
     }
