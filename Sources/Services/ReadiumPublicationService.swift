@@ -109,7 +109,7 @@ struct EPUBSpeechAnchor: Equatable, Sendable {
         for anchor in anchors {
             guard let progression = anchor.locator.locations.totalProgression else { continue }
             let distance = abs(progression - target)
-            let matchesHref = anchor.locator.href == locator.href
+            let matchesHref = anchor.locator.href.anyURL.isEquivalentTo(locator.href)
             if distance < bestDistance || (distance == bestDistance && matchesHref && !bestMatchesHref) {
                 best = anchor
                 bestDistance = distance
