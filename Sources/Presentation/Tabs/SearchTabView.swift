@@ -32,7 +32,11 @@ struct SearchTabView: View {
                         description: Text("输入书名或作者开始搜索。")
                     )
                 } else if results.isEmpty {
-                    ContentUnavailableView.search(text: searchText)
+                    ContentUnavailableView(
+                        "没有找到「\(searchText)」",
+                        systemImage: "magnifyingglass",
+                        description: Text("没有匹配的书名或作者，请换个关键词试试。")
+                    )
                 } else {
                     List(results) { book in
                         Button { readingBook = book } label: {
