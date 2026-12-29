@@ -20,6 +20,8 @@ struct ReaderView: View {
     @State private var epubAnchors: [EPUBSpeechAnchor] = []
     @State private var lastEPUBAnchorOffset: Int?
     @State private var epubFollowTask: Task<Void, Never>?
+    @State private var epubContents: [EPUBTOCEntry] = []
+    @State private var showsEPUBContents = false
     @AppStorage("speech.rate") private var speechRate = 1.0
     @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
@@ -56,6 +58,12 @@ struct ReaderView: View {
             if speechAvailable {
                 speechButton
                     .padding(Spacing.md)
+            }
+        }
+        .sheet(isPresented: $showsEPUBContents) {
+            EPUBContents(entries: epubContents) { link in
+                guard case .epub(let navigator) = content else { return }
+                Task { _ = await navigator.go(to: link) }
             }
         }
         .task(id: showsTools && position != nil && !voiceOver && !confirmsSpeechConsent) {
@@ -132,6 +140,9 @@ struct ReaderView: View {
                             Button("返回书架", systemImage: "chevron.backward") { dismiss() }
                         }
                         Spacer()
+                        if isTop, case .epub = content {
+                            Button("目录", systemImage: "list.bullet") { showsEPUBContents = true }
+                        }
                     }
                     .labelStyle(.iconOnly)
                     .font(.title3.weight(.medium))
@@ -177,6 +188,8 @@ struct ReaderView: View {
                     publication: publication, initialLocation: start,
                     config: .init(preferences: preferences, preloadPreviousPositionCount: 1, preloadNextPositionCount: 2)
                 ))
+                var counter = 0
+                epubContents = EPUBTOCEntry.flatten(publication.manifest.tableOfContents, counter: &counter)
                 // EPUB 文本按需提取，避免打开书籍时额外解包整本书。
                 loadsSpeechText = true
             case .pdf:
