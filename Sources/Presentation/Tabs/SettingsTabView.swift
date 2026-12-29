@@ -24,10 +24,12 @@ struct SettingsTabView: View {
                         TextField("sk-fish-…", text: $apiKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .accessibilityLabel("Fish Audio API Key")
                     } else {
                         SecureField("sk-fish-…", text: $apiKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .accessibilityLabel("Fish Audio API Key")
                     }
                     Button("保存并测试") { saveAndTest() }
                         .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || status == .testing)

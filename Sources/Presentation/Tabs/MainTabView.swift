@@ -60,15 +60,19 @@ struct MainTabView: View {
         TabView(selection: $selectedTab) {
             Tab("书架", systemImage: "books.vertical", value: .shelf) {
                 LibraryView()
+                    .tint(Palette.accent)
             }
             Tab("笔记", systemImage: "note.text", value: .notes) {
                 NotesTabView()
+                    .tint(Palette.accent)
             }
             Tab("设置", systemImage: "gearshape", value: .settings) {
                 SettingsTabView()
+                    .tint(Palette.accent)
             }
             Tab("搜索", systemImage: "magnifyingglass", value: .search, role: searchRole) {
                 SearchTabView()
+                    .tint(Palette.accent)
             }
         }
     }
