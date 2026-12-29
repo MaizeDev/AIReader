@@ -272,6 +272,16 @@ final class SpeechTests: XCTestCase {
         XCTAssertTrue(info.canSynthesize)
     }
 
+    @MainActor
+    func testStartWithBlankTextFailsFast() {
+        // start 的校验顺序：文本非空先于 Key 检查；空白文本应立即进入 .failed，
+        // 不依赖钥匙串状态，也不会启动后台分段任务。
+        let speech = SpeechReader()
+        speech.start(text: " \n\t ", bookId: UUID())
+        XCTAssertEqual(speech.state, .failed("没有可朗读的内容。"))
+        XCTAssertFalse(speech.isActive)
+    }
+
     private func makeSession(handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)) -> URLSession {
         StubURLProtocol.handler = handler
         let config = URLSessionConfiguration.ephemeral

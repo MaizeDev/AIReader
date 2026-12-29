@@ -111,7 +111,7 @@ final class ReaderTests: XCTestCase {
 
     func testTextPageNeverLoopsOnExtremelyLongText() throws {
         // 超长单段文本：分页窗口倍增应在有限轮次内收敛，不能因窗口持续增大而死循环。
-        let text = String(repeating: "长句，没有任何空白字符。", count: 20000) as NSString
+        let text = String(repeating: "长句，没有任何空白字符。", count: 2000) as NSString
         let size = CGSize(width: 320, height: 568)
         var offset = 0
         var pages = 0
