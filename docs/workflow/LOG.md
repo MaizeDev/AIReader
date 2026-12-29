@@ -183,3 +183,11 @@
 - 监听 `AVAudioSession.routeChangeNotification`：拔出耳机或断开蓝牙时自动暂停，避免突然从扬声器外放。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 60 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
 - 遗留：音频中断与耳机断开的真实行为需真机验收。
+
+## 2026-12-29 · 朗读断点续读
+
+- 新增 `SpeechProgress`（UserDefaults 存储），按书籍 ID 记录当前朗读分段与原文偏移；`SpeechReader.start(text:bookId:)` 自动恢复上次进度，播放过程中实时保存，朗读完毕清除断点。
+- `ReaderView` 启动朗读时传入 `book.id`，重新打开同一本书继续上次位置。
+- 新增断点保存/读取/清除单元测试，测试总数 61。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 61 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
+- 遗留：跨设备同步断点未做；真机验收待完成。

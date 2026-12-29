@@ -33,6 +33,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private let client: FishAudioClient
+    @ObservationIgnored private var bookId: UUID?
 
     override init() {
         self.client = FishAudioClient()
@@ -100,8 +101,9 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    func start(text: String) {
-        stop()
+    func start(text: String, bookId: UUID? = nil) {
+        stop(saved: true)
+        self.bookId = bookId
         UIApplication.shared.isIdleTimerDisabled = true
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -114,11 +116,18 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         }
         segments = SpeechSegmenter.details(of: text)
         totalSegments = segments.count
-        currentSegment = 0
-        currentLocation = 0
+        if let bookId, let saved = SpeechProgress.load(for: bookId),
+           saved.segment < segments.count {
+            currentSegment = saved.segment
+            currentLocation = saved.location
+        } else {
+            currentSegment = 0
+            currentLocation = 0
+        }
         configureAudioSession()
+        let startIndex = currentSegment
         loadTask = Task { [weak self] in
-            await self?.playSegment(0, apiKey: key)
+            await self?.playSegment(startIndex, apiKey: key)
         }
     }
 
@@ -144,6 +153,19 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     func stop() {
+        stop(saved: true)
+    }
+
+    /// 清除指定书籍的朗读断点，下次从头开始。
+    func clearProgress(for bookId: UUID) {
+        SpeechProgress.clear(for: bookId)
+    }
+
+    private func stop(saved: Bool) {
+        if saved, let bookId {
+            SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation)
+        }
+        self.bookId = nil
         UIApplication.shared.isIdleTimerDisabled = false
         loadTask?.cancel()
         loadTask = nil
@@ -157,6 +179,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         totalSegments = 0
         currentLocation = 0
         segments = []
+        self.bookId = nil
     }
 
     private func playSegment(_ index: Int, apiKey: String) async {
@@ -189,6 +212,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             player = next
             next.play()
             state = .playing
+            if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
             prefetch(after: index, apiKey: apiKey)
         } catch is CancellationError {
             return
@@ -232,8 +256,9 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             guard let self, self.player === player else { return }
             let next = self.currentSegment + 1
             guard next < self.segments.count, let key = SpeechKeychain.load() else {
-                self.state = .idle
-                self.currentSegment = 0
+                // 全书朗读完毕，清除断点，下次重新开始。
+                if let bookId { self.clearProgress(for: bookId) }
+                self.stop(saved: false)
                 return
             }
             self.loadTask = Task { [weak self] in

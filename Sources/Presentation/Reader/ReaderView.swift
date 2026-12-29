@@ -259,7 +259,7 @@ struct ReaderView: View {
             lastEPUBAnchorOffset = nil
             loadsSpeechText = false
         }
-        speech.start(text: speechText)
+        speech.start(text: speechText, bookId: book.id)
     }
 
     /// EPUB 朗读时跟随当前分段位置跳转到对应章节。
