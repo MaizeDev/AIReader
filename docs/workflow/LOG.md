@@ -176,3 +176,10 @@
 - `ReaderView` 监听 `speech.currentLocation`，朗读进入新元素时通过 `EPUBNavigatorViewController.go(to:)` 跳转到对应章节位置；同一锚点不重复跳转，避免抖动。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 60 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
 - 遗留：EPUB 真实分页渲染下的跟随效果需真机验收。
+
+## 2026-12-29 · 音频中断与耳机断开处理
+
+- `SpeechReader` 监听 `AVAudioSession.interruptionNotification`：来电/闹钟/Siri 打断时暂停，打断结束且系统建议恢复时继续朗读。
+- 监听 `AVAudioSession.routeChangeNotification`：拔出耳机或断开蓝牙时自动暂停，避免突然从扬声器外放。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 60 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：音频中断与耳机断开的真实行为需真机验收。

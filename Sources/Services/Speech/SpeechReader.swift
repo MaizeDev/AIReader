@@ -37,6 +37,44 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     override init() {
         self.client = FishAudioClient()
         super.init()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleInterruption(_:)),
+            name: AVAudioSession.interruptionNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleRouteChange(_:)),
+            name: AVAudioSession.routeChangeNotification,
+            object: nil
+        )
+    }
+
+    /// 来电、闹钟或 Siri 等打断音频会话时暂停；打断结束后恢复朗读。
+    @objc private func handleInterruption(_ notification: Notification) {
+        guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        switch type {
+        case .began:
+            guard state == .playing else { return }
+            pause()
+        case .ended:
+            let options = (notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
+                .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
+            guard state == .paused, options.contains(.shouldResume) else { return }
+            resume()
+        @unknown default:
+            break
+        }
+    }
+
+    /// 拔掉耳机或断开蓝牙时暂停，避免突然从扬声器外放。
+    @objc private func handleRouteChange(_ notification: Notification) {
+        guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
+        guard reason == .oldDeviceUnavailable, state == .playing else { return }
+        pause()
     }
 
     var isActive: Bool {
