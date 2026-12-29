@@ -289,3 +289,19 @@
 - `SpeechReader.start` 的 `self.bookId = bookId` 移到文本与 API Key 校验通过之后，校验失败时不会把当前书籍绑定状态改掉。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
 - 遗留：真机验收待完成。
+
+## 2026-12-29 · 24 小时深度审查第一轮修复（代码/UI/体验）
+
+四路并行只读审查（代码质量、UI/UIX、朗读与阅读、导入与存储）共 48 条发现，逐项修复并分功能提交：
+
+- `fix: 朗读状态机并发与边界缺陷` — didFinish 回调增加 state == .playing 守卫；合成失败恢复锁屏计时器；jump() 同步 currentSegment/currentLocation 并置 state 为 .loading；segmentIndex 边界返回 nil 并抽出纯函数；清理重复赋值；补 2 项测试。
+- `fix: 手写标注清理与 PDF 滚动手势` — PDFMarkup 空笔迹删除时同步从 book.pdfInk 移除；layoutSubviews 按 isInMarkupMode 重设滚动视图手势；补 1 项测试。
+- `fix: 导入与存储数据一致性` — 删除书籍文件失败登记待清理并在书架启动时重试；BookTitleCleaner 空标题兜底；存储文案据实；分享禁用无障碍提示；移除 3 处死代码；补 2 项测试。
+- `fix: TXT 编码探测的 GB18030 误判` — UTF-8 解码后乱码启发式回退 GB18030；补 3 项测试。
+- `fix: 阅读与设置界面体验打磨` — trailingGroup 边界防崩溃；阅读失败页返回出路；移除死按钮；EPUB 首次朗读先弹同意并提取文本；弹窗期间暂停自动收起；搜索空态与可点击；设置失败对比度与 Slider 无障碍；PDF 目录书签角标统一 accent；PDF 搜索取消/损坏文档修复；补 1 项测试。
+
+验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 76 项测试通过，0 失败、0 跳过；`git diff --cached --check` 通过。
+
+已核实误报：import-audit 指出的 BookBatchImporter FingerprintSet 并发竞争不成立——整个类型 `@MainActor`，去重判定与登记在主 actor 串行执行。
+
+遗留：真机验收项（PDF 占屏、长文档滚动、真机朗读/后台音频/钥匙串）仍待完成；下一轮可处理 UI 审查中未做的项（手动排序无障碍重排、TXT 点按翻页、PDF 缩略图分辨率、多列适配 iPad、搜索结果定位等）。
