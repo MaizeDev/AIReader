@@ -265,3 +265,9 @@
 - `SpeechReader.start` 在校验文本、API Key 均通过后才设置 `isIdleTimerDisabled = true`；校验失败时不再让屏幕常亮。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
 - 遗留：真机验收待完成。
+
+## 2026-12-29 · 修复「从头重读」断点被写回
+
+- `SpeechReader.restart` 先 `stop(saved: false)` 丢弃当前断点，再清除进度并重新 `start`；避免 `start` 内部的 `stop(saved: true)` 把旧进度写回，导致「从头重读」仍从旧位置开始。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 67 项测试通过，0 失败、0 跳过；`git diff --check` 通过。
+- 遗留：真机验收待完成。

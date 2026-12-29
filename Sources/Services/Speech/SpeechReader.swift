@@ -168,6 +168,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     /// 从第一段重新开始朗读（清除该书断点）。
     func restart(text: String, bookId: UUID) {
+        // 先停止并丢弃当前断点，避免 start 内的 stop 把旧进度写回。
+        stop(saved: false)
         clearProgress(for: bookId)
         start(text: text, bookId: bookId)
     }
