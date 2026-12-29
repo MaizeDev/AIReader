@@ -116,20 +116,32 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         }
         self.bookId = bookId
         UIApplication.shared.isIdleTimerDisabled = true
-        segments = SpeechSegmenter.details(of: text)
-        totalSegments = segments.count
-        if let bookId, let saved = SpeechProgress.load(for: bookId),
-           saved.segment < segments.count {
-            currentSegment = saved.segment
-            currentLocation = segments[saved.segment].location
-        } else {
-            currentSegment = 0
-            currentLocation = 0
-        }
+        state = .loading
         configureAudioSession()
-        let startIndex = currentSegment
-        loadTask = Task { [weak self] in
-            await self?.playSegment(startIndex, apiKey: key)
+
+        // 长文本的全文分段在后台执行，避免阻塞主线程；完成后回主线程配置断点与开始播放。
+        // 整个 start → 分段 → 配置 → 播放在一个异步任务里串行，stop() 的任务取消能中断它。
+        loadTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let segments = SpeechSegmenter.details(of: text)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                // MainActor.run 排队期间若已被 stop()/start() 取消，不能把旧分段写回覆盖新状态。
+                guard let self, !Task.isCancelled else { return }
+                self.segments = segments
+                self.totalSegments = segments.count
+                if let bookId, let saved = SpeechProgress.load(for: bookId),
+                   saved.segment < segments.count {
+                    self.currentSegment = saved.segment
+                    self.currentLocation = segments[saved.segment].location
+                } else {
+                    self.currentSegment = 0
+                    self.currentLocation = 0
+                }
+                let startIndex = self.currentSegment
+                self.loadTask = Task { [weak self] in
+                    await self?.playSegment(startIndex, apiKey: key)
+                }
+            }
         }
     }
 

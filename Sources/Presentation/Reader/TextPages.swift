@@ -19,6 +19,10 @@ struct TextPage {
         ]
         let path = CGPath(rect: CGRect(origin: .zero, size: size), transform: nil)
         var length = min(4096, text.length - start)
+        // 倍增窗口的最大轮次：超长文本下防止反复对越来越大的窗口做全文布局而陷入死循环。
+        // 正常分页在达到上限前已收敛；达到上限后返回当前可见范围作为一页，翻页仍可继续推进。
+        let maxRounds = 8
+        var rounds = 0
         while true {
             let window = text.rangeOfComposedCharacterSequences(for: NSRange(location: start, length: length))
             let source = NSAttributedString(string: text.substring(with: window), attributes: attributes)
@@ -27,6 +31,13 @@ struct TextPage {
             let count = CTFrameGetVisibleStringRange(layout).length
             guard count > 0 else { return nil }
             if count < window.length || NSMaxRange(window) == text.length {
+                frame = layout
+                range = NSRange(location: start, length: count)
+                return
+            }
+            rounds += 1
+            guard rounds < maxRounds else {
+                // 达到最大倍增轮次仍未收敛：用当前可见范围作为一页返回，保证翻页能继续推进，不死循环。
                 frame = layout
                 range = NSRange(location: start, length: count)
                 return
@@ -49,6 +60,9 @@ struct TextPages: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    // 页起始偏移栈：starts.count 同时被当作页码显示，后退翻页依赖 removeLast() 弹栈。
+    // 朗读 follow 前向时只追加不裁剪：removeFirst() 会让页码从 1 重新计数并破坏后退语义，
+    // 极端长书（数千页）时每个元素仅 8 字节，内存增长可接受，故保留写入。
     @State private var starts = [0]
     @State private var page: TextPage?
     @State private var isForward = true
