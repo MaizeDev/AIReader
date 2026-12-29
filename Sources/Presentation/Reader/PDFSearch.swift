@@ -12,10 +12,19 @@ struct PDFMatch: Identifiable {
 // can stop a long scan between pages. Show the first occurrence on each matching page.
 actor PDFSearch {
     private var document: PDFDocument?
+    /// 打不开（损坏/加锁）时置为 true，避免后续每页重复尝试打开整个文档。
+    private var failedToOpen = false
 
     func match(on index: Int, query: String, url: URL) -> PDFMatch? {
-        guard !Task.isCancelled, !query.isEmpty else { return nil }
-        if document == nil { document = PDFDocument(url: url) }
+        guard !Task.isCancelled, !query.isEmpty, !failedToOpen else { return nil }
+        if document == nil {
+            let opened = PDFDocument(url: url)
+            guard let opened, !opened.isLocked else {
+                failedToOpen = true
+                return nil
+            }
+            document = opened
+        }
         guard let text = document?.page(at: index)?.string as NSString? else { return nil }
         let range = text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive])
         guard range.location != NSNotFound else { return nil }
@@ -85,6 +94,7 @@ struct PDFSearchSheet: View {
             return
         }
         searching = true
+        defer { searching = false }
         try? await Task.sleep(for: .milliseconds(250))
         for index in 0..<document.pageCount {
             guard !Task.isCancelled else { return }
@@ -92,6 +102,5 @@ struct PDFSearchSheet: View {
             guard !Task.isCancelled else { return }
             if let match { results.append(match) }
         }
-        searching = false
     }
 }

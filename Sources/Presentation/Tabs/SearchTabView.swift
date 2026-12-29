@@ -1,14 +1,19 @@
 import SwiftData
 import SwiftUI
 
-/// 搜索书架中的书名和作者。搜索结果只展示书籍，不打开正文。
+/// 搜索书架中的书名和作者。搜索结果可直接进入阅读。
 struct SearchTabView: View {
     @Query(sort: \Book.importedAt, order: .reverse) private var books: [Book]
     @State private var searchText = ""
+    @State private var readingBook: Book?
+
+    private var trimmedQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     private var results: [Book] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return books }
+        let query = trimmedQuery
+        guard !query.isEmpty else { return [] }
         return books.filter { book in
             book.title.localizedCaseInsensitiveContains(query)
                 || book.author.localizedCaseInsensitiveContains(query)
@@ -20,22 +25,39 @@ struct SearchTabView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if results.isEmpty {
+                if trimmedQuery.isEmpty {
+                    ContentUnavailableView(
+                        "搜索书架",
+                        systemImage: "magnifyingglass",
+                        description: Text("输入书名或作者开始搜索。")
+                    )
+                } else if results.isEmpty {
                     ContentUnavailableView.search(text: searchText)
                 } else {
                     List(results) { book in
-                        HStack(spacing: Spacing.sm) {
-                            BookCoverThumbnail(book: book, side: 44)
-                            VStack(alignment: .leading, spacing: Spacing.xxs) {
-                                Text(book.displayTitle)
-                                    .lineLimit(2)
-                                if !book.displayAuthor.isEmpty {
-                                    Text(book.displayAuthor)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                        Button { readingBook = book } label: {
+                            HStack(spacing: Spacing.sm) {
+                                BookCoverThumbnail(book: book, side: 44)
+                                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                                    Text(book.displayTitle)
+                                        .lineLimit(2)
+                                        .foregroundStyle(Palette.ink)
+                                    if !book.displayAuthor.isEmpty {
+                                        Text(book.displayAuthor)
+                                            .font(.caption)
+                                            .foregroundStyle(Palette.secondaryInk)
+                                    }
                                 }
+                                Spacer()
+                                Image(systemName: "chevron.forward")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Palette.secondaryInk)
                             }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(book.shelfIdentity)
+                        .accessibilityHint("打开阅读")
                     }
                 }
             }
@@ -44,6 +66,9 @@ struct SearchTabView: View {
             .navigationTitle("搜索")
             .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $searchText, prompt: "搜索书名或作者")
+            .navigationDestination(item: $readingBook) { book in
+                ReaderView(book: book)
+            }
         }
         .tint(Palette.accent)
     }

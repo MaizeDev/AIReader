@@ -53,8 +53,8 @@ struct ReaderView: View {
                     .padding(Spacing.md)
             }
         }
-        .task(id: showsTools && position != nil && !voiceOver) {
-            guard showsTools, position != nil, !voiceOver else { return }
+        .task(id: showsTools && position != nil && !voiceOver && !confirmsSpeechConsent) {
+            guard showsTools, position != nil, !voiceOver, !confirmsSpeechConsent else { return }
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             showsTools = false
@@ -79,8 +79,14 @@ struct ReaderView: View {
         case .loading:
             ProgressView("正在打开…")
         case .failed:
-            ContentUnavailableView("无法打开书籍", systemImage: "book.closed",
-                                   description: Text("请检查本机文件是否完整、格式是否受支持。"))
+            ContentUnavailableView {
+                Label("无法打开书籍", systemImage: "book.closed")
+            } description: {
+                Text("请检查本机文件是否完整、格式是否受支持。")
+            } actions: {
+                Button("返回书架") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+            }
         case .epub(let navigator):
             EPUBPages(navigator: navigator, preferences: preferences, onTap: toggleTools, onPosition: updatePosition)
                 .padding(.horizontal, Spacing.sm)
@@ -119,8 +125,6 @@ struct ReaderView: View {
                             Button("返回书架", systemImage: "chevron.backward") { dismiss() }
                         }
                         Spacer()
-                        Button(isTop ? "收藏" : "更多", systemImage: isTop ? "bookmark" : "ellipsis") {}
-                            .disabled(true)
                     }
                     .labelStyle(.iconOnly)
                     .font(.title3.weight(.medium))
@@ -185,7 +189,7 @@ struct ReaderView: View {
 
     private var speechButton: some View {
         Button {
-            if speech.state == .idle && !loadsSpeechText {
+            if speech.state == .idle {
                 confirmsSpeechConsent = true
             } else {
                 speech.toggle(text: speechText, bookId: book.id)

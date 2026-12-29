@@ -11,8 +11,12 @@ enum BookDisplayMetadata {
 
     /// 跳过没有配对的括号或含同类嵌套的副标题，宁可不清理也不从中间截断。
     static func trailingGroup(in value: String) -> (prefix: String, inner: String)? {
-        guard let end = value.last, let start = brackets.first(where: { $0.value == end })?.key,
-              let open = value.lastIndex(of: start) else { return nil }
+        guard !value.isEmpty,
+              let end = value.last,
+              let start = brackets.first(where: { $0.value == end })?.key,
+              let open = value.lastIndex(of: start),
+              value.index(after: open) <= value.index(before: value.endIndex)
+        else { return nil }
         let inner = value[value.index(after: open)..<value.index(before: value.endIndex)]
         let prefix = value[..<open]
         guard !inner.contains(end), prefix.last(where: { $0 == start || $0 == end }) != start else { return nil }

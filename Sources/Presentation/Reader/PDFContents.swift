@@ -174,7 +174,7 @@ private struct PDFCard: View {
             }
             .overlay(alignment: .topTrailing) {
                 if bookmarked {
-                    Image(systemName: "bookmark.fill").foregroundStyle(Palette.tabHighlight).padding(.trailing, Spacing.xs)
+                    Image(systemName: "bookmark.fill").foregroundStyle(Palette.accent).padding(.trailing, Spacing.xs)
                 }
             }
             .overlay(alignment: .bottomTrailing) {

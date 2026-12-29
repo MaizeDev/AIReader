@@ -58,8 +58,12 @@ struct SettingsTabView: View {
                         Label(detail, systemImage: "checkmark.seal.fill")
                             .foregroundStyle(Palette.accent)
                     case .failed(let detail):
-                        Label(detail, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
+                        Label {
+                            Text(detail)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                        }
                     }
                 } header: {
                     Text("连接状态")
@@ -71,6 +75,8 @@ struct SettingsTabView: View {
                     HStack {
                         Text("语速")
                         Slider(value: $speechRate, in: 0.5...2.0, step: 0.1)
+                            .accessibilityLabel("语速")
+                            .accessibilityValue(String(format: "%.1f 倍", speechRate))
                         Text(String(format: "%.1fx", speechRate))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)

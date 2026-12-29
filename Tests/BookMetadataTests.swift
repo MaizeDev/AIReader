@@ -19,6 +19,13 @@ final class BookDisplayMetadataTests: XCTestCase {
         XCTAssertEqual(BookDisplayMetadata.title(from: "The Lord of the Rings"), "The Lord of the Rings")
     }
 
+    func testUnbalancedOrEmptyBracketDoesNotCrash() {
+        XCTAssertNil(BookDisplayMetadata.trailingGroup(in: ""))
+        XCTAssertNil(BookDisplayMetadata.trailingGroup(in: "（"))
+        // 空括号没有可拆分内容，不应崩溃，标题保持原文。
+        XCTAssertEqual(BookDisplayMetadata.title(from: "a（）"), "a（）")
+    }
+
     func testAuthorTakesFirstAuthorAndStripsRoles() {
         XCTAssertEqual(
             BookDisplayMetadata.author(from: "（俄）陀思妥耶夫斯基著 耿济之译"),
