@@ -64,9 +64,15 @@ final class FishAudioClient: @unchecked Sendable {
     func inspectKey(_ key: String) async throws -> FishAudioKeyInfo {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw FishAudioError.missingKey }
-        var request = URLRequest(url: baseURL.appending(path: "apikey/self"))
+        // 测试连接是轻量请求：独立设置 15 秒超时，并禁用缓存避免响应进入 URLCache。
+        var request = URLRequest(
+            url: baseURL.appending(path: "apikey/self"),
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 15
+        )
         request.httpMethod = "GET"
         request.setValue("Bearer \(trimmed)", forHTTPHeaderField: "Authorization")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         let (data, response) = try await perform(request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -86,12 +92,17 @@ final class FishAudioClient: @unchecked Sendable {
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty else { throw FishAudioError.emptyAudio }
 
-        var request = URLRequest(url: baseURL.appending(path: "v1/tts"))
+        // 请求体含书籍原文、响应为音频：不读写本地缓存，也不允许中间缓存留存。
+        var request = URLRequest(
+            url: baseURL.appending(path: "v1/tts"),
+            cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: 120
+        )
         request.httpMethod = "POST"
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(model, forHTTPHeaderField: "model")
-        request.timeoutInterval = 120
         let body: [String: Any] = [
             "text": content,
             "reference_id": voiceID,
@@ -102,6 +113,8 @@ final class FishAudioClient: @unchecked Sendable {
         let maxAttempts = 3
         var lastError: Error?
         for attempt in 1...maxAttempts {
+            // 已取消的任务不再发起新请求，也不进入重试。
+            if Task.isCancelled { throw CancellationError() }
             do {
                 let (data, response) = try await perform(request)
                 guard let http = response as? HTTPURLResponse else { throw FishAudioError.transport("无效响应", retryable: true) }
@@ -119,6 +132,8 @@ final class FishAudioClient: @unchecked Sendable {
             } catch let error as FishAudioError where !error.isRetryable {
                 throw error
             } catch {
+                // 取消不是传输故障：不包装成可重试错误，直接以 CancellationError 结束。
+                if Task.isCancelled { throw CancellationError() }
                 lastError = error
                 try await retryDelay(attempt: attempt)
             }
@@ -131,7 +146,12 @@ final class FishAudioClient: @unchecked Sendable {
             return try await session.data(for: request)
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
         } catch {
+            if Task.isCancelled {
+                throw CancellationError()
+            }
             throw FishAudioError.transport(error.localizedDescription)
         }
     }

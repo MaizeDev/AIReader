@@ -209,6 +209,50 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(attempts, 1, "401 不应重试")
     }
 
+    func testSynthesizeThrowsCancellationErrorWithoutRetry() async {
+        var attempts = 0
+        let session = makeSession { request in
+            attempts += 1
+            throw URLError(.cancelled)
+        }
+        let client = FishAudioClient(session: session)
+        do {
+            _ = try await client.synthesize(text: "你好", apiKey: "sk-test", voiceID: "voice")
+            XCTFail("取消应抛出 CancellationError")
+        } catch is CancellationError {
+            // 预期：URLSession 取消不被包装成可重试的 FishAudioError。
+        } catch let error as FishAudioError {
+            XCTFail("取消不应被包装为 FishAudioError：\(error)")
+        } catch {
+            XCTFail("意外错误：\(error)")
+        }
+        XCTAssertEqual(attempts, 1, "取消后不应重试")
+    }
+
+    func testSynthesizeDisablesCacheAndSetsNoStoreHeader() async throws {
+        let session = makeSession { request in
+            XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+            XCTAssertEqual(request.timeoutInterval, 120, accuracy: 0.001)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data([1]))
+        }
+        let client = FishAudioClient(session: session)
+        _ = try await client.synthesize(text: "你好", apiKey: "sk-test", voiceID: "voice")
+    }
+
+    func testInspectKeyDisablesCacheAndUsesShortTimeout() async throws {
+        let session = makeSession { request in
+            XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+            XCTAssertEqual(request.timeoutInterval, 15, accuracy: 0.001)
+            let body = #"{"key_type":"scoped","effective_scopes":["tts:write"]}"#
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        let client = FishAudioClient(session: session)
+        let info = try await client.inspectKey("sk-test")
+        XCTAssertTrue(info.canSynthesize)
+    }
+
     private func makeSession(handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)) -> URLSession {
         StubURLProtocol.handler = handler
         let config = URLSessionConfiguration.ephemeral
