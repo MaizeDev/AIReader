@@ -121,7 +121,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         if let bookId, let saved = SpeechProgress.load(for: bookId),
            saved.segment < segments.count {
             currentSegment = saved.segment
-            currentLocation = saved.location
+            currentLocation = segments[saved.segment].location
         } else {
             currentSegment = 0
             currentLocation = 0
