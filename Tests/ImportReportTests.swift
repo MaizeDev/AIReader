@@ -79,4 +79,27 @@ final class ImportReportTests: XCTestCase {
 
         XCTAssertEqual(report.results.map(\.displayName), ["a.txt", "乙", "丙"])
     }
+
+    func testFriendlyReasonPassesThroughBookImportError() {
+        XCTAssertEqual(BookBatchImporter.friendlyReason(BookImportError.unsupportedFormat),
+                       "请选择 EPUB、PDF 或 TXT 文件。")
+        XCTAssertEqual(BookBatchImporter.friendlyReason(BookImportError.unableToReadPDF),
+                       "无法读取这个 PDF 文件。请确认文件未损坏。")
+        XCTAssertEqual(BookBatchImporter.friendlyReason(BookImportError.passwordProtectedPDF),
+                       "这个 PDF 受密码保护，暂时无法添加。")
+    }
+
+    func testFriendlyReasonMapsMissingFileAndEncodingCocoaErrors() {
+        XCTAssertEqual(BookBatchImporter.friendlyReason(CocoaError(.fileReadNoSuchFile)),
+                       "无法读取文件，可能已被移动或删除。")
+        XCTAssertEqual(BookBatchImporter.friendlyReason(CocoaError(.fileReadUnknown)),
+                       "无法读取文件，可能已被移动或删除。")
+        XCTAssertEqual(BookBatchImporter.friendlyReason(CocoaError(.fileReadInapplicableStringEncoding)),
+                       "文本编码无法识别，请转换为 UTF-8 后重试。")
+    }
+
+    func testFriendlyReasonFallsBackToLocalizedDescription() {
+        let error = NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "原样描述"])
+        XCTAssertEqual(BookBatchImporter.friendlyReason(error), "原样描述")
+    }
 }

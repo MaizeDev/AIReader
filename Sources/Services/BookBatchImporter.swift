@@ -109,7 +109,28 @@ struct BookBatchImporter {
                 throw error
             }
         } catch {
-            return .failed(fileName: url.lastPathComponent, reason: error.localizedDescription)
+            return .failed(fileName: url.lastPathComponent, reason: Self.friendlyReason(error))
         }
+    }
+
+    /// 把系统错误映射为可操作的中文；其余保留原描述作为 fallback。
+    ///
+    /// BookImportError 已有中文，直接透传；CocoaError 的文件丢失/未知读取
+    /// 和编码错误给出面向用户的建议；其它错误保留 localizedDescription。
+    nonisolated static func friendlyReason(_ error: Error) -> String {
+        if let importError = error as? BookImportError {
+            return importError.localizedDescription
+        }
+        if let cocoaError = error as? CocoaError {
+            switch cocoaError.code {
+            case .fileReadNoSuchFile, .fileReadUnknown:
+                return "无法读取文件，可能已被移动或删除。"
+            case .fileReadInapplicableStringEncoding:
+                return "文本编码无法识别，请转换为 UTF-8 后重试。"
+            default:
+                break
+            }
+        }
+        return error.localizedDescription
     }
 }

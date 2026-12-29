@@ -47,7 +47,7 @@ final class Book {
     }
 
     var displayMetadata: BookTitleCleaner.Result {
-        BookTitleCleaner.clean(title: title, author: author)
+        BookDisplayMetadataCache.shared.metadata(title: title, author: author)
     }
 
     var displayTitle: String { displayMetadata.title }
@@ -75,5 +75,44 @@ final class Book {
         self.pageCount = pageCount
         self.contentFingerprint = contentFingerprint
         self.manualOrder = manualOrder
+    }
+}
+
+/// 按 title + author 缓存清洗结果，避免书架滚动、搜索过滤和排序时对同一本书重复跑正则。
+/// `Book.displayMetadata` 同时被 `ShelfSortOrder.apply` 等非隔离代码读取，因此不加 @MainActor，改用锁保护。
+private final class BookDisplayMetadataCache: @unchecked Sendable {
+    static let shared = BookDisplayMetadataCache()
+
+    private struct Key: Hashable {
+        let title: String
+        let author: String
+    }
+
+    private let lock = NSLock()
+    private var storage: [Key: BookTitleCleaner.Result] = [:]
+    private var order: [Key] = []
+    private let limit = 512
+
+    func metadata(title: String, author: String) -> BookTitleCleaner.Result {
+        let key = Key(title: title, author: author)
+        lock.lock()
+        if let cached = storage[key] {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        // 计算放在锁外用纯函数 BookTitleCleaner 完成，避免重入与长时间持锁。
+        let result = BookTitleCleaner.clean(title: title, author: author)
+        lock.lock()
+        if storage[key] == nil {
+            storage[key] = result
+            order.append(key)
+            if order.count > limit {
+                let evicted = order.removeFirst()
+                storage.removeValue(forKey: evicted)
+            }
+        }
+        lock.unlock()
+        return result
     }
 }

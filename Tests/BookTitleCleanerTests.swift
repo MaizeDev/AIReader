@@ -40,6 +40,19 @@ final class BookTitleCleanerTests: XCTestCase {
     func testAuthorWithSpaceSeparatedCJKNames() {
         XCTAssertEqual(BookDisplayMetadata.author(from: "金观涛 华国凡"), "金观涛")
     }
+
+    @MainActor
+    func testDisplayMetadataIsConsistentAcrossRepeatedReads() {
+        // Book.displayMetadata 走 title+author 缓存：同一组合多次访问应返回一致结果。
+        let title = "潮声（第 06 卷） (z-lib.sk)"
+        let author = "叶岚、江草"
+        let direct = BookTitleCleaner.clean(title: title, author: author)
+        let book = Book(title: title, author: author, format: .txt, storedFileName: "cache.txt")
+        XCTAssertEqual(book.displayMetadata, direct)
+        XCTAssertEqual(book.displayMetadata, direct)
+        let other = Book(title: title, author: author, format: .txt, storedFileName: "cache-2.txt")
+        XCTAssertEqual(other.displayMetadata, direct)
+    }
 }
 
 extension BookTitleCleanerTests {

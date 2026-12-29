@@ -163,7 +163,7 @@ struct LibraryView: View {
         ContentUnavailableView {
             Label("书架还是空的", systemImage: "books.vertical")
         } description: {
-            Text("点击右上角的加号添加 EPUB、PDF 或 TXT 书籍。")
+            Text("点按「添加书籍」导入 EPUB、PDF 或 TXT，可一次选择多本。")
         } actions: {
             Button("添加书籍", systemImage: "plus") {
                 isImporting = true
