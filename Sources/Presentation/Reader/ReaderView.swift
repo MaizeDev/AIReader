@@ -13,7 +13,10 @@ struct ReaderView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .body) private var fontSize: CGFloat = 23
+    @ScaledMetric(relativeTo: .body) private var baseFontSize: CGFloat = 23
+    /// 阅读时手动调节的字号倍率（0.8–1.6），与系统动态字体叠加。
+    @AppStorage("reader.fontScale") private var fontScale = 1.0
+    private var fontSize: CGFloat { baseFontSize * fontScale }
     @State private var content: Content = .loading
     @State private var showsTools = true
     @State private var position: ReaderPosition?
@@ -167,6 +170,16 @@ struct ReaderView: View {
                         Spacer()
                         if isTop, case .epub = content {
                             Button("目录", systemImage: "list.bullet") { showsEPUBContents = true }
+                        }
+                        if !isTop {
+                            Button("缩小字号", systemImage: "textformat.size.smaller") {
+                                fontScale = max(0.8, (fontScale * 10 - 1).rounded() / 10)
+                            }
+                            .disabled(fontScale <= 0.81)
+                            Button("放大字号", systemImage: "textformat.size.larger") {
+                                fontScale = min(1.6, (fontScale * 10 + 1).rounded() / 10)
+                            }
+                            .disabled(fontScale >= 1.59)
                         }
                     }
                     .labelStyle(.iconOnly)

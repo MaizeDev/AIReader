@@ -75,6 +75,8 @@ struct BookCoverArtwork: View {
 @MainActor
 final class CoverImageCache {
     static let shared = CoverImageCache()
+    /// 封面在网格中约 150–220pt、列表中约 72pt 宽；600px 足以覆盖 3x 屏，同时避免缓存整张原图。
+    private static let thumbnailPixelSize: CGFloat = 600
     private let cache = NSCache<NSString, UIImage>()
 
     init() {
@@ -86,15 +88,33 @@ final class CoverImageCache {
     func image(named fileName: String) -> UIImage? {
         if let cached = cache.object(forKey: fileName as NSString) { return cached }
         #if DEBUG
-        if let image = PreviewLibrary.coverImage(named: fileName) {
+        if let original = PreviewLibrary.coverImage(named: fileName) {
+            let image = Self.downsampled(original)
             cache.setObject(image, forKey: fileName as NSString, cost: cost(of: image))
             return image
         }
         #endif
         guard let url = try? BookStorage.fileURL(named: fileName),
-              let image = UIImage(contentsOfFile: url.path) else { return nil }
+              let original = UIImage(contentsOfFile: url.path) else { return nil }
+        let image = Self.downsampled(original)
         cache.setObject(image, forKey: fileName as NSString, cost: cost(of: image))
         return image
+    }
+
+    /// 同步把原图按比例缩到最大边不超过 600px，再放进缓存；尺寸已足够小时直接用原图。
+    private static func downsampled(_ image: UIImage) -> UIImage {
+        let pixelSize = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let longestPixelSide = max(pixelSize.width, pixelSize.height)
+        guard longestPixelSide > thumbnailPixelSize, pixelSize.width > 0, pixelSize.height > 0 else { return image }
+        let ratio = thumbnailPixelSize / longestPixelSide
+        let targetPixelSize = CGSize(width: (pixelSize.width * ratio).rounded(), height: (pixelSize.height * ratio).rounded())
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: targetPixelSize, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetPixelSize))
+        }
     }
 
     private func cost(of image: UIImage) -> Int {

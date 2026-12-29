@@ -66,7 +66,11 @@ struct PDFSearchSheet: View {
     @State private var query = ""
     @State private var results: [PDFMatch] = []
     @State private var searching = false
+    @State private var truncated = false
     @FocusState private var focused: Bool
+
+    /// 单次搜索最多展示的匹配条数，避免整本书数千条命中拖慢列表。
+    private static let maxResults = 500
 
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -89,7 +93,9 @@ struct PDFSearchSheet: View {
                     .accessibilityLabel("第 \(match.page + 1) 页，\(match.excerpt)")
                 }
                 if !results.isEmpty {
-                    Text("共找到 \(results.count) 处匹配")
+                    Text(truncated
+                         ? "结果过多，仅显示前 \(Self.maxResults) 条"
+                         : "共找到 \(results.count) 处匹配")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .listRowSeparator(.hidden)
@@ -121,6 +127,7 @@ struct PDFSearchSheet: View {
 
     private func find(_ term: String) async {
         results = []
+        truncated = false
         guard !term.isEmpty, let url = document.documentURL else {
             searching = false
             return
@@ -132,7 +139,17 @@ struct PDFSearchSheet: View {
             guard !Task.isCancelled else { return }
             let matches = await search.matches(on: index, query: term, url: url)
             guard !Task.isCancelled else { return }
-            results.append(contentsOf: matches)
+            guard !matches.isEmpty else { continue }
+            let remaining = Self.maxResults - results.count
+            guard remaining > 0 else {
+                truncated = true
+                break
+            }
+            results.append(contentsOf: matches.prefix(remaining))
+            if matches.count > remaining {
+                truncated = true
+                break
+            }
         }
     }
 }
