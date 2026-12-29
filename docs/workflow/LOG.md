@@ -213,3 +213,10 @@
 - PDF 阅读器的「朗读当前页」按钮新增长按菜单：「从头重读」清除当前页朗读状态并重新合成该页语音，「停止朗读」停止播放。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 63 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
 - 遗留：真机验收待完成。
+
+## 2026-12-29 · 朗读分段偏移回归测试
+
+- 新增 `SpeechSegmenter.details(of:)` 的偏移与段落边界回归测试：偏移随段落累加，分隔符不计入语音文本，长句硬分割后偏移持续叠加。
+- 测试总数 66，全部通过。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 66 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
+- 遗留：真机验收待完成。

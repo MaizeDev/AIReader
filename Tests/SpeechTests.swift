@@ -49,6 +49,26 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(SpeechSegmenter.segments(of: " \n\t "), [])
     }
 
+    func testDetailsPreservesOffsetsAndParagraphBounds() {
+        let text = "第一句。第二句！\n\n第三句？"
+        let details = SpeechSegmenter.details(of: text, maxLength: 100)
+        XCTAssertEqual(details.map(\.text), ["第一句。第二句！", "第三句？"])
+        XCTAssertEqual(details.map(\.location), [0, 10])
+    }
+
+    func testDetailsHardSplitOffsetsAddUp() {
+        let text = String(repeating: "长", count: 25)
+        let details = SpeechSegmenter.details(of: text, maxLength: 10)
+        XCTAssertEqual(details.map(\.text), [String(repeating: "长", count: 10), String(repeating: "长", count: 10), String(repeating: "长", count: 5)])
+        XCTAssertEqual(details.map(\.location), [0, 10, 20])
+    }
+
+    func testDetailsDropsParagraphSeparatorsFromSpokenText() {
+        let text = "第一段。\n\n第二段。"
+        let details = SpeechSegmenter.details(of: text)
+        XCTAssertEqual(details.map(\.text), ["第一段。", "第二段。"])
+    }
+
     func testInspectKeyUsesAuthorizationAndParsesScopes() async throws {
         let session = makeSession { request in
             XCTAssertEqual(request.httpMethod, "GET")
