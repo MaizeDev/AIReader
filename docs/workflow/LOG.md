@@ -207,3 +207,9 @@
 - 新增分段定位单元测试，测试总数 63。
 - 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 63 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
 - 遗留：真机验收待完成；EPUB 手动翻页跳段未做。
+
+## 2026-12-29 · PDF 朗读浮动按钮命令菜单
+
+- PDF 阅读器的「朗读当前页」按钮新增长按菜单：「从头重读」清除当前页朗读状态并重新合成该页语音，「停止朗读」停止播放。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，iPhone 18 Pro / iOS 27.2 共 63 项测试通过，0 失败、0 跳过；编译无警告；`git diff --check` 通过。
+- 遗留：真机验收待完成。

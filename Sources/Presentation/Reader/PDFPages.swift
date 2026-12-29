@@ -143,6 +143,18 @@ struct PDFReader: View {
                             speech.toggle(text: text)
                         }
                     }
+                    .contextMenu {
+                        Button("从头重读", systemImage: "backward.end.fill") {
+                            guard let text = document.page(at: pageIndex)?.string else { return }
+                            speech.stop()
+                            speech.updateRate(Float(speechRate))
+                            speech.voice = speechVoice
+                            speech.start(text: text)
+                        }
+                        Button("停止朗读", systemImage: "stop.fill") {
+                            speech.stop()
+                        }
+                    }
                     let saved = book.hasBookmark(at: pageIndex)
                     Button(saved ? "取消收藏" : "收藏当前页", systemImage: saved ? "bookmark.fill" : "bookmark") {
                         let previous = book.pdfBookmarks
