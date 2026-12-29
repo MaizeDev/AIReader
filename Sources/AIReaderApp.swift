@@ -70,6 +70,9 @@ final class AppModelContainerBootstrap: ObservableObject {
     }
 
     private static func makePersistentContainer() throws -> ModelContainer {
-        try ModelContainer(for: Book.self)
+        try ModelContainer(
+            for: Schema(versionedSchema: AIReaderSchemaV1.self),
+            migrationPlan: AIReaderMigrationPlan.self
+        )
     }
 }
