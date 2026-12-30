@@ -473,3 +473,4 @@
 - `fix: 阅读器工具按钮禁用时降低不透明度（字号到达边界更可辨）` — `ReaderToolStyle` 在 `isEnabled == false` 时降低不透明度到 0.35，与 `PDFActionStyle` 一致。
 - 核对：设置页清除 Key 仍有确认；朗读按钮 loading 再点即停止；EPUB 目录关闭与跳转流程正常。
 - 验证：`./scripts/verify.sh` 通过，116 项测试 0 失败。
+- 同日续：`feat: 从笔记 Tab 进入书籍时定位到第一处有笔记或收藏的页` — 点笔记列表项时把该书的 ReadingProgress 设为最小编号的笔记/收藏页再进入阅读；验证通过（116 项测试）。
