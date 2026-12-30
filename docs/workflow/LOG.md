@@ -547,3 +547,11 @@
 - 核对 Fish Audio [快速入门](https://docs.fish.audio/developer-guide/getting-started/quickstart.md) 的免费模型说明；`swiftc -swift-version 6` 编译项目的 `FishAudioClient.swift` 与本地探针，临时会话、不跟随重定向。两把 Key 的 `inspectKey` 均有 `tts:write`；仅第一把通过 `s3-pro-free` 及默认音色合成一次自写短句。内存中的 MP3 为 37,334 字节，AVAudioPlayer 识别单声道、2.324875 秒。没有上传书籍、保存音频或验证实际出声；未查询账单。
 - `swiftc -O -swift-version 6` 单独编译 `SpeechSegmenter.swift` 和基准入口，`/usr/bin/time -l` 分进程测量。输入为「一二三四五六七八九十。第二句话，测试分段和内存。」加换行，分别重复 0、40,000、120,000 次。`details(of:)` 耗时约 0、0.80、2.35 秒；峰值 footprint 1,687,936 / 16,957,872 / 50,119,112 字节。单次 macOS 进程基线；不等于 iOS App 峰值。复测入口在本地忽略目录 `build/segment-baseline.meDE3x/Bench.swift`。
 - 当前文档相对链接及 `git diff --cached --check` 通过。后续优先验证朗读确认与退出时取消；最终真机验收仍待用户执行。
+
+## 2026-12-30 · 01 朗读确认
+
+- 原路径：两种阅读器的重读绕过确认，失败态可从 `toggle` 启动合成；EPUB 首次重读可能传入空正文并清断点，PDF 重读可能恢复旧段落。
+- `ReaderView`、`PDFPages` 共用 `SpeechStartDialogs` 和 `SpeechReader.request`，无 Key 先提示设置；只有明确同意才启动新会话，取消仅丢弃请求。EPUB 普通启动和重读共用按需提取路径，提取失败可重试。PDF 从确认时的当前页取文，确认弹窗不再依赖自动隐藏的工具栏。重读在检查正文和复查 Key 后清断点；播放控制不读取页文字、不弹确认。
+- `Tests/SpeechTests.swift` 新增 5 项离线测试：缺 Key、取消绑定与断点、播放控制路由、确认后 Key 丢失或空正文、普通续读与重读的首段请求。使用注入的假 Key 和已有 `StubURLProtocol` 拦截自写两段文字，模拟 401，不使用真实 Key、私人书籍或联网合成。
+- `xcrun simctl list devices available` 无启动设备，复用 iPhone Air / iOS 27.2；`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过。`xcrun xcresulttool get test-results summary` 和 `tests` 核查 `Test-AIReader-2026.12.30_23-48-17-+0800.xcresult`：124 通过、0 失败、0 跳过。构建有通用模拟器占位设备版本提示；xcresult 记录 4 条主线程同步激活/停用音频会话的运行时警告，留待 04 复核。
+- EPUB 提取与 PDF 取页核对了源码调用链，未端到端操作弹窗、加载实书或验证真机出声。02 EPUB 异步退出未开始，提取期间停止、离开或重启仍需验证。

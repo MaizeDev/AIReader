@@ -36,8 +36,7 @@ struct PDFReader: View {
             self.initialPage = nil
         }
     }
-    @State private var confirmsSpeechConsent = false
-    @State private var showsMissingKeyAlert = false
+    @State private var speechPrompt: SpeechReader.Prompt?
     @AppStorage("speech.rate") private var speechRate = 1.0
     @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
@@ -104,6 +103,23 @@ struct PDFReader: View {
         .alert("无法保存笔迹", isPresented: $markup.saveFailed) {
             Button("好", role: .cancel) {}
         }
+        .alert("朗读失败", isPresented: speechFailure) {
+            if speechFailureNeedsSettings {
+                Button("前往设置") {
+                    AppRouter.shared.selectedTab = .settings
+                    dismiss()
+                }
+            }
+            Button("好", role: .cancel) {}
+        } message: {
+            if case .failed(let message) = speech.state { Text(message) }
+        }
+        .modifier(SpeechStartDialogs(prompt: $speechPrompt, scope: "当前页文字") { mode in
+            let text = document.page(at: pageIndex)?.string ?? ""
+            speech.updateRate(Float(speechRate))
+            speech.voice = speechVoice
+            speech.startAfterConsent(mode, text: text, bookId: book.id)
+        })
         .onDisappear { speech.stop() }
         .task(id: showsTools && !voiceOver && sheet == nil && !markup.isEditing) {
             guard showsTools, !voiceOver, sheet == nil, !markup.isEditing else { return }
@@ -160,23 +176,11 @@ struct PDFReader: View {
                         sheet = .search
                     }
                     Button(speechActionLabel, systemImage: speechIcon) {
-                        if speech.state == .idle {
-                            if SpeechKeychain.load() == nil {
-                                showsMissingKeyAlert = true
-                            } else {
-                                confirmsSpeechConsent = true
-                            }
-                        } else if let text = document.page(at: pageIndex)?.string {
-                            speech.toggle(text: text, bookId: book.id)
-                        }
+                        speechPrompt = speech.request()
                     }
                     .contextMenu {
                         Button("从头重读", systemImage: "backward.end.fill") {
-                            guard let text = document.page(at: pageIndex)?.string else { return }
-                            speech.stop()
-                            speech.updateRate(Float(speechRate))
-                            speech.voice = speechVoice
-                            speech.start(text: text, bookId: book.id)
+                            speechPrompt = speech.request(.restart)
                         }
                         Button("停止朗读", systemImage: "stop.fill") {
                             speech.stop()
@@ -203,38 +207,6 @@ struct PDFReader: View {
             }
             .labelStyle(.iconOnly)
             .font(.title3.weight(.medium))
-        }
-        .alert("朗读失败", isPresented: speechFailure) {
-            if speechFailureNeedsSettings {
-                Button("前往设置") {
-                    AppRouter.shared.selectedTab = .settings
-                    dismiss()
-                }
-            }
-            Button("好", role: .cancel) {}
-        } message: {
-            if case .failed(let message) = speech.state { Text(message) }
-        }
-        .alert("还没有填写朗读 API Key", isPresented: $showsMissingKeyAlert) {
-            Button("前往设置") {
-                AppRouter.shared.selectedTab = .settings
-                dismiss()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("朗读需要 Fish Audio API Key。前往「设置」填写并测试后，回到这本书再点朗读即可。")
-        }
-        .confirmationDialog("使用 Fish Audio 朗读", isPresented: $confirmsSpeechConsent, titleVisibility: .visible) {
-            Button("同意并开始朗读") {
-                if let text = document.page(at: pageIndex)?.string {
-                    speech.updateRate(Float(speechRate))
-                    speech.voice = speechVoice
-                    speech.start(text: text, bookId: book.id)
-                }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("当前页文字会发送到 Fish Audio 进行语音合成。API Key 只保存在本机钥匙串。")
         }
     }
 

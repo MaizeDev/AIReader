@@ -22,9 +22,7 @@ struct ReaderView: View {
     @State private var position: ReaderPosition?
     @State private var speech = SpeechReader()
     @State private var speechText = ""
-    @State private var confirmsSpeechConsent = false
-    @State private var showsMissingKeyAlert = false
-    @State private var loadsSpeechText = false
+    @State private var speechPrompt: SpeechReader.Prompt?
     @State private var epubAnchors: [EPUBSpeechAnchor] = []
     @State private var lastEPUBAnchorOffset: Int?
     @State private var epubFollowTask: Task<Void, Never>?
@@ -76,8 +74,8 @@ struct ReaderView: View {
                 Task { _ = await navigator.go(to: link) }
             }
         }
-        .task(id: showsTools && position != nil && !voiceOver && !confirmsSpeechConsent) {
-            guard showsTools, position != nil, !voiceOver, !confirmsSpeechConsent else { return }
+        .task(id: showsTools && position != nil && !voiceOver && speechPrompt == nil) {
+            guard showsTools, position != nil, !voiceOver, speechPrompt == nil else { return }
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             showsTools = false
@@ -233,8 +231,6 @@ struct ReaderView: View {
                 ))
                 var counter = 0
                 epubContents = EPUBTOCEntry.flatten(publication.manifest.tableOfContents, counter: &counter)
-                // EPUB 文本按需提取，避免打开书籍时额外解包整本书。
-                loadsSpeechText = true
             case .pdf:
                 loaded = .pdf(try await ReaderFile.pdf(at: url))
             case .txt:
@@ -252,16 +248,7 @@ struct ReaderView: View {
 
     private var speechButton: some View {
         Button {
-            if speech.state == .idle {
-                if SpeechKeychain.load() == nil {
-                    // 没有 API Key：直接提示去设置，而不是先同意再失败。
-                    showsMissingKeyAlert = true
-                } else {
-                    confirmsSpeechConsent = true
-                }
-            } else {
-                speech.toggle(text: speechText, bookId: book.id)
-            }
+            speechPrompt = speech.request()
         } label: {
             HStack(spacing: Spacing.xs) {
                 Image(systemName: speechIcon)
@@ -281,8 +268,7 @@ struct ReaderView: View {
         .accessibilityHint("使用 Fish Audio 朗读本书")
         .contextMenu {
             Button("从头重读", systemImage: "backward.end.fill") {
-                lastEPUBAnchorOffset = nil
-                speech.restart(text: speechText, bookId: book.id)
+                speechPrompt = speech.request(.restart)
             }
             Button("停止朗读", systemImage: "stop.fill") {
                 speech.stop()
@@ -299,23 +285,9 @@ struct ReaderView: View {
         } message: {
             if case .failed(let message) = speech.state { Text(message) }
         }
-        .alert("还没有填写朗读 API Key", isPresented: $showsMissingKeyAlert) {
-            Button("前往设置") {
-                AppRouter.shared.selectedTab = .settings
-                dismiss()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("朗读需要 Fish Audio API Key。前往「设置」填写并测试后，回到这本书再点朗读即可。")
-        }
-        .confirmationDialog("使用 Fish Audio 朗读", isPresented: $confirmsSpeechConsent, titleVisibility: .visible) {
-            Button("同意并开始朗读") {
-                Task { await beginSpeech() }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("书籍文字会发送到 Fish Audio 进行语音合成。API Key 只保存在本机钥匙串。")
-        }
+        .modifier(SpeechStartDialogs(prompt: $speechPrompt, scope: "书籍文字") { mode in
+            Task { await beginSpeech(mode) }
+        })
     }
 
     private var speechIcon: String {
@@ -350,22 +322,21 @@ struct ReaderView: View {
         return message.contains("API Key") || message.contains("Key") || message.contains("tts:write") || message.contains("额度")
     }
 
-    private func beginSpeech() async {
+    private func beginSpeech(_ mode: SpeechReader.StartMode) async {
         speech.updateRate(Float(speechRate))
         speech.voice = speechVoice
         guard let url = try? BookStorage.fileURL(named: book.storedFileName) else {
             speech.state = .failed("找不到本机书籍文件。")
             return
         }
-        if book.format == .epub, loadsSpeechText, speechText.isEmpty {
+        if book.format == .epub, speechText.isEmpty {
             speech.state = .loading
             let extracted = await ReadiumPublicationService().extractSpeechContent(at: url)
             speechText = extracted?.text ?? ""
             epubAnchors = extracted?.anchors ?? []
-            lastEPUBAnchorOffset = nil
-            loadsSpeechText = false
         }
-        speech.start(text: speechText, bookId: book.id)
+        if mode == .restart { lastEPUBAnchorOffset = nil }
+        speech.startAfterConsent(mode, text: speechText, bookId: book.id)
     }
 
     /// EPUB 朗读时跟随当前分段位置跳转到对应章节。

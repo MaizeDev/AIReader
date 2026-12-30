@@ -15,6 +15,13 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         case failed(String)
     }
 
+    enum StartMode { case resumeProgress, restart }
+
+    enum Prompt: Equatable {
+        case missingKey
+        case confirm(StartMode)
+    }
+
     var state: State = .idle
     var currentSegment = 0
     var totalSegments = 0
@@ -43,14 +50,16 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private let client: FishAudioClient
+    @ObservationIgnored private let loadKey: () -> String?
     @ObservationIgnored private var bookId: UUID?
     /// 本轮是否真的开始过播放；加载中就停止时不应写入段 0 断点覆盖已有进度。
     @ObservationIgnored private var hasStartedPlayback = false
     /// 当前暂停是否由音频打断触发，打断结束后仅据此决定是否自动恢复。
     @ObservationIgnored private var pausedByInterruption = false
 
-    override init() {
-        self.client = FishAudioClient()
+    init(client: FishAudioClient = FishAudioClient(), loadKey: @escaping () -> String? = SpeechKeychain.load) {
+        self.client = client
+        self.loadKey = { loadKey()?.trimmingCharacters(in: .whitespacesAndNewlines) }
         super.init()
         NotificationCenter.default.addObserver(
             self,
@@ -102,31 +111,40 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     var isPlaying: Bool { state == .playing }
 
-    /// 根据当前状态开始、暂停、继续或重新开始朗读。
-    func toggle(text: String, bookId: UUID? = nil) {
-        switch state {
-        case .playing:
-            pause()
-        case .paused:
-            resume()
-        case .loading:
-            stop()
-        case .idle, .failed:
-            start(text: text, bookId: bookId)
+    /// 主按钮只直接控制已有会话；新会话（包括失败重试和重读）必须等用户确认。
+    func request(_ mode: StartMode = .resumeProgress) -> Prompt? {
+        if mode == .resumeProgress {
+            switch state {
+            case .playing:
+                pause()
+                return nil
+            case .paused:
+                resume()
+                return nil
+            case .loading:
+                stop()
+                return nil
+            case .idle, .failed:
+                break
+            }
         }
+        guard let key = loadKey(), !key.isEmpty else { return .missingKey }
+        return .confirm(mode)
     }
 
-    func start(text: String, bookId: UUID? = nil) {
-        stop(saved: true)
+    func startAfterConsent(_ mode: StartMode, text: String, bookId: UUID) {
+        stop()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             state = .failed("没有可朗读的内容。")
             return
         }
-        guard let key = SpeechKeychain.load(), !key.isEmpty else {
+        guard let key = loadKey(), !key.isEmpty else {
             state = .failed(FishAudioError.missingKey.localizedDescription)
             return
         }
+        // 确认后重新检查正文和 Key，再丢弃旧断点，避免 stop() 写回旧段落。
+        if mode == .restart { clearProgress(for: bookId) }
         self.bookId = bookId
         hasStartedPlayback = false
         UIApplication.shared.isIdleTimerDisabled = true
@@ -143,7 +161,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
                 guard let self, !Task.isCancelled else { return }
                 self.segments = segments
                 self.totalSegments = segments.count
-                if let bookId, let saved = SpeechProgress.load(for: bookId),
+                if let saved = SpeechProgress.load(for: bookId),
                    saved.segment < segments.count {
                     self.currentSegment = saved.segment
                     self.currentLocation = segments[saved.segment].location
@@ -195,22 +213,14 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     /// 清除指定书籍的朗读断点，下次从头开始。
-    func clearProgress(for bookId: UUID) {
+    private func clearProgress(for bookId: UUID) {
         SpeechProgress.clear(for: bookId)
-    }
-
-    /// 从第一段重新开始朗读（清除该书断点）。
-    func restart(text: String, bookId: UUID) {
-        // 先停止并丢弃当前断点，避免 start 内的 stop 把旧进度写回。
-        stop(saved: false)
-        clearProgress(for: bookId)
-        start(text: text, bookId: bookId)
     }
 
     /// 用户手动翻页时，跳到新页对应的分段继续朗读。
     /// 仅当朗读进行中（播放/暂停）才生效；目标分段与当前相同则忽略。
     func jump(toOffset offset: Int) {
-        guard isActive, !segments.isEmpty, let key = SpeechKeychain.load() else { return }
+        guard isActive, !segments.isEmpty, let key = loadKey() else { return }
         guard let index = segmentIndex(containing: offset), index != currentSegment else { return }
         loadTask?.cancel()
         loadTask = nil
@@ -366,7 +376,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             // state == .playing 守卫：段尾瞬间若已被 pause() 置为 .paused，
             // 不再推进到下一段；player 保持非 nil，以便 resume 继续播放。
             let next = self.currentSegment + 1
-            guard next < self.segments.count, let key = SpeechKeychain.load() else {
+            guard next < self.segments.count, let key = self.loadKey() else {
                 // 全书朗读完毕，清除断点，下次重新开始。
                 if let bookId { self.clearProgress(for: bookId) }
                 self.stop(saved: false)

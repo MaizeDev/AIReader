@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 
 @testable import AIReader
@@ -274,12 +275,103 @@ final class SpeechTests: XCTestCase {
 
     @MainActor
     func testStartWithBlankTextFailsFast() {
-        // start 的校验顺序：文本非空先于 Key 检查；空白文本应立即进入 .failed，
-        // 不依赖钥匙串状态，也不会启动后台分段任务。
-        let speech = SpeechReader()
-        speech.start(text: " \n\t ", bookId: UUID())
+        let speech = SpeechReader(loadKey: { XCTFail("空正文无需再次读取 Key"); return nil })
+        speech.startAfterConsent(.resumeProgress, text: " \n\t ", bookId: UUID())
         XCTAssertEqual(speech.state, .failed("没有可朗读的内容。"))
         XCTAssertFalse(speech.isActive)
+    }
+
+    @MainActor
+    func testMissingKeyPreventsStartRetryAndRestart() {
+        for key in [nil, "", "  "] as [String?] {
+            let speech = SpeechReader(loadKey: { key })
+            for state in [SpeechReader.State.idle, .failed("模拟失败")] {
+                speech.state = state
+                XCTAssertEqual(speech.request(), .missingKey)
+                XCTAssertEqual(speech.request(.restart), .missingKey)
+                XCTAssertEqual(speech.state, state)
+            }
+        }
+    }
+
+    @MainActor
+    func testCancellingConsentPreservesPlaybackAndProgress() {
+        let id = UUID()
+        defer { SpeechProgress.clear(for: id) }
+        SpeechProgress.save(for: id, segment: 1, location: 6)
+        let speech = SpeechReader(loadKey: { "sk-test" })
+        var prompt: SpeechReader.Prompt?
+        let dialogs = SpeechStartDialogs(prompt: Binding(get: { prompt }, set: { prompt = $0 }), scope: "书籍文字") { _ in
+            XCTFail("取消不得准备或发送正文")
+        }
+        for state in [SpeechReader.State.idle, .failed("模拟失败"), .playing, .paused, .loading] {
+            speech.state = state
+            if !speech.isActive {
+                prompt = speech.request()
+                XCTAssertEqual(prompt, .confirm(.resumeProgress))
+                dialogs.isConfirming.wrappedValue = false
+                XCTAssertNil(prompt)
+            }
+            prompt = speech.request(.restart)
+            XCTAssertEqual(prompt, .confirm(.restart))
+            XCTAssertTrue(dialogs.isConfirming.wrappedValue)
+            dialogs.isConfirming.wrappedValue = false
+            XCTAssertNil(prompt)
+            XCTAssertEqual(speech.state, state)
+            XCTAssertEqual(SpeechProgress.load(for: id), .init(segment: 1, location: 6))
+        }
+    }
+
+    @MainActor
+    func testPlaybackControlsDoNotPromptOrReadKey() {
+        let speech = SpeechReader(loadKey: { XCTFail("播放控制不需要 Key"); return nil })
+        for state in [SpeechReader.State.playing, .paused, .loading] {
+            speech.state = state
+            XCTAssertNil(speech.request())
+        }
+        XCTAssertEqual(speech.state, .idle)
+    }
+
+    @MainActor
+    func testConfirmedRestartRechecksKeyAndTextBeforeClearingProgress() {
+        let id = UUID()
+        defer { SpeechProgress.clear(for: id) }
+        SpeechProgress.save(for: id, segment: 1, location: 6)
+        var key: String? = "sk-test"
+        let speech = SpeechReader(loadKey: { key })
+        XCTAssertEqual(speech.request(.restart), .confirm(.restart))
+        key = nil
+        speech.startAfterConsent(.restart, text: "模拟正文", bookId: id)
+        XCTAssertEqual(speech.state, .failed(FishAudioError.missingKey.localizedDescription))
+        XCTAssertEqual(SpeechProgress.load(for: id), .init(segment: 1, location: 6))
+        key = "sk-test"
+        speech.startAfterConsent(.restart, text: "", bookId: id)
+        XCTAssertEqual(speech.state, .failed("没有可朗读的内容。"))
+        XCTAssertEqual(SpeechProgress.load(for: id), .init(segment: 1, location: 6))
+    }
+
+    @MainActor
+    func testConfirmedRestartSendsPageBeginningWhileNormalStartResumes() async throws {
+        let id = UUID()
+        defer { SpeechProgress.clear(for: id) }
+        for mode in [SpeechReader.StartMode.resumeProgress, .restart] {
+            SpeechProgress.save(for: id, segment: 1, location: 6)
+            let sent = XCTestExpectation(description: "离线拦截首段请求")
+            let session = makeSession { request in
+                let data = try XCTUnwrap(request.httpBody ?? bodyText(from: request.httpBodyStream))
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                XCTAssertEqual(body["text"] as? String, mode == .restart ? "本页首段。" : "本页次段。")
+                sent.fulfill()
+                return (HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!, Data())
+            }
+            let speech = SpeechReader(client: FishAudioClient(session: session), loadKey: { "sk-test" })
+            defer { speech.stop() }
+            guard case .confirm(let confirmed) = speech.request(mode) else { return XCTFail("应先要求确认") }
+            speech.startAfterConsent(confirmed, text: "本页首段。\n本页次段。", bookId: id)
+            await fulfillment(of: [sent], timeout: 5)
+            XCTAssertEqual(speech.currentSegment, mode == .restart ? 0 : 1)
+            XCTAssertEqual(SpeechProgress.load(for: id)?.segment, mode == .restart ? nil : 1)
+        }
     }
 
     private func makeSession(handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)) -> URLSession {
