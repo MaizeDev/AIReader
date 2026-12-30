@@ -22,7 +22,13 @@ struct NotesTabView: View {
                     )
                 } else {
                     List(annotatedBooks) { book in
-                        Button { readingBook = book } label: {
+                        Button {
+                            // 进入这本书时定位到第一处有笔记或收藏的页。
+                            if let page = firstAnnotatedPage(for: book) {
+                                ReadingProgress.save(ReadingProgress.Record(page: page), for: book.id)
+                            }
+                            readingBook = book
+                        } label: {
                             HStack(spacing: Spacing.sm) {
                                 BookCoverThumbnail(book: book, side: 44)
                                 VStack(alignment: .leading, spacing: Spacing.xxs) {
@@ -57,6 +63,13 @@ struct NotesTabView: View {
             }
         }
         .tint(Palette.accent)
+    }
+
+    /// 第一处有手写或收藏的页码。
+    private func firstAnnotatedPage(for book: Book) -> Int? {
+        let ink = book.pdfInk.map(\.pageIndex)
+        let marks = book.pdfBookmarks ?? []
+        return (ink + marks).min()
     }
 
     /// 每本书的笔迹页数、收藏页数摘要。
