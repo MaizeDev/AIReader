@@ -24,6 +24,23 @@ final class SpeechPlaybackTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func testStopDuringSegmentationThenResumeAtSavedHardSplitTail() async throws {
+        let prefix = "开头。\r\n" + String(repeating: "𠮷", count: 600)
+        let book = prefix + "尾。下一句。"
+        SpeechProgress.save(for: id, segment: 2, location: prefix.utf16.count)
+        reader.startAfterConsent(.resumeProgress, text: String(repeating: "旧段。\n", count: 10_000), bookId: id)
+        reader.stop()
+        XCTAssertEqual(reader.totalSegments, 0)
+        XCTAssertEqual(progress?.segment, 2)
+        reader.startAfterConsent(.resumeProgress, text: book, bookId: id)
+        try await waitUntil { reader.isPlaying && audio.requests.count >= 2 }
+        XCTAssertEqual(reader.totalSegments, 4)
+        XCTAssertEqual(reader.currentSegment, 2)
+        XCTAssertEqual(reader.currentLocation, prefix.utf16.count)
+        XCTAssertEqual(progress, .init(segment: 2, location: prefix.utf16.count))
+        XCTAssertEqual(audio.requests, ["尾。", "下一句。"])
+    }
+
     func testOnlySuccessfulFinalSegmentClearsProgressWithoutKeyCheck() async throws {
         SpeechProgress.save(for: id, segment: 1, location: 3)
         let second = try await start()

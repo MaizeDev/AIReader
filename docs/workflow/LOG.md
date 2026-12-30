@@ -596,3 +596,22 @@
 - `Tests/SpeechKeySettingsTests.swift` 新增 10 项，注入虚构权限响应、延迟验证和内存钥匙串操作，覆盖新增与替换失败重试、并发重复项、空白输入、权限与验证失败、清除失败重试与缺项、过期结果。未访问真实钥匙串、真实密钥或私人书籍，未联网合成或调用收费服务。
 - `xcrun simctl list devices available` 无已启动设备，复用 iPhone Air / iOS 27.2。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 构建及全量测试通过。`xcrun xcresulttool get test-results summary`、`tests` 和 `get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_07-14-11-+0800.xcresult`：170 通过、0 失败、0 跳过，含新增 10 项、`SpeechTests` 34 项和 `SpeechPlaybackTests` 23 项，结果包无构建及测试警告。构建仍有通用模拟器占位设备缺少系统版本的工具提示。未端到端操作设置页，真实钥匙串持久化、键盘和界面反馈待真机验收。
 - 交接 **06 长文分段**（未开始）：对照本轮 `swiftc -O` 300 万 UTF-16 单元、12 万段基准，核查 `SpeechSegmenter` 的段落数组、无标点长句和取消响应，回归 Unicode 边界及 UTF-16 偏移。保留非本项改动，整轮收口前不推送。
+
+## 2026-12-31 · 06 长文朗读分段
+
+- 起点 `83706e1`。旧版先收集整本段落、单段全部句子和长句硬切数组，逐字桥接并重复计算当前片段字素数；`SpeechReader` 已在后台返回及主线程发布前检查取消，但停止后分段本身仍会跑完。
+- `SpeechSegmenter` 直接扫描原文 `Character`，按 CR、LF、CRLF 和既有句末标点切片，保留段首与句首空白处理、段内短句合并和长句独立尾段。硬切按字素取片，UTF-16 起点从原文和各片长度累加，不再生成中间数组。扫描每 512 个字素、裁剪空白、逐片硬切和返回前检查取消，取消则丢弃所有分段。未改播放发布或断点存储逻辑。
+- 同机 macOS `swiftc -O -swift-version 6` 分别编译起点和最终 `SpeechSegmenter.swift`，复用原 `build/segment-baseline.meDE3x/Bench.swift`，另将重复内容改为单字「长」作无标点对照。`/usr/bin/time -l` 每组新旧各 3 次独立进程，分别取 `details(of:)` 时间及进程 `peak memory footprint` 中位数，默认上限 600。入口、探针及 `final-results.txt` 留在本地忽略目录 `build/segment-06.PBu3ZM/`，原基准不变。
+
+| 自造输入（UTF-16） | 新旧输出段数 | 耗时（旧 → 新） | 峰值字节（旧 → 新） |
+| --- | ---: | ---: | ---: |
+| 空 | 0 | 约 2 → 2 微秒 | 1,687,936 → 1,720,704 |
+| 100 万，分段 | 40,000 | 0.824 → 0.192 秒 | 17,154,504 → 13,189,552 |
+| 300 万，分段 | 120,000 | 2.412 → 0.551 秒 | 49,201,584 → 37,388,696 |
+| 300 万，无标点 | 5,000 | 15.873 → 0.373 秒 | 28,213,704 → 21,742,000 |
+
+- 同编译条件 `Cancel.swift` 单次探针，后台任务发出开始信号约 20 毫秒后取消，从 `cancel()` 到得到返回值：12 万段 2.378 秒 → 0.221 毫秒，无标点 16.210 秒 → 0.108 毫秒。旧版仍返回全部分段（播放器另有拦截），新版均返回 0 段。只是本机采样，不保证调度时延；仍需保存输入及完整输出，不能据此推断 iOS App 峰值、泄漏或真机表现。
+- 离线固定种子对照：常规混排及加入 U+200B 的各 10,000 例与旧版一致。额外混入孤立组合符、ZWJ 和变体标记的 10,000 例中 349 例不同；将旧版仅硬切改为 Swift 字素切片后差异归零。例如旧 `NSString` 硬切 `🇨🇳` 后紧跟 U+0301 时可能重复第二个区域指示符，新版保留完整字素。极端组合若曾触发旧版异常硬切，旧段号可能对应不同内容，不迁移断点。
+- 新增 `Tests/SpeechSegmenterTests.swift` 10 项和 `Tests/SpeechPlaybackTests.swift` 1 项，覆盖混合换行和空白、句子合并、混合字素及 UTF-16 位置、硬切尾段续读、多段、预取消、扫描/裁剪/硬切/最终返回取消及停止后快速重启。使用自造文本和播放替身，未接触真实密钥、私人书籍或联网合成。
+- `xcrun simctl list devices available` 无已启动设备，复用 iPhone Air / iOS 27.2。`xcodebuild test` 首轮新增定向 9 项通过，补两项后 `SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 构建及全量通过。`xcrun xcresulttool get test-results summary`、`tests` 和 `get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_07-41-51-+0800.xcresult`：181 通过、0 失败、0 跳过，含分段 10、播放 24 和原 `SpeechTests` 34 项，无运行时、测试及构建警告；构建命令仍有通用模拟器占位设备缺少系统版本的工具提示。未实测真机朗读、整机内存及续播体验。
+- 交接 **07 EPUB 提取**（未开始）：核查一次收集全部元素和反复计算正文 UTF-16 长度的代价，用自造内容验证锚点、取消及峰值；保留 02 的过期任务拦截和 06 的分段偏移与取消行为。保留本地基准和非本项改动，整轮收口前不推送。
