@@ -571,3 +571,11 @@
 - `Tests/BookRemovalServiceTests.swift` 新增 8 项，使用 SwiftData 内存库、进度回调和模拟文件操作，覆盖单本、批量去重、跨字段与大小写共享、新增在架引用、保存回滚、文件和目录失败、非法路径与过期确认。首轮全量 135 通过、1 失败；`xcodebuild test -only-testing:AIReaderTests/BookRemovalServiceTests/testUnsafePathsNeverReachFileOperationsOrRetryQueue` 定位到含空字符的 `x\0.txt` 读回为 `x`，原路径分隔符检查不足，改为共用上述副本名校验后全量复验通过。
 - `xcrun simctl list devices available` 无启动设备，复用 iPhone Air / iOS 27.2。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过；`xcrun xcresulttool get test-results summary` 和 `tests` 核查 `Test-AIReader-2026.12.31_00-54-44-+0800.xcresult`：137 通过、0 失败、0 跳过，新增 8 项均通过。构建仍有通用模拟器占位设备版本提示。
 - 未端到端验证弹窗、真机或真实书籍移除；非标准旧文件名仅保护引用，不主动清理，可能留存。04 朗读断点未开始：核对非末段 Key 不可用、播放失败和真正完成的分支、启动失败时的音频会话释放；`SpeechTests.swift` 仍报 9 条主线程同步激活/停用音频会话警告，复核 `SpeechReader` 的 `setActive` 调用。
+
+## 2026-12-31 · 04 朗读断点与播放失败处理
+
+- 起点 `26ed197`。原 `SpeechReader` 忽略 `prepareToPlay()`、`play()` 和结束回调的成功标志，没有解码错误分支；非末段取不到 Key 也按完成清断点。首次合成前即激活音频会话，未激活时 `stop()` 也无条件停用，失败时可能留下会话或预取。
+- 保留 01 确认重读的主动重置和 02 提取取消。起播成功才进入播放态、写入当前断点并预取；成功结束非末段先保存下一未读段，缺失或空白 Key 即失败，不使用缓存续播。仅成功结束末段按完成清除进度。停止不写回加载中的跳段目标；按播放器身份过滤过期回调，暂停时不因成功回调推进。合成、激活、准备、播放、恢复及解码失败统一停止并解绑播放器，取消任务、清预取、恢复锁屏，对已激活会话请求停用。
+- `Tests/SpeechPlaybackTests.swift` 新增 12 项离线回归，注入合成、播放器、Key 与会话替身。首次 `xcodebuild test -only-testing:AIReaderTests/SpeechPlaybackTests` 暴露闭包隔离编译错误，标明 `@MainActor` 后，空初始化的播放器替身导致 9 项崩溃。改为以内存中两个静音采样的 WAV 调用指定初始化器，定向复验 10 项通过，再补非末段失败与续播合成失败两项。未读取真实密钥、私人书籍或联网合成。
+- `xcrun simctl list devices available` 无启动设备，复用 iPhone Air / iOS 27.2。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过；`xcrun xcresulttool get test-results summary` 和 `tests` 核查 `Test-AIReader-2026.12.31_01-33-59-+0800.xcresult`：149 通过、0 失败、0 跳过，其中原 `SpeechTests` 34 项和新增 12 项均通过。构建有通用模拟器占位设备版本提示。
+- 交接 **04b**：`xcrun xcresulttool get object --legacy --format json` 核对 03 的 `00-54-44` 结果，9 条 `testWarningSummaries` 都是 `SpeechTests` 主线程激活/停用提示，含空正文、退出等未播放路径。本项延后到播放器初始化成功才激活，并跳过未激活时的停用；本次结果的运行时和测试警告为 0，因离线失败路径未到激活、播放测试注入替身，不能证明实际播放无阻塞。生产 `setActive` 仍同步，异步 API 需 iOS 27+；兼容 26.1、会话串行化、停用失败及过期操作处理交由调度另开单项，之后为 05 设置持久化。未验证真机出声、打断恢复或后台连续性。

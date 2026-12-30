@@ -3,6 +3,12 @@ import Foundation
 import UIKit
 import Observation
 
+protocol SpeechSynthesizing: Sendable {
+    func synthesize(text: String, apiKey: String, voiceID: String, model: String) async throws -> Data
+}
+
+extension FishAudioClient: SpeechSynthesizing {}
+
 /// 管理 Fish Audio 语音合成的播放生命周期。文本只在生成中被发送，不写入日志或缓存。
 @MainActor
 @Observable
@@ -49,16 +55,24 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var prefetched: [Int: Data] = [:]
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
-    @ObservationIgnored private let client: FishAudioClient
+    @ObservationIgnored private let client: any SpeechSynthesizing
     @ObservationIgnored private let loadKey: () -> String?
     @ObservationIgnored private var bookId: UUID?
-    /// 本轮是否真的开始过播放；加载中就停止时不应写入段 0 断点覆盖已有进度。
-    @ObservationIgnored private var hasStartedPlayback = false
+    @ObservationIgnored private let makePlayer: @MainActor (Data) throws -> AVAudioPlayer
+    @ObservationIgnored private let setSessionActive: @MainActor (Bool) throws -> Void
+    @ObservationIgnored private var sessionActive = false
     /// 当前暂停是否由音频打断触发，打断结束后仅据此决定是否自动恢复。
     @ObservationIgnored private var pausedByInterruption = false
 
-    init(client: FishAudioClient = FishAudioClient(), loadKey: @escaping () -> String? = SpeechKeychain.load) {
+    init(
+        client: any SpeechSynthesizing = FishAudioClient(),
+        loadKey: @escaping () -> String? = SpeechKeychain.load,
+        makePlayer: @escaping @MainActor (Data) throws -> AVAudioPlayer = { try AVAudioPlayer(data: $0) },
+        setSessionActive: @escaping @MainActor (Bool) throws -> Void = SpeechReader.setAudioSessionActive
+    ) {
         self.client = client
+        self.makePlayer = makePlayer
+        self.setSessionActive = setSessionActive
         self.loadKey = { loadKey()?.trimmingCharacters(in: .whitespacesAndNewlines) }
         super.init()
         NotificationCenter.default.addObserver(
@@ -169,13 +183,10 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             state = .failed(FishAudioError.missingKey.localizedDescription)
             return
         }
-        // 确认后重新检查正文和 Key，再丢弃旧断点，避免 stop() 写回旧段落。
-        if mode == .restart { clearProgress(for: bookId) }
+        // 仅明确确认重读且正文、Key 均有效时，才主动重置旧断点。
+        if mode == .restart { SpeechProgress.clear(for: bookId) }
         self.bookId = bookId
-        hasStartedPlayback = false
-        UIApplication.shared.isIdleTimerDisabled = true
         state = .loading
-        configureAudioSession()
 
         // 长文本的全文分段在后台执行，避免阻塞主线程；完成后回主线程配置断点与开始播放。
         // 整个 start → 分段 → 配置 → 播放在一个异步任务里串行，stop() 的任务取消能中断它。
@@ -188,7 +199,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
                 self.segments = segments
                 self.totalSegments = segments.count
                 if let saved = SpeechProgress.load(for: bookId),
-                   saved.segment < segments.count {
+                   segments.indices.contains(saved.segment) {
                     self.currentSegment = saved.segment
                     self.currentLocation = segments[saved.segment].location
                 } else {
@@ -215,11 +226,10 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     func resume() {
         guard state == .paused, let player else { return }
         pausedByInterruption = false
-        configureAudioSession()
+        guard activateSession() else { return }
         player.rate = rate
         guard player.play() else {
-            UIApplication.shared.isIdleTimerDisabled = false
-            state = .failed("无法恢复播放。")
+            fail("无法恢复播放。")
             return
         }
         UIApplication.shared.isIdleTimerDisabled = true
@@ -235,26 +245,20 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     func stop() {
-        stop(saved: true)
-    }
-
-    /// 清除指定书籍的朗读断点，下次从头开始。
-    private func clearProgress(for bookId: UUID) {
-        SpeechProgress.clear(for: bookId)
+        releasePlayback()
+        state = .idle
+        currentSegment = 0
+        totalSegments = 0
+        currentLocation = 0
     }
 
     /// 用户手动翻页时，跳到新页对应的分段继续朗读。
-    /// 仅当朗读进行中（播放/暂停）才生效；目标分段与当前相同则忽略。
+    /// 已有分段时才生效；目标分段与当前相同则忽略。
     func jump(toOffset offset: Int) {
-        guard isActive, !segments.isEmpty, let key = loadKey() else { return }
-        guard let index = segmentIndex(containing: offset), index != currentSegment else { return }
-        loadTask?.cancel()
-        loadTask = nil
-        prefetchTask?.cancel()
-        prefetchTask = nil
+        guard isActive, let index = segmentIndex(containing: offset), index != currentSegment else { return }
+        guard let key = continuationKey() else { return }
+        cancelSegment()
         prefetched.removeAll()
-        player?.stop()
-        player = nil
         // jump 后当前分段与位置切换到目标，state 置 .loading 表示等待目标段合成。
         currentSegment = index
         currentLocation = offset
@@ -287,32 +291,47 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         return best
     }
 
-    private func stop(saved: Bool) {
-        if saved, let bookId, hasStartedPlayback, totalSegments > 0 {
-            SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation)
+    private func continuationKey() -> String? {
+        guard let key = loadKey(), !key.isEmpty else {
+            fail("暂时无法读取 Fish Audio API Key，请稍后重试或前往「设置」检查。")
+            return nil
         }
-        hasStartedPlayback = false
-        self.bookId = nil
-        UIApplication.shared.isIdleTimerDisabled = false
-        pausedByInterruption = false
+        return key
+    }
+
+    private func cancelSegment() {
         loadTask?.cancel()
         loadTask = nil
         prefetchTask?.cancel()
         prefetchTask = nil
+        player?.delegate = nil
         player?.stop()
         player = nil
+    }
+
+    /// 断点在真正起播或成功播完一段时写入，停止时不能拿加载中的目标覆盖它。
+    private func releasePlayback() {
+        cancelSegment()
         prefetched.removeAll()
-        state = .idle
-        currentSegment = 0
-        totalSegments = 0
-        currentLocation = 0
         segments = []
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        bookId = nil
+        pausedByInterruption = false
+        UIApplication.shared.isIdleTimerDisabled = false
+        if sessionActive {
+            try? setSessionActive(false)
+            sessionActive = false
+        }
+    }
+
+    private func fail(_ message: String) {
+        releasePlayback()
+        state = .failed(message)
     }
 
     private func playSegment(_ index: Int, apiKey: String) async {
-        guard !Task.isCancelled, index >= 0, index < segments.count else {
-            if !Task.isCancelled { state = .idle }
+        guard !Task.isCancelled else { return }
+        guard segments.indices.contains(index) else {
+            fail("没有可朗读的内容。")
             return
         }
         state = .loading
@@ -333,36 +352,46 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
                 )
             }
             guard !Task.isCancelled else { return }
-            let next = try AVAudioPlayer(data: data)
+            let next = try makePlayer(data)
+            player = next
             next.delegate = self
             next.enableRate = true
             next.rate = rate
-            next.prepareToPlay()
-            player?.stop()
-            player = next
-            next.play()
+            // 拿到可解码的数据后才占用音频会话，不在分段和首次合成期间压低其他音量。
+            guard sessionActive || activateSession() else { return }
+            guard next.prepareToPlay(), next.play() else {
+                fail("无法开始播放，请稍后重试。")
+                return
+            }
             UIApplication.shared.isIdleTimerDisabled = true
-            hasStartedPlayback = true
             state = .playing
             if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
             prefetch(after: index, apiKey: apiKey)
-        } catch is CancellationError {
-            return
         } catch {
+            // 仅主动取消的旧任务可以静默退出。请求本身也可能单独返回取消错误。
             guard !Task.isCancelled else { return }
-            state = .failed(error.localizedDescription)
-            // 合成失败进入 .failed 时恢复锁屏计时器，避免屏幕永久常亮。
-            UIApplication.shared.isIdleTimerDisabled = false
+            fail(error.localizedDescription)
         }
     }
 
-    private func configureAudioSession() {
+    private func activateSession() -> Bool {
         do {
-            let session = AVAudioSession.sharedInstance()
+            try setSessionActive(true)
+            sessionActive = true
+            return true
+        } catch {
+            fail("无法启用音频播放，请稍后重试。")
+            return false
+        }
+    }
+
+    private static func setAudioSessionActive(_ active: Bool) throws {
+        let session = AVAudioSession.sharedInstance()
+        if active {
             try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try session.setActive(true)
-        } catch {
-            // 播放器仍可尝试播放；无法激活音频会话时由 AVAudioPlayer 给出反馈。
+        } else {
+            try session.setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 
@@ -375,6 +404,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         let voice = self.voice
         prefetchTask?.cancel()
         prefetchTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             do {
                 let data = try await client.synthesize(text: text, apiKey: apiKey, voiceID: voice, model: FishAudioClient.defaultModel)
                 guard !Task.isCancelled else { return }
@@ -398,19 +428,36 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
-            guard let self, self.player === player, self.state == .playing else { return }
-            // state == .playing 守卫：段尾瞬间若已被 pause() 置为 .paused，
-            // 不再推进到下一段；player 保持非 nil，以便 resume 继续播放。
-            let next = self.currentSegment + 1
-            guard next < self.segments.count, let key = self.loadKey() else {
-                // 全书朗读完毕，清除断点，下次重新开始。
-                if let bookId { self.clearProgress(for: bookId) }
-                self.stop(saved: false)
+            guard let self, self.player === player else { return }
+            guard flag else {
+                self.fail("朗读播放中断，请重试。")
                 return
             }
+            // 段尾同时暂停时保留播放器，不能推进或清除断点。
+            guard self.state == .playing else { return }
+            let next = self.currentSegment + 1
+            guard next < self.segments.count else {
+                if let bookId { SpeechProgress.clear(for: bookId) }
+                self.stop()
+                return
+            }
+            // 本段确已播完。即使下一段暂时无法合成，也应从未读段开始续读。
+            if let bookId {
+                SpeechProgress.save(for: bookId, segment: next, location: self.segments[next].location)
+            }
+            guard let key = self.continuationKey() else { return }
+            self.cancelSegment()
+            self.state = .loading
             self.loadTask = Task { [weak self] in
                 await self?.playSegment(next, apiKey: key)
             }
+        }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        Task { @MainActor [weak self] in
+            guard let self, self.player === player else { return }
+            self.fail("朗读音频解码失败，请重试。")
         }
     }
 }
