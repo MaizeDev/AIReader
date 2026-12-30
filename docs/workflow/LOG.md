@@ -419,3 +419,12 @@
 ### 竖线问题说明（待真机确认）
 
 系统论 PDF 第 1 页为无文本层的扫描图像（PDFKit `page.string` 长度为 0），Quick Look 渲染无中央竖线，但在模拟器 PDFView 中滚动/点按后会出现，判断为 PDFView 内部缩放/布局的渲染伪影，与文字选择无关。当前保留清除选择与递归隐藏滚动指示器的无害改动，竖线本身记为待真机确认项。
+
+## 2026-12-30 · 24 小时深度审查第十七轮（新视角深挖与核实）
+
+对 round17-deep 的 14 条报告逐条核实：
+- 确认误报：`isInMarkupMode` 为 PDFKit 自带属性（PDFView.h:347），构建通过；`SpeechReader.start` 的旧后台任务已被 `loadTask?.cancel()` 与 `Task.isCancelled` 守卫，不会覆盖新状态；`performPendingCleanup(in:context)` 传入同一上下文即可见到未提交模型，行为正确；`ReadingProgress` 去重为进程内优化，重启后多写一次无功能影响。
+- 已确认且低风险的小项暂不修改：`TextPages.initialOffset` 仅在首次布局恢复属预期（保留当前页起点）；`SpeechReader.stop` 在 `.loading` 时保存段 0 的边界、EPUB `viewportDidChange` 对 0 进度的过滤为设计行为。
+- 无新增代码改动；`git status` 干净，115 项测试通过。
+
+结论：经 17 轮审查与修复，核心缺陷已收敛，剩余主要是真机验证与产品级扩展（本地化、OCR、笔记管理、跨设备同步）。
