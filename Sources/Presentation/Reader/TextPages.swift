@@ -45,6 +45,30 @@ struct TextPage {
             length = min(length * 2, text.length - start)
         }
     }
+
+    /// 从记忆位置打开后页栈只有当前页，向前翻页时推算上一页的起始偏移：
+    /// 以当前页长度回退估算，再做少量前向修正，找到一页使其覆盖到当前页起点之前。
+    static func previousStart(
+        text: NSString,
+        currentStart: Int,
+        currentLength: Int,
+        size: CGSize,
+        fontSize: CGFloat
+    ) -> Int? {
+        guard currentStart > 0 else { return nil }
+        var candidate = max(0, currentStart - max(currentLength, 1))
+        var best: Int?
+        var attempts = 0
+        while candidate < currentStart, attempts < 128 {
+            attempts += 1
+            guard let page = TextPage(text: text, start: candidate, size: size, fontSize: fontSize) else { break }
+            let end = NSMaxRange(page.range)
+            best = candidate
+            if end >= currentStart { break }
+            candidate = end
+        }
+        return best
+    }
 }
 
 struct TextPages: View {
@@ -134,8 +158,17 @@ struct TextPages: View {
             guard next < text.length else { return }
             starts.append(next)
         } else {
-            guard starts.count > 1 else { return }
-            starts.removeLast()
+            if starts.count > 1 {
+                starts.removeLast()
+            } else if let previous = TextPage.previousStart(
+                text: text, currentStart: page.range.location, currentLength: page.range.length,
+                size: size, fontSize: fontSize
+            ) {
+                // 从记忆位置打开时页栈只有当前页：推算上一页起点并替换栈底。
+                starts = [previous]
+            } else {
+                return
+            }
         }
         isForward = forward
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {

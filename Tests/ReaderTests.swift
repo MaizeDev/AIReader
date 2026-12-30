@@ -29,6 +29,22 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(page.range.length, text.length)
     }
 
+    func testPreviousStartBacksUpFromRestoredMiddlePosition() throws {
+        // 从中间偏移恢复时，向前翻页应能找到覆盖当前页起点的上一页。
+        let text = String(repeating: "这是一段用于验证回退分页的中文正文内容。", count: 400) as NSString
+        let size = CGSize(width: 328, height: 640)
+        let middle = 4000
+        let current = try XCTUnwrap(TextPage(text: text, start: middle, size: size, fontSize: 23))
+        let previous = try XCTUnwrap(
+            TextPage.previousStart(text: text, currentStart: middle, currentLength: current.range.length,
+                                   size: size, fontSize: 23)
+        )
+        XCTAssertLessThan(previous, middle)
+        let page = try XCTUnwrap(TextPage(text: text, start: previous, size: size, fontSize: 23))
+        XCTAssertLessThanOrEqual(NSMaxRange(page.range), middle + current.range.length)
+        XCTAssertGreaterThan(NSMaxRange(page.range), previous)
+    }
+
     func testTextDecodingAndBlankFile() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).txt")
         defer { try? FileManager.default.removeItem(at: url) }
