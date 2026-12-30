@@ -71,6 +71,13 @@ struct SearchTabView: View {
             .navigationTitle("搜索")
             .toolbarTitleDisplayMode(.inlineLarge)
             .searchable(text: $searchText, prompt: "搜索书名或作者")
+            .searchSuggestions {
+                if trimmedQuery.isEmpty, books.isEmpty == false {
+                    ForEach(books.prefix(5)) { book in
+                        Text(book.displayTitle).searchCompletion(book.displayTitle)
+                    }
+                }
+            }
             .navigationDestination(item: $readingBook) { book in
                 ReaderView(book: book)
             }
