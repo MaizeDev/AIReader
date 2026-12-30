@@ -467,3 +467,9 @@
 
 - `feat: 阅读失败页增加重试操作` — 失败态提供「重试」（回到加载态重新打开）与「返回书架」。
 - 健壮性扫描：生产代码（除 #if DEBUG 的 PreviewLibrary）无 `try!`、`as!`、`fatalError`；`print` 仅 DEBUG 导入统计一处，不输出书籍内容或密钥。
+
+## 2026-12-30 · 第二十五轮（禁用态反馈与 UI 细节）
+
+- `fix: 阅读器工具按钮禁用时降低不透明度（字号到达边界更可辨）` — `ReaderToolStyle` 在 `isEnabled == false` 时降低不透明度到 0.35，与 `PDFActionStyle` 一致。
+- 核对：设置页清除 Key 仍有确认；朗读按钮 loading 再点即停止；EPUB 目录关闭与跳转流程正常。
+- 验证：`./scripts/verify.sh` 通过，116 项测试 0 失败。
