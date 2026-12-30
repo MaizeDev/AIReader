@@ -579,3 +579,12 @@
 - `Tests/SpeechPlaybackTests.swift` 新增 12 项离线回归，注入合成、播放器、Key 与会话替身。首次 `xcodebuild test -only-testing:AIReaderTests/SpeechPlaybackTests` 暴露闭包隔离编译错误，标明 `@MainActor` 后，空初始化的播放器替身导致 9 项崩溃。改为以内存中两个静音采样的 WAV 调用指定初始化器，定向复验 10 项通过，再补非末段失败与续播合成失败两项。未读取真实密钥、私人书籍或联网合成。
 - `xcrun simctl list devices available` 无启动设备，复用 iPhone Air / iOS 27.2。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过；`xcrun xcresulttool get test-results summary` 和 `tests` 核查 `Test-AIReader-2026.12.31_01-33-59-+0800.xcresult`：149 通过、0 失败、0 跳过，其中原 `SpeechTests` 34 项和新增 12 项均通过。构建有通用模拟器占位设备版本提示。
 - 交接 **04b**：`xcrun xcresulttool get object --legacy --format json` 核对 03 的 `00-54-44` 结果，9 条 `testWarningSummaries` 都是 `SpeechTests` 主线程激活/停用提示，含空正文、退出等未播放路径。本项延后到播放器初始化成功才激活，并跳过未激活时的停用；本次结果的运行时和测试警告为 0，因离线失败路径未到激活、播放测试注入替身，不能证明实际播放无阻塞。生产 `setActive` 仍同步，异步 API 需 iOS 27+；兼容 26.1、会话串行化、停用失败及过期操作处理交由调度另开单项，之后为 05 设置持久化。未验证真机出声、打断恢复或后台连续性。
+
+## 2026-12-31 · 04b 朗读音频会话并发
+
+- 起点 `57b0e93`。`SpeechReader` 的起播、恢复及释放在主线程同步调用 `setActive`。核对本机 iOS 27.2 SDK 的 `AVAudioSession.h`，异步激活和停用需 iOS 27+；保留部署目标 26.1，新增 `SpeechAudioSession`，用专用 `DispatchSerialQueue` 作为共享 actor 的执行器，串行调用 `setCategory` 和 `setActive`。
+- `SpeechReader` 在等待激活前登记会话 ID，恢复也纳入 `loadTask`，取消后不再起播、预取或更新断点。停止先解绑并停止播放器，再异步释放；已取消的排队激活直接跳过，晚到的成功仍配对释放，仅最后一个持有者释放时停用。停用失败后分别等待 100 毫秒、1 秒重试，新播放激活后旧重试失效。保留 01 确认、02 提取取消和 04 断点规则。
+- `Tests/SpeechPlaybackTests.swift` 新增 11 项离线回归。替身在生产队列断言非主线程，可阻塞或拒绝指定调用，覆盖激活中停止、跳段和打断、过期失败、快速重启、打断恢复许可与失败、停用重试及多持有者交接。未使用真实密钥、私人书籍或联网合成。
+- `xcrun simctl list devices available` 无已启动设备，复用已有 iPhone Air。`xcodebuild test -only-testing:AIReaderTests/SpeechPlaybackTests` 在 iOS 27.2 首轮 21 项通过；补充跳段及多持有者后在 iOS 26.5（`CE97CBA4-7DFE-4083-AE09-3E56604BA7D8`）23 项通过。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 在 iOS 27.2 构建、全量测试通过；构建仍有通用模拟器占位设备缺少系统版本的工具提示。
+- `xcrun xcresulttool get test-results summary`、`tests` 及 `get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_07-02-28-+0800.xcresult`：160 通过、0 失败、0 跳过，含 `SpeechTests` 34 项和 `SpeechPlaybackTests` 23 项；全量与两次定向结果均无运行时、测试及构建警告。未验证真机打断、耳机切换、后台播放或其他音频音量恢复；若系统连续三次拒绝停用，仅记录错误，不能保证会话已释放。
+- 交接 **05 设置持久化**（未开始）：检查钥匙串保存与清除返回状态及设置页反馈，用注入失败验证不误报成功，不读取真实密钥。保留既有非本项改动，整轮收口前不推送。

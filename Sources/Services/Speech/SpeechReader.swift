@@ -59,8 +59,10 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private let loadKey: () -> String?
     @ObservationIgnored private var bookId: UUID?
     @ObservationIgnored private let makePlayer: @MainActor (Data) throws -> AVAudioPlayer
-    @ObservationIgnored private let setSessionActive: @MainActor (Bool) throws -> Void
-    @ObservationIgnored private var sessionActive = false
+    @ObservationIgnored private let session: SpeechAudioSession
+    @ObservationIgnored private var sessionID: UUID?
+    /// 暂停时仍持有会话，但恢复（或跳段）必须重新激活。
+    @ObservationIgnored private var sessionReady = false
     /// 当前暂停是否由音频打断触发，打断结束后仅据此决定是否自动恢复。
     @ObservationIgnored private var pausedByInterruption = false
 
@@ -68,11 +70,11 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         client: any SpeechSynthesizing = FishAudioClient(),
         loadKey: @escaping () -> String? = SpeechKeychain.load,
         makePlayer: @escaping @MainActor (Data) throws -> AVAudioPlayer = { try AVAudioPlayer(data: $0) },
-        setSessionActive: @escaping @MainActor (Bool) throws -> Void = SpeechReader.setAudioSessionActive
+        session: SpeechAudioSession = .shared
     ) {
         self.client = client
         self.makePlayer = makePlayer
-        self.setSessionActive = setSessionActive
+        self.session = session
         self.loadKey = { loadKey()?.trimmingCharacters(in: .whitespacesAndNewlines) }
         super.init()
         NotificationCenter.default.addObserver(
@@ -95,25 +97,29 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
-            guard state == .playing else { return }
+            guard state == .playing || (state == .loading && player != nil) else { return }
             pause()
             pausedByInterruption = true
         case .ended:
             let options = (notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
                 .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
-            guard state == .paused, pausedByInterruption, options.contains(.shouldResume) else { return }
-            resume()
+            guard state == .paused, pausedByInterruption else { return }
+            pausedByInterruption = false
+            if options.contains(.shouldResume) { resume() }
         @unknown default:
             break
         }
     }
 
     /// 拔掉耳机或断开蓝牙时暂停，避免突然从扬声器外放。
-    @objc private func handleRouteChange(_ notification: Notification) {
+    @objc nonisolated private func handleRouteChange(_ notification: Notification) {
         guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
-        guard reason == .oldDeviceUnavailable, state == .playing else { return }
-        pause()
+        guard reason == .oldDeviceUnavailable else { return }
+        Task { @MainActor [weak self] in
+            self?.pausedByInterruption = false
+            self?.pause()
+        }
     }
 
     var isActive: Bool {
@@ -215,9 +221,18 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     func pause() {
-        guard state == .playing, let player else { return }
-        player.pause()
-        if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
+        guard let player else { return }
+        if state == .loading {
+            // 已创建播放器但激活尚未返回。取消后保留播放器供恢复，不写未播断点。
+            loadTask?.cancel()
+            loadTask = nil
+            releaseSession()
+        } else {
+            guard state == .playing else { return }
+            player.pause()
+            if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
+            sessionReady = false
+        }
         pausedByInterruption = false
         UIApplication.shared.isIdleTimerDisabled = false
         state = .paused
@@ -226,14 +241,10 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     func resume() {
         guard state == .paused, let player else { return }
         pausedByInterruption = false
-        guard activateSession() else { return }
-        player.rate = rate
-        guard player.play() else {
-            fail("无法恢复播放。")
-            return
+        state = .loading
+        loadTask = Task { [weak self] in
+            await self?.play(player, apiKey: nil)
         }
-        UIApplication.shared.isIdleTimerDisabled = true
-        state = .playing
     }
 
     /// 播放中调整语速，立即生效。
@@ -258,6 +269,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         guard isActive, let index = segmentIndex(containing: offset), index != currentSegment else { return }
         guard let key = continuationKey() else { return }
         cancelSegment()
+        // 仅复用已就绪的会话，不能把旧段在途的激活交给跳段目标。
+        if !sessionReady { releaseSession() }
         prefetched.removeAll()
         // jump 后当前分段与位置切换到目标，state 置 .loading 表示等待目标段合成。
         currentSegment = index
@@ -317,10 +330,14 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         bookId = nil
         pausedByInterruption = false
         UIApplication.shared.isIdleTimerDisabled = false
-        if sessionActive {
-            try? setSessionActive(false)
-            sessionActive = false
-        }
+        releaseSession()
+    }
+
+    private func releaseSession() {
+        guard let sessionID else { return }
+        self.sessionID = nil
+        sessionReady = false
+        Task { [session] in await session.release(sessionID) }
     }
 
     private func fail(_ message: String) {
@@ -356,17 +373,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             player = next
             next.delegate = self
             next.enableRate = true
-            next.rate = rate
             // 拿到可解码的数据后才占用音频会话，不在分段和首次合成期间压低其他音量。
-            guard sessionActive || activateSession() else { return }
-            guard next.prepareToPlay(), next.play() else {
-                fail("无法开始播放，请稍后重试。")
-                return
-            }
-            UIApplication.shared.isIdleTimerDisabled = true
-            state = .playing
-            if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
-            prefetch(after: index, apiKey: apiKey)
+            await play(next, apiKey: apiKey)
         } catch {
             // 仅主动取消的旧任务可以静默退出。请求本身也可能单独返回取消错误。
             guard !Task.isCancelled else { return }
@@ -374,25 +382,32 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func activateSession() -> Bool {
-        do {
-            try setSessionActive(true)
-            sessionActive = true
-            return true
-        } catch {
-            fail("无法启用音频播放，请稍后重试。")
-            return false
+    /// 首播成功后才预取；恢复已有播放器无需再读取 Key。
+    private func play(_ next: AVAudioPlayer, apiKey: String?) async {
+        guard !Task.isCancelled else { return }
+        if !sessionReady {
+            // 在挂起前登记归属，stop() 不必等待激活结果即可排队释放。
+            let owner = sessionID ?? UUID()
+            sessionID = owner
+            do {
+                try await session.activate(for: owner)
+            } catch {
+                guard !Task.isCancelled else { return }
+                fail("无法启用音频播放，请稍后重试。")
+                return
+            }
+            guard !Task.isCancelled, player === next else { return }
+            sessionReady = true
         }
-    }
-
-    private static func setAudioSessionActive(_ active: Bool) throws {
-        let session = AVAudioSession.sharedInstance()
-        if active {
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try session.setActive(true)
-        } else {
-            try session.setActive(false, options: .notifyOthersOnDeactivation)
+        next.rate = rate
+        guard next.prepareToPlay(), next.play() else {
+            fail(apiKey == nil ? "无法恢复播放。" : "无法开始播放，请稍后重试。")
+            return
         }
+        UIApplication.shared.isIdleTimerDisabled = true
+        state = .playing
+        if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
+        if let apiKey { prefetch(after: currentSegment, apiKey: apiKey) }
     }
 
     /// 播放当前段的同时预取下一段，减少段间等待。

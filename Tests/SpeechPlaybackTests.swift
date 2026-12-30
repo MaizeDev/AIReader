@@ -1,4 +1,5 @@
 import AVFoundation
+import Synchronization
 import UIKit
 import XCTest
 
@@ -9,14 +10,17 @@ final class SpeechPlaybackTests: XCTestCase {
     private let text = "甲。\n乙。\n丙。"
     private let id = UUID()
     private let audio = PlaybackStub()
+    private let system = SessionStub()
+    private lazy var session = SpeechAudioSession(setActive: system.setActive)
     private lazy var reader = SpeechReader(
         client: audio, loadKey: { [audio] in audio.readKey() },
-        makePlayer: audio.makePlayer, setSessionActive: audio.setActive
+        makePlayer: audio.makePlayer, session: session
     )
 
     override func tearDown() async throws {
         reader.stop()
         SpeechProgress.clear(for: id)
+        try await waitUntil { !system.active }
         try await super.tearDown()
     }
 
@@ -34,7 +38,8 @@ final class SpeechPlaybackTests: XCTestCase {
         try await waitUntil { reader.state == .idle }
         XCTAssertNil(progress)
         XCTAssertEqual(audio.keyReads, keyReads)
-        assertReleased()
+        try await assertReleased()
+        XCTAssertEqual(system.calls, [true, false])
     }
 
     func testKeyUnavailableAfterSuccessKeepsNextUnreadSegmentAndRequiresConfirmation() async throws {
@@ -43,7 +48,7 @@ final class SpeechPlaybackTests: XCTestCase {
         audio.key = nil
         reader.audioPlayerDidFinishPlaying(player, successfully: true)
         try await waitUntil { !reader.isActive }
-        assertFailure()
+        try await assertFailure()
         XCTAssertEqual(audio.requests, ["甲。", "乙。"])
         XCTAssertEqual(reader.request(), .missingKey)
         audio.key = "test"
@@ -58,7 +63,7 @@ final class SpeechPlaybackTests: XCTestCase {
         audio.key = " \n"
         reader.audioPlayerDidFinishPlaying(player, successfully: true)
         try await waitUntil { !reader.isActive }
-        assertFailure()
+        try await assertFailure()
         XCTAssertEqual(audio.players.count, 1)
         XCTAssertEqual(progress?.segment, 1)
     }
@@ -68,7 +73,7 @@ final class SpeechPlaybackTests: XCTestCase {
         let player = try await start()
         reader.audioPlayerDidFinishPlaying(player, successfully: false)
         try await waitUntil { !reader.isActive }
-        assertFailure()
+        try await assertFailure()
         XCTAssertEqual(progress, .init(segment: 2, location: 6))
         XCTAssertEqual(audio.requests, ["丙。"])
     }
@@ -78,7 +83,7 @@ final class SpeechPlaybackTests: XCTestCase {
         try await waitUntil { audio.requests.count == 2 }
         reader.audioPlayerDidFinishPlaying(player, successfully: false)
         try await waitUntil { !reader.isActive }
-        assertFailure()
+        try await assertFailure()
         XCTAssertEqual(progress?.segment, 0)
         XCTAssertEqual(audio.keyReads, 1)
         XCTAssertEqual(audio.requests, ["甲。", "乙。"])
@@ -92,11 +97,11 @@ final class SpeechPlaybackTests: XCTestCase {
         audio.failure = .synthesize
         reader.audioPlayerDidFinishPlaying(player, successfully: true)
         try await waitUntil { !reader.isActive && audio.prefetchCancelled }
-        assertFailure()
+        try await assertFailure()
         XCTAssertEqual(reader.state, .failed(FishAudioError.invalidKey.localizedDescription))
         XCTAssertEqual(progress, .init(segment: 1, location: 3))
         XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。"])
-        XCTAssertEqual(audio.activations, [true, false])
+        XCTAssertEqual(system.calls, [true, false])
     }
 
     func testDecodeFailureCancelsPrefetchAndIgnoresLateSuccess() async throws {
@@ -106,7 +111,7 @@ final class SpeechPlaybackTests: XCTestCase {
         reader.audioPlayerDecodeErrorDidOccur(player, error: nil)
         reader.audioPlayerDidFinishPlaying(player, successfully: true)
         try await waitUntil { audio.prefetchCancelled }
-        assertFailure()
+        try await assertFailure()
         XCTAssertEqual(audio.requests, ["甲。", "乙。"])
         XCTAssertEqual(progress, .init(segment: 0, location: 0))
     }
@@ -117,13 +122,13 @@ final class SpeechPlaybackTests: XCTestCase {
             SpeechProgress.save(for: id, segment: 1, location: 4)
             reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
             try await waitUntil { reader.state != .loading }
-            assertFailure()
+            try await assertFailure()
             XCTAssertEqual(audio.players.last?.plays, failure == .prepare ? 0 : 1)
             reader.stop()
             XCTAssertEqual(progress, .init(segment: 1, location: 4))
         }
         XCTAssertEqual(audio.requests, ["乙。", "乙。"])
-        XCTAssertEqual(audio.activations, [true, false, true, false])
+        XCTAssertEqual(system.calls, [true, false, true, false])
     }
 
     func testSynthesisCancellationWithoutStopAndInvalidAudioReleaseLoadingState() async throws {
@@ -132,18 +137,18 @@ final class SpeechPlaybackTests: XCTestCase {
             SpeechProgress.save(for: id, segment: 1, location: 4)
             reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
             try await waitUntil { reader.state != .loading }
-            assertFailure()
+            try await assertFailure()
             XCTAssertEqual(progress?.location, 4)
         }
-        XCTAssertTrue(audio.activations.isEmpty)
+        XCTAssertTrue(system.calls.isEmpty)
         XCTAssertEqual(audio.requests, ["乙。", "乙。"])
     }
 
     func testActivationFailureDoesNotPlayOrPrefetch() async throws {
-        audio.failure = .activate
+        system.fail(on: 1)
         reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
         try await waitUntil { reader.state != .loading }
-        assertFailure()
+        try await assertFailure()
         XCTAssertEqual(audio.requests, ["甲。"])
         XCTAssertEqual(audio.players.first?.plays, 0)
         XCTAssertNil(progress)
@@ -158,7 +163,8 @@ final class SpeechPlaybackTests: XCTestCase {
         XCTAssertEqual(reader.currentSegment, 0)
         player.canPlay = false
         reader.resume()
-        assertFailure()
+        try await waitUntil { reader.state != .loading }
+        try await assertFailure()
         XCTAssertEqual(progress?.segment, 0)
     }
 
@@ -169,10 +175,199 @@ final class SpeechPlaybackTests: XCTestCase {
         reader.audioPlayerDidFinishPlaying(old, successfully: true)
         reader.audioPlayerDecodeErrorDidOccur(old, error: nil)
         try await waitUntil { reader.state != .loading }
-        assertFailure()
+        try await assertFailure()
         XCTAssertEqual(audio.players.count, 2)
         reader.stop()
         XCTAssertEqual(progress, .init(segment: 0, location: 0))
+    }
+
+    func testStopDuringActivationReleasesLateSuccessWithoutPlayingOrWritingProgress() async throws {
+        system.block(on: 1)
+        defer { system.unblock() }
+        SpeechProgress.save(for: id, segment: 1, location: 4)
+        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        try await waitUntil { system.calls == [true] }
+        XCTAssertNil(reader.request())
+        XCTAssertEqual(reader.state, .idle)
+        XCTAssertEqual(reader.request(), .confirm(.resumeProgress))
+        system.unblock()
+        try await waitUntil { system.calls == [true, false] }
+        try await assertReleased()
+        XCTAssertEqual(audio.players.first?.plays, 0)
+        XCTAssertEqual(audio.requests, ["乙。"])
+        XCTAssertEqual(progress, .init(segment: 1, location: 4))
+    }
+
+    func testJumpDuringActivationOnlyPlaysAndSavesTheTarget() async throws {
+        system.block(on: 1)
+        defer { system.unblock() }
+        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        try await waitUntil { system.calls == [true] }
+        reader.jump(toOffset: 6)
+        try await waitUntil { audio.players.count == 2 }
+        XCTAssertNil(progress)
+        system.unblock()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(audio.players.map(\.plays), [0, 1])
+        XCTAssertEqual(audio.requests, ["甲。", "丙。"])
+        XCTAssertEqual(progress, .init(segment: 2, location: 6))
+        XCTAssertTrue(system.active)
+        reader.stop()
+        try await assertReleased()
+    }
+
+    func testLateActivationErrorCannotFailConfirmedRestart() async throws {
+        system.block(on: 1)
+        defer { system.unblock() }
+        system.fail(on: 1)
+        SpeechProgress.save(for: id, segment: 1, location: 3)
+        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        try await waitUntil { system.calls == [true] }
+        reader.startAfterConsent(.restart, text: text, bookId: id)
+        try await waitUntil { audio.players.count == 2 }
+        XCTAssertNil(progress)
+        XCTAssertEqual(system.calls, [true])
+        system.unblock()
+        try await waitUntil { reader.state != .loading }
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertEqual(audio.players.map(\.plays), [0, 1])
+        XCTAssertEqual(progress?.segment, 0)
+        XCTAssertEqual(system.calls, [true, true])
+        XCTAssertTrue(system.active)
+    }
+
+    func testRestartWaitsForDeactivationAndSkipsCancelledQueuedActivation() async throws {
+        system.block(on: 2)
+        defer { system.unblock() }
+        _ = try await start()
+        reader.stop()
+        try await waitUntil { system.calls == [true, false] }
+        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        try await waitUntil { audio.players.count == 2 }
+        reader.startAfterConsent(.restart, text: text, bookId: id)
+        try await waitUntil { audio.players.count == 3 }
+        XCTAssertEqual(system.calls, [true, false])
+        XCTAssertEqual(audio.players.map(\.plays), [1, 0, 0])
+        system.unblock()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(system.calls, [true, false, true])
+        XCTAssertEqual(audio.players.map(\.plays), [1, 0, 1])
+        XCTAssertTrue(system.active)
+    }
+
+    func testInterruptionResumesOnlyOnceAndOnlyWithPermission() async throws {
+        let player = try await start()
+        interrupt(.began)
+        interrupt(.ended)
+        interrupt(.ended, shouldResume: true)
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(system.calls, [true])
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        interrupt(.began)
+        interrupt(.ended, shouldResume: true)
+        interrupt(.ended, shouldResume: true)
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(player.plays, 3)
+        XCTAssertEqual(system.calls, [true, true, true])
+        XCTAssertEqual(audio.keyReads, 1)
+        XCTAssertEqual(progress?.segment, 0)
+    }
+
+    func testStopDuringInterruptionRecoveryCannotReplayOrKeepSession() async throws {
+        system.block(on: 2)
+        defer { system.unblock() }
+        let player = try await start()
+        interrupt(.began)
+        interrupt(.ended, shouldResume: true)
+        try await waitUntil { system.calls == [true, true] }
+        XCTAssertEqual(reader.state, .loading)
+        reader.stop()
+        system.unblock()
+        try await waitUntil { system.calls == [true, true, false] }
+        try await assertReleased()
+        XCTAssertEqual(reader.state, .idle)
+        XCTAssertEqual(player.plays, 1)
+        XCTAssertEqual(progress?.segment, 0)
+    }
+
+    func testInterruptionWhileActivatingPreservesUnplayedBookmarkUntilResume() async throws {
+        system.block(on: 1)
+        defer { system.unblock() }
+        SpeechProgress.save(for: id, segment: 1, location: 4)
+        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        try await waitUntil { system.calls == [true] }
+        interrupt(.began)
+        system.unblock()
+        try await waitUntil { system.calls == [true, false] && !system.active }
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(progress?.location, 4)
+        XCTAssertEqual(audio.players.first?.plays, 0)
+        interrupt(.ended, shouldResume: true)
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(audio.players.first?.plays, 1)
+        XCTAssertEqual(progress?.location, 3)
+        XCTAssertEqual(system.calls, [true, false, true])
+    }
+
+    func testFailedReactivationReleasesPreviouslyActiveSession() async throws {
+        system.fail(on: 2)
+        let player = try await start()
+        interrupt(.began)
+        interrupt(.ended, shouldResume: true)
+        try await waitUntil { !reader.isActive }
+        try await assertFailure()
+        XCTAssertEqual(system.calls, [true, true, false])
+        XCTAssertEqual(player.plays, 1)
+        XCTAssertEqual(progress?.segment, 0)
+    }
+
+    func testTransientDeactivationFailureRetriesAfterPlayerStops() async throws {
+        system.fail(on: 2)
+        _ = try await start()
+        reader.stop()
+        try await assertReleased()
+        XCTAssertEqual(system.calls, [true, false, false])
+        XCTAssertEqual(reader.state, .idle)
+        XCTAssertEqual(progress?.segment, 0)
+    }
+
+    func testLateReleaseOnlyDeactivatesAfterLastOwnerStops() async throws {
+        let old = UUID(), current = UUID()
+        try await session.activate(for: old)
+        try await session.activate(for: current)
+        await session.release(old)
+        XCTAssertEqual(system.calls, [true, true])
+        XCTAssertTrue(system.active)
+        await session.release(current)
+        XCTAssertEqual(system.calls, [true, true, false])
+        XCTAssertFalse(system.active)
+    }
+
+    func testOldReleaseAndRetryCannotDeactivateAnotherOwner() async throws {
+        let old = UUID(), current = UUID()
+        try await session.activate(for: old)
+        system.block(on: 2)
+        defer { system.unblock() }
+        system.fail(on: 2)
+        let cleanup = Task { await session.release(old) }
+        try await waitUntil { system.calls.count >= 2 }
+        system.unblock()
+        try await session.activate(for: current)
+        await cleanup.value
+        await session.release(old)
+        XCTAssertEqual(system.calls, [true, false, true])
+        XCTAssertTrue(system.active)
+        await session.release(current)
+        XCTAssertEqual(system.calls, [true, false, true, false])
+        XCTAssertFalse(system.active)
+    }
+
+    private func interrupt(_ type: AVAudioSession.InterruptionType, shouldResume: Bool = false) {
+        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [
+            AVAudioSessionInterruptionTypeKey: type.rawValue,
+            AVAudioSessionInterruptionOptionKey: shouldResume ? AVAudioSession.InterruptionOptions.shouldResume.rawValue : 0,
+        ])
     }
 
     private var progress: SpeechProgress.Record? { SpeechProgress.load(for: id) }
@@ -185,14 +380,15 @@ final class SpeechPlaybackTests: XCTestCase {
         return try XCTUnwrap(audio.players.first)
     }
 
-    private func assertFailure() {
+    private func assertFailure() async throws {
         guard case .failed = reader.state else { return XCTFail("未报告播放失败") }
-        assertReleased()
+        try await assertReleased()
     }
 
-    private func assertReleased() {
+    private func assertReleased() async throws {
+        try await waitUntil { !system.active }
         XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
-        XCTAssertFalse(audio.active)
+        XCTAssertFalse(system.active)
         XCTAssertTrue(audio.players.allSatisfy { $0.stopped && $0.delegate == nil })
     }
 
@@ -207,14 +403,12 @@ final class SpeechPlaybackTests: XCTestCase {
 
 @MainActor
 private final class PlaybackStub: SpeechSynthesizing {
-    enum Failure { case synthesize, cancelRequest, invalidData, activate, prepare, play }
+    enum Failure { case synthesize, cancelRequest, invalidData, prepare, play }
     var failure: Failure?
     var key: String? = "test"
     var keyReads = 0
     var requests: [String] = []
     var players: [StubPlayer] = []
-    var activations: [Bool] = []
-    var active = false
     var blockPrefetch = false
     var prefetchCancelled = false
 
@@ -241,12 +435,6 @@ private final class PlaybackStub: SpeechSynthesizing {
         ])
     }
 
-    func setActive(_ value: Bool) throws {
-        activations.append(value)
-        if value && failure == .activate { throw URLError(.unknown) }
-        active = value
-    }
-
     func makePlayer(_ data: Data) throws -> AVAudioPlayer {
         let player = try StubPlayer(data: data)
         player.canPrepare = failure != .prepare
@@ -266,4 +454,36 @@ private final class StubPlayer: AVAudioPlayer, @unchecked Sendable {
     override func play() -> Bool { plays += 1; return canPlay }
     override func pause() {}
     override func stop() { stopped = true }
+}
+
+/// 在生产队列上阻塞指定一次系统调用；锁只保护记录，绝不跨越等待。
+private final class SessionStub: Sendable {
+    private struct State {
+        var calls: [Bool] = []
+        var active = false
+        var blockedCall: Int?
+        var failedCall: Int?
+    }
+
+    private let state = Mutex(State())
+    private let gate = DispatchSemaphore(value: 0)
+    var calls: [Bool] { state.withLock { $0.calls } }
+    var active: Bool { state.withLock { $0.active } }
+    func block(on call: Int) { state.withLock { $0.blockedCall = call } }
+    func fail(on call: Int) { state.withLock { $0.failedCall = call } }
+    func unblock() { gate.signal() }
+
+    func setActive(_ value: Bool) throws {
+        XCTAssertFalse(Thread.isMainThread)
+        let (block, fail) = state.withLock {
+            $0.calls.append(value)
+            return ($0.calls.count == $0.blockedCall, $0.calls.count == $0.failedCall)
+        }
+        if block, gate.wait(timeout: .now() + 5) == .timedOut {
+            XCTFail("音频会话替身未被释放")
+            throw URLError(.timedOut)
+        }
+        if fail { throw URLError(.unknown) }
+        state.withLock { $0.active = value }
+    }
 }
