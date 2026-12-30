@@ -7,6 +7,7 @@ struct SettingsTabView: View {
     @State private var status: Status = .idle
     @State private var showsKey = false
     @State private var showsClearConfirmation = false
+    @FocusState private var isKeyFieldFocused: Bool
     @AppStorage("speech.rate") private var speechRate = 1.0
     @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
@@ -25,17 +26,20 @@ struct SettingsTabView: View {
                         TextField("sk-fish-…", text: $apiKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .focused($isKeyFieldFocused)
                             .accessibilityLabel("Fish Audio API Key")
                     } else {
                         SecureField("sk-fish-…", text: $apiKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .focused($isKeyFieldFocused)
                             .accessibilityLabel("Fish Audio API Key")
                     }
                     Button("保存并测试") { saveAndTest() }
                         .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || status == .testing)
                     if !apiKey.isEmpty {
                         Button("清除 API Key", role: .destructive) {
+                            isKeyFieldFocused = false
                             showsClearConfirmation = true
                         }
                     }
@@ -138,6 +142,7 @@ struct SettingsTabView: View {
     }
 
     private func saveAndTest() {
+        isKeyFieldFocused = false
         let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         status = .testing
         Task {
