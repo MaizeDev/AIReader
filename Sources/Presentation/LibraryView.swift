@@ -569,11 +569,19 @@ struct LibraryView: View {
                 importProgress = (completed, urls.count)
             }
         )
-        importReport = await BookImportCommitter().commit(
+        let report = await BookImportCommitter().commit(
             outcomes,
             in: modelContext,
             checkingLegacyBooks: books
         )
+        // 单本干净成功时不必弹出整页结果清单，用底部短提示告知即可；其余情况保留清单页。
+        if report.isSingleOutcome, report.failureCount == 0, report.duplicateCount == 0,
+           report.pendingCleanupCount == 0, let title = report.importedTitles.first {
+            removalNotice = "已添加《\(title)》"
+            importReport = nil
+        } else {
+            importReport = report
+        }
         importProgress = nil
     }
 }
