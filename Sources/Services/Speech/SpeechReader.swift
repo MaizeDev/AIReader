@@ -44,6 +44,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private let client: FishAudioClient
     @ObservationIgnored private var bookId: UUID?
+    /// 本轮是否真的开始过播放；加载中就停止时不应写入段 0 断点覆盖已有进度。
+    @ObservationIgnored private var hasStartedPlayback = false
     /// 当前暂停是否由音频打断触发，打断结束后仅据此决定是否自动恢复。
     @ObservationIgnored private var pausedByInterruption = false
 
@@ -126,6 +128,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             return
         }
         self.bookId = bookId
+        hasStartedPlayback = false
         UIApplication.shared.isIdleTimerDisabled = true
         state = .loading
         configureAudioSession()
@@ -249,9 +252,10 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     private func stop(saved: Bool) {
-        if saved, let bookId, totalSegments > 0 {
+        if saved, let bookId, hasStartedPlayback, totalSegments > 0 {
             SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation)
         }
+        hasStartedPlayback = false
         self.bookId = nil
         UIApplication.shared.isIdleTimerDisabled = false
         pausedByInterruption = false
@@ -302,6 +306,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             player = next
             next.play()
             UIApplication.shared.isIdleTimerDisabled = true
+            hasStartedPlayback = true
             state = .playing
             if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
             prefetch(after: index, apiKey: apiKey)
