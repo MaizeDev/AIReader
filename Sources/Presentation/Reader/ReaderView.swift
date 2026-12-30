@@ -50,7 +50,7 @@ struct ReaderView: View {
         .background(SwiftUI.Color(uiColor: .systemBackground).ignoresSafeArea())
         .toolbarVisibility(.hidden, for: .navigationBar, .tabBar)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsTools)
-        .accessibilityAction(.escape) { dismiss() }
+        .accessibilityAction(.escape) { leaveReader() }
         .task { await open() }
         .onDisappear {
             epubFollowTask?.cancel()
@@ -167,7 +167,7 @@ struct ReaderView: View {
                 GlassEffectContainer {
                     HStack {
                         if isTop {
-                            Button("返回书架", systemImage: "chevron.backward") { dismiss() }
+                            Button("返回书架", systemImage: "chevron.backward") { leaveReader() }
                         } else {
                             // 字号控件放左侧，避开右下角的朗读悬浮按钮。
                             Button("缩小字号", systemImage: "textformat.size.smaller") {
@@ -285,9 +285,7 @@ struct ReaderView: View {
         } message: {
             if case .failed(let message) = speech.state { Text(message) }
         }
-        .modifier(SpeechStartDialogs(prompt: $speechPrompt, scope: "书籍文字") { mode in
-            Task { await beginSpeech(mode) }
-        })
+        .modifier(SpeechStartDialogs(prompt: $speechPrompt, scope: "书籍文字", onConfirm: beginSpeech))
     }
 
     private var speechIcon: String {
@@ -322,21 +320,31 @@ struct ReaderView: View {
         return message.contains("API Key") || message.contains("Key") || message.contains("tts:write") || message.contains("额度")
     }
 
-    private func beginSpeech(_ mode: SpeechReader.StartMode) async {
+    private func leaveReader() {
+        // 主动返回时不等退出动画结束；其他离开路径仍由 onDisappear 兜底。
+        if speech.state == .loading { speech.stop() }
+        dismiss()
+    }
+
+    private func beginSpeech(_ mode: SpeechReader.StartMode) {
         speech.updateRate(Float(speechRate))
         speech.voice = speechVoice
         guard let url = try? BookStorage.fileURL(named: book.storedFileName) else {
+            speech.stop()
             speech.state = .failed("找不到本机书籍文件。")
             return
         }
-        if book.format == .epub, speechText.isEmpty {
-            speech.state = .loading
-            let extracted = await ReadiumPublicationService().extractSpeechContent(at: url)
-            speechText = extracted?.text ?? ""
-            epubAnchors = extracted?.anchors ?? []
-        }
         if mode == .restart { lastEPUBAnchorOffset = nil }
-        speech.startAfterConsent(mode, text: speechText, bookId: book.id)
+        if book.format == .epub, speechText.isEmpty {
+            speech.startEPUBAfterConsent(mode, bookId: book.id) {
+                await ReadiumPublicationService().extractSpeechContent(at: url)
+            } onContent: { [text = $speechText, anchors = $epubAnchors] content in
+                text.wrappedValue = content.text
+                anchors.wrappedValue = content.anchors
+            }
+        } else {
+            speech.startAfterConsent(mode, text: speechText, bookId: book.id)
+        }
     }
 
     /// EPUB 朗读时跟随当前分段位置跳转到对应章节。

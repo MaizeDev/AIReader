@@ -132,8 +132,34 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         return .confirm(mode)
     }
 
+    /// 确认时同步登记提取任务，让停止、退出和下一次确认都能立即取消它。
+    @discardableResult
+    func startEPUBAfterConsent(
+        _ mode: StartMode, bookId: UUID,
+        extract: @escaping @MainActor () async -> EPUBSpeechContent?,
+        onContent: @escaping @MainActor (EPUBSpeechContent) -> Void
+    ) -> Task<Void, Never> {
+        stop()
+        state = .loading
+        let task = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let content = await extract()
+            // 提取器可能忽略取消。检查后到交接分段任务之间不再挂起，也不让旧任务清理新句柄。
+            guard let self, !Task.isCancelled else { return }
+            self.loadTask = nil
+            self.startPrepared(mode, text: content?.text ?? "", bookId: bookId)
+            if let content, self.state == .loading { onContent(content) }
+        }
+        loadTask = task
+        return task
+    }
+
     func startAfterConsent(_ mode: StartMode, text: String, bookId: UUID) {
         stop()
+        startPrepared(mode, text: text, bookId: bookId)
+    }
+
+    private func startPrepared(_ mode: StartMode, text: String, bookId: UUID) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             state = .failed("没有可朗读的内容。")

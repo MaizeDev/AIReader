@@ -555,3 +555,11 @@
 - `Tests/SpeechTests.swift` 新增 5 项离线测试：缺 Key、取消绑定与断点、播放控制路由、确认后 Key 丢失或空正文、普通续读与重读的首段请求。使用注入的假 Key 和已有 `StubURLProtocol` 拦截自写两段文字，模拟 401，不使用真实 Key、私人书籍或联网合成。
 - `xcrun simctl list devices available` 无启动设备，复用 iPhone Air / iOS 27.2；`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过。`xcrun xcresulttool get test-results summary` 和 `tests` 核查 `Test-AIReader-2026.12.30_23-48-17-+0800.xcresult`：124 通过、0 失败、0 跳过。构建有通用模拟器占位设备版本提示；xcresult 记录 4 条主线程同步激活/停用音频会话的运行时警告，留待 04 复核。
 - EPUB 提取与 PDF 取页核对了源码调用链，未端到端操作弹窗、加载实书或验证真机出声。02 EPUB 异步退出未开始，提取期间停止、离开或重启仍需验证。
+
+## 2026-12-31 · 02 EPUB 异步退出
+
+- 起点 `ddcc054`。原 `ReaderView.beginSpeech` 由未保存句柄的任务启动，等待 EPUB 正文后直接写缓存、启动朗读；停止或退出不能取消提取，旧重读可能清掉断点。
+- `ReaderView` 在明确确认时同步调用 `SpeechReader.startEPUBAfterConsent`，复用 `loadTask` 管理提取、分段和合成。主按钮停止、菜单停止、离开阅读器和新确认都走 `stop()`；主动返回和辅助功能退出在退出动画前停止加载。提取前后检查取消，只有有效结果才能交接分段并回填正文和锚点。保留 01 的确认及正文、Key 复查，未改 Readium 提取算法。
+- `Tests/SpeechTests.swift` 新增 5 项离线测试。用受控 continuation 让已取消提取返回成功或失败，覆盖任务尚未执行时退出、提取中停止或离开、重读确认前后与旧失败晚到、快速续读后旧重读晚到、提取失败再确认重试。使用注入的假 Key 和 `StubURLProtocol` 拦截自写短句的请求并返回 401，未访问真实密钥、私人书籍或联网合成。
+- `xcrun simctl list devices available` 无已启动设备，复用 iPhone Air / iOS 27.2；`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过。`xcrun xcresulttool get test-results summary` 和 `tests` 核查 `Test-AIReader-2026.12.31_00-16-17-+0800.xcresult`：129 通过、0 失败、0 跳过，新增 5 项均通过。构建有通用模拟器占位设备版本提示，xcresult 有 9 条主线程同步激活/停用音频会话警告，留待 04。
+- 离开路径核对了视图调用和服务取消行为，未端到端验证退出动画、真机或实书播放。忽略取消的底层提取仍可能占用资源直至返回，性能和取消响应归 07。下一项 03 书架移除未开始。

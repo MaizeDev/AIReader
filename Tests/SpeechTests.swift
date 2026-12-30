@@ -374,6 +374,137 @@ final class SpeechTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testEPUBExitBeforeExtractionStarts() async {
+        let speech = SpeechReader(loadKey: { XCTFail("退出后不应读取 Key"); return nil })
+        let task = speech.startEPUBAfterConsent(.resumeProgress, bookId: UUID()) {
+            XCTFail("退出后不应开始提取")
+            return nil
+        } onContent: { _ in XCTFail("退出后不应更新缓存") }
+        XCTAssertEqual(speech.state, .loading)
+        speech.stop()
+        await task.value
+        XCTAssertEqual(speech.state, .idle)
+    }
+
+    @MainActor
+    func testEPUBStopAndExitDiscardLateRestart() async {
+        let id = UUID()
+        defer { SpeechProgress.clear(for: id) }
+        SpeechProgress.save(for: id, segment: 1, location: 6)
+        for useMainButton in [true, false] {
+            let speech = SpeechReader(loadKey: { XCTFail("旧任务不应复查 Key 或合成"); return nil })
+            let delayed = DelayedEPUBExtraction()
+            let task = speech.startEPUBAfterConsent(.restart, bookId: id, extract: delayed.extract) { _ in
+                XCTFail("停止后不应更新正文或锚点")
+            }
+            await fulfillment(of: [delayed.started], timeout: 5)
+            if useMainButton {
+                XCTAssertNil(speech.request())
+            } else {
+                speech.stop() // 退出阅读器和菜单停止的共用路径
+            }
+            delayed.finish("旧正文。")
+            await task.value
+            XCTAssertEqual(speech.state, .idle)
+            XCTAssertEqual(SpeechProgress.load(for: id), .init(segment: 1, location: 6))
+        }
+    }
+
+    @MainActor
+    func testEPUBLateFailureCannotDisplaceConfirmedRestart() async {
+        let id = UUID()
+        var keyReads = 0
+        let speech = SpeechReader(loadKey: { keyReads += 1; return keyReads == 1 ? "sk-test" : nil })
+        let first = DelayedEPUBExtraction()
+        let old = speech.startEPUBAfterConsent(.resumeProgress, bookId: id, extract: first.extract) { _ in
+            XCTFail("旧请求不应更新缓存")
+        }
+        await fulfillment(of: [first.started], timeout: 5)
+        XCTAssertEqual(speech.request(.restart), .confirm(.restart))
+        XCTAssertFalse(old.isCancelled, "弹出确认框不应中止原请求")
+        let second = DelayedEPUBExtraction()
+        let restart = speech.startEPUBAfterConsent(.restart, bookId: id, extract: second.extract) { _ in
+            XCTFail("已停止的重读不应更新缓存")
+        }
+        await fulfillment(of: [second.started], timeout: 5)
+        first.finish(nil)
+        await old.value
+        XCTAssertEqual(speech.state, .loading)
+        speech.stop()
+        XCTAssertTrue(restart.isCancelled, "旧任务返回不能清除新任务的取消句柄")
+        second.finish("新正文。")
+        await restart.value
+        XCTAssertEqual(keyReads, 1)
+        XCTAssertEqual(speech.state, .idle)
+    }
+
+    @MainActor
+    func testEPUBRapidResumeIgnoresLateRestartAfterNewRequest() async {
+        let id = UUID()
+        defer { SpeechProgress.clear(for: id) }
+        SpeechProgress.save(for: id, segment: 1, location: 6)
+        let sent = XCTestExpectation(description: "仅新请求从断点开始")
+        let session = makeSession { request in
+            let data = try XCTUnwrap(request.httpBody ?? bodyText(from: request.httpBodyStream))
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(body["text"] as? String, "新书次段。")
+            sent.fulfill()
+            return (HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        var keyReads = 0
+        let speech = SpeechReader(client: FishAudioClient(session: session), loadKey: { keyReads += 1; return "sk-test" })
+        defer { speech.stop() }
+        let first = DelayedEPUBExtraction()
+        let old = speech.startEPUBAfterConsent(.restart, bookId: id, extract: first.extract) { _ in
+            XCTFail("旧结果覆盖了新缓存")
+        }
+        await fulfillment(of: [first.started], timeout: 5)
+        XCTAssertNil(speech.request())
+        XCTAssertEqual(speech.request(), .confirm(.resumeProgress))
+        var cached: String?
+        let current = speech.startEPUBAfterConsent(.resumeProgress, bookId: id) {
+            EPUBSpeechContent(text: "新书首段。\n新书次段。", anchors: [])
+        } onContent: { cached = $0.text }
+        await current.value
+        await fulfillment(of: [sent], timeout: 5)
+        first.finish("旧书首段。")
+        await old.value
+        XCTAssertEqual(keyReads, 2, "只有新请求的确认和合成前复查")
+        XCTAssertEqual(cached, "新书首段。\n新书次段。")
+        XCTAssertEqual(speech.currentSegment, 1)
+        XCTAssertEqual(SpeechProgress.load(for: id), .init(segment: 1, location: 6))
+    }
+
+    @MainActor
+    func testEPUBExtractionFailureAllowsConfirmedRetry() async {
+        let id = UUID()
+        defer { SpeechProgress.clear(for: id) }
+        SpeechProgress.save(for: id, segment: 1, location: 6)
+        let sent = XCTestExpectation(description: "重新确认重读后合成首段")
+        let session = makeSession { request in
+            sent.fulfill()
+            return (HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        let speech = SpeechReader(client: FishAudioClient(session: session), loadKey: { "sk-test" })
+        defer { speech.stop() }
+        let failed = speech.startEPUBAfterConsent(.restart, bookId: id, extract: { nil }) { _ in
+            XCTFail("提取失败不能缓存正文")
+        }
+        await failed.value
+        XCTAssertEqual(speech.state, .failed("没有可朗读的内容。"))
+        XCTAssertEqual(speech.request(), .confirm(.resumeProgress))
+        XCTAssertEqual(speech.request(.restart), .confirm(.restart))
+        XCTAssertEqual(SpeechProgress.load(for: id)?.segment, 1)
+        let retry = speech.startEPUBAfterConsent(.restart, bookId: id) {
+            EPUBSpeechContent(text: "重读首段。\n重读次段。", anchors: [])
+        } onContent: { _ in }
+        await retry.value
+        await fulfillment(of: [sent], timeout: 5)
+        XCTAssertEqual(speech.currentSegment, 0)
+        XCTAssertNil(SpeechProgress.load(for: id))
+    }
+
     private func makeSession(handler: @escaping (URLRequest) throws -> (HTTPURLResponse, Data)) -> URLSession {
         StubURLProtocol.handler = handler
         let config = URLSessionConfiguration.ephemeral
@@ -381,6 +512,25 @@ final class SpeechTests: XCTestCase {
         return URLSession(configuration: config)
     }
 
+}
+
+/// 手动指定返回顺序，即使任务已取消也返回指定结果。
+@MainActor
+private final class DelayedEPUBExtraction {
+    let started = XCTestExpectation(description: "已挂起 EPUB 提取")
+    private var continuation: CheckedContinuation<EPUBSpeechContent?, Never>?
+
+    func extract() async -> EPUBSpeechContent? {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            started.fulfill()
+        }
+    }
+
+    func finish(_ text: String?) {
+        continuation?.resume(returning: text.map { EPUBSpeechContent(text: $0, anchors: []) })
+        continuation = nil
+    }
 }
 
 private func bodyText(from stream: InputStream?) -> Data? {
