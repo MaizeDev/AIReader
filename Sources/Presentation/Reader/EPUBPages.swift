@@ -39,10 +39,10 @@ struct EPUBPages: UIViewControllerRepresentable {
         func navigator(_ navigator: VisualNavigator, didTapAt point: CGPoint) { parent.onTap() }
 
         func navigator(_ navigator: any ViewportObservingNavigator, viewportDidChange viewport: NavigatorViewport?) {
-            // Readium 加载章节时会先报告 0...0；等到首屏包含可见内容才开始计时。
-            guard let viewport, viewport.resources.contains(where: { $0.progression.upperBound > $0.progression.lowerBound }) else {
-                return
-            }
+            guard let viewport, !viewport.resources.isEmpty else { return }
+            // 章节内容已加载但当前视口跨度为 0（例如全书首页）时，仍按起点进度上报，保证阅读位置可保存。
+            let hasVisibleSpan = viewport.resources.contains { $0.progression.upperBound > $0.progression.lowerBound }
+            guard hasVisibleSpan || viewport.progression.lowerBound > 0 else { return }
             parent.onPosition(.progress(viewport.progression.lowerBound))
         }
 
