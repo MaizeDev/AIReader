@@ -540,3 +540,10 @@
 
 - 将书架、封面、导入报告、预览数据和存储用量五个视图相关文件原样移入 `Sources/Presentation/Library/`；`project.yml` 使用同步目录，无需修改生成工程或业务代码。
 - `xcrun simctl list devices available` 无启动设备，复用已有 iPhone Air / iOS 27.2。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过，`xcrun xcresulttool get test-results summary` 显示 119 通过、0 失败、0 跳过。构建有通用模拟器占位设备缺少系统版本的工具提示。未验证真机。
+
+## 2026-12-30 · 代码初审、真实合成和分段基准
+
+- 检查书架移除、阅读器入口、EPUB 正文提取、朗读及钥匙串、PDF 搜索的调用链和现有测试，将发现与待核实项列在进度页。本次未改变业务代码。
+- 核对 Fish Audio [快速入门](https://docs.fish.audio/developer-guide/getting-started/quickstart.md) 的免费模型说明；`swiftc -swift-version 6` 编译项目的 `FishAudioClient.swift` 与本地探针，临时会话、不跟随重定向。两把 Key 的 `inspectKey` 均有 `tts:write`；仅第一把通过 `s3-pro-free` 及默认音色合成一次自写短句。内存中的 MP3 为 37,334 字节，AVAudioPlayer 识别单声道、2.324875 秒。没有上传书籍、保存音频或验证实际出声；未查询账单。
+- `swiftc -O -swift-version 6` 单独编译 `SpeechSegmenter.swift` 和基准入口，`/usr/bin/time -l` 分进程测量。输入为「一二三四五六七八九十。第二句话，测试分段和内存。」加换行，分别重复 0、40,000、120,000 次。`details(of:)` 耗时约 0、0.80、2.35 秒；峰值 footprint 1,687,936 / 16,957,872 / 50,119,112 字节。单次 macOS 进程基线；不等于 iOS App 峰值。复测入口在本地忽略目录 `build/segment-baseline.meDE3x/Bench.swift`。
+- 当前文档相对链接及 `git diff --cached --check` 通过。后续优先验证朗读确认与退出时取消；最终真机验收仍待用户执行。
