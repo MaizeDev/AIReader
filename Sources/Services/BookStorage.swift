@@ -12,11 +12,12 @@ enum BookStorage {
         var directory = base.appending(path: "Books", directoryHint: .isDirectory)
         if createIfNeeded {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            // 尽力排除 iCloud 备份；设置失败不阻断书籍导入。
-            try? directory.setResourceValues(values)
         }
+        // 无论是否本次创建都确保排除 iCloud 备份：目录可能由系统恢复或其他路径重建。
+        // 尽力而为，设置失败不阻断书籍导入。
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? directory.setResourceValues(values)
         return directory
     }
 
