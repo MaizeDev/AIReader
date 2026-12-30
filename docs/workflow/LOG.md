@@ -535,3 +535,8 @@
 
 - 将上轮计划和交接原样移至 `docs/archive/2026-12-30/`，更新索引和当前进度；不改写历史日志，保留真机待验收项。
 - `git status -sb`、`git ls-remote origin refs/heads/main` 核实本地起点 `bd6ef9d`、远端 `e110b47`，并非历史交接中的领先 100 个提交。Python 相对链接检查和 `git diff --cached --check` 通过。本次仅整理文档，未重跑应用测试。
+
+## 2026-12-30 · 书架文件归类
+
+- 将书架、封面、导入报告、预览数据和存储用量五个视图相关文件原样移入 `Sources/Presentation/Library/`；`project.yml` 使用同步目录，无需修改生成工程或业务代码。
+- `xcrun simctl list devices available` 无启动设备，复用已有 iPhone Air / iOS 27.2。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过，`xcrun xcresulttool get test-results summary` 显示 119 通过、0 失败、0 跳过。构建有通用模拟器占位设备缺少系统版本的工具提示。未验证真机。
