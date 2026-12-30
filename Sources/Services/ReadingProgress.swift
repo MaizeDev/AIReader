@@ -21,8 +21,11 @@ enum ReadingProgress {
     private static var lastSaved: [UUID: Record] = [:]
 
     static func load(for bookId: UUID) -> Record? {
-        guard let data = UserDefaults.standard.data(forKey: key(for: bookId)) else { return nil }
-        return try? JSONDecoder().decode(Record.self, from: data)
+        guard let data = UserDefaults.standard.data(forKey: key(for: bookId)),
+              let record = try? JSONDecoder().decode(Record.self, from: data) else { return nil }
+        // 读到的记录同步进去重缓存：应用重启后再次保存同一位置不会重复写盘。
+        lastSaved[bookId] = record
+        return record
     }
 
     static func save(_ record: Record, for bookId: UUID) {
