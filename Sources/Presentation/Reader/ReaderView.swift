@@ -440,5 +440,7 @@ struct ReaderToolStyle: ButtonStyle {
             .frame(width: Spacing.minimumTouch, height: Spacing.minimumTouch)
             .contentShape(Circle())
             .glassEffect(.regular.interactive(isEnabled), in: .circle)
+            // 禁用时降低不透明度，让到达边界（如字号最小/最大）的按钮一眼可辨。
+            .opacity(isEnabled ? 1 : 0.35)
     }
 }
