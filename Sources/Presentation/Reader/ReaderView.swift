@@ -107,8 +107,12 @@ struct ReaderView: View {
             } description: {
                 Text("请检查本机文件是否完整、格式是否受支持。")
             } actions: {
+                Button("重试") {
+                    content = .loading
+                    Task { await open() }
+                }
+                .buttonStyle(.borderedProminent)
                 Button("返回书架") { dismiss() }
-                    .buttonStyle(.borderedProminent)
             }
         case .epub(let navigator):
             EPUBPages(
