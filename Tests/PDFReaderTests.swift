@@ -396,4 +396,81 @@ final class PDFReaderTests: XCTestCase {
         XCTAssertFalse(markup.canRedo)
         XCTAssertEqual(book.pdfInk.count, 1)
     }
+
+    func testBrowsingOverlayDoesNotCaptureTouchesButEditingDoes() throws {
+        let pdf = try document()
+        let container = try ModelContainer(for: Book.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let book = Book(title: "样书", format: .pdf, storedFileName: "sample.pdf")
+        container.mainContext.insert(book)
+        let view = ContinuousPDFView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        let markup = PDFMarkup()
+        markup.attach(to: view, book: book)
+        view.display(pdf)
+        view.layoutIfNeeded()
+
+        func chain(at point: CGPoint) -> [UIView] {
+            var result: [UIView] = []
+            var current = view.hitTest(point, with: nil)
+            while let hit = current, hit !== view {
+                result.append(hit)
+                current = hit.superview
+            }
+            return result
+        }
+        let point = CGPoint(x: 100, y: 200)
+        let scroll = try XCTUnwrap(view.subviews.compactMap { $0 as? UIScrollView }.first)
+
+        // 浏览模式：覆盖层不参与触摸命中，单指滑动交给 PDFView 的滚动视图。
+        view.isInMarkupMode = false
+        markup.setInteractionEnabled(false)
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        XCTAssertEqual(chain(at: point).filter { $0 is PKCanvasView || $0 is PDFInkOverlay }.count, 0,
+                       "浏览模式不应命中手写画布，否则单指滑动会被当成书写")
+        XCTAssertEqual(scroll.panGestureRecognizer.minimumNumberOfTouches, 1, "浏览模式应单指滚动")
+
+        // 手写模式：覆盖层可接收触摸，同时滚动面改为双指。
+        markup.isEditing = true
+        view.isInMarkupMode = true
+        markup.setInteractionEnabled(true)
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        XCTAssertTrue(chain(at: point).contains { $0 is PKCanvasView }, "手写模式画布应接收触摸")
+        XCTAssertEqual(scroll.panGestureRecognizer.minimumNumberOfTouches, 2, "手写模式应双指滚动")
+
+        // 退出手写后恢复浏览行为。
+        markup.isEditing = false
+        view.isInMarkupMode = false
+        markup.setInteractionEnabled(false)
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        XCTAssertFalse(chain(at: point).contains { $0 is PKCanvasView || $0 is PDFInkOverlay })
+        XCTAssertEqual(scroll.panGestureRecognizer.minimumNumberOfTouches, 1)
+    }
+
+    func testOverlayInteractionFollowsEditingModeForNewPages() throws {
+        let pdf = try document()
+        let container = try ModelContainer(for: Book.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let book = Book(title: "样书", format: .pdf, storedFileName: "sample.pdf")
+        container.mainContext.insert(book)
+        let view = ContinuousPDFView()
+        let markup = PDFMarkup()
+        markup.attach(to: view, book: book)
+
+        let firstPage = try XCTUnwrap(pdf.page(at: 0))
+        let secondPage = try XCTUnwrap(pdf.page(at: 1))
+        let browseOverlay = try XCTUnwrap(markup.pdfView(view, overlayViewFor: firstPage) as? PDFInkOverlay)
+        XCTAssertFalse(browseOverlay.isUserInteractionEnabled, "浏览模式下新建的覆盖层不应接收触摸")
+
+        markup.isEditing = true
+        markup.setInteractionEnabled(true)
+        XCTAssertTrue(browseOverlay.isUserInteractionEnabled, "进入手写模式后已有覆盖层应可交互")
+        let editingOverlay = try XCTUnwrap(markup.pdfView(view, overlayViewFor: secondPage) as? PDFInkOverlay)
+        XCTAssertTrue(editingOverlay.isUserInteractionEnabled, "手写模式下翻到的新页覆盖层应可交互")
+
+        markup.isEditing = false
+        markup.setInteractionEnabled(false)
+        XCTAssertFalse(browseOverlay.isUserInteractionEnabled)
+        XCTAssertFalse(editingOverlay.isUserInteractionEnabled)
+    }
 }

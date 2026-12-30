@@ -1,4 +1,5 @@
 import PDFKit
+import PencilKit
 import SwiftUI
 import SwiftData
 
@@ -308,7 +309,10 @@ final class ContinuousPDFView: PDFView {
                 scroll.showsHorizontalScrollIndicator = false
                 scroll.showsVerticalScrollIndicator = false
                 // 布局中重建的 scrollView 会重置手势，按当前标注模式重设单/双指滚动。
-                scroll.panGestureRecognizer.minimumNumberOfTouches = isInMarkupMode ? 2 : 1
+                // 手写覆盖层的 PKCanvasView 也是 UIScrollView，不属于 PDF 滚动面，保持其手势配置不变。
+                if !(scroll is PKCanvasView) {
+                    scroll.panGestureRecognizer.minimumNumberOfTouches = isInMarkupMode ? 2 : 1
+                }
             }
             hideScrollIndicators(in: subview)
         }
@@ -354,6 +358,7 @@ private struct PDFPages: UIViewRepresentable {
         let previous = context.coordinator.parent
         context.coordinator.parent = self
         view.isInMarkupMode = editing
+        markup.setInteractionEnabled(editing)
         for case let scroll as UIScrollView in view.subviews {
             scroll.panGestureRecognizer.minimumNumberOfTouches = editing ? 2 : 1
         }

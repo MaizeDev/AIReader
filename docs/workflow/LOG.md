@@ -509,3 +509,12 @@
 - 重新验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，`xcodebuild test` 实测 117 项测试 0 失败。
 - 清理上一轮为 TXT 中段恢复验证写入模拟器偏好的 `reading.progress.474C908F-…` 测试键；模拟器已恢复干净状态。
 - 交接文档更新：`docs/workflow/HANDOFF.md`（状态、环境、未完成验证、下一步、遗留）。
+
+## 2026-12-30 · 第三十轮（PDF 浏览时误触发手写修复）
+
+- `fix: PDF 浏览模式不再把单指滑动当成手写` —
+  - 根因：PDF 页覆盖层里的 `PKCanvasView`（`drawingPolicy = .anyInput`）在 `PDFView.isInMarkupMode == false` 时仍会被 `hitTest` 命中（模拟器实测命中链 `PKCanvasView ← PDFInkOverlay ← PDFPageView`），单指滑动被画布当作书写；双指/三指因画布不识别多指才落到背后 `PDFScrollView`。
+  - 修复：`PDFMarkup.setInteractionEnabled(_:)` 按编辑状态切换覆盖层 `isUserInteractionEnabled`，新建覆盖层按 `isEditing` 初始化；`PDFPages.updateUIView` 同步该状态；PDF 滚动面手势调整跳过手写 `PKCanvasView`。
+  - 回归测试：浏览模式覆盖层不参与命中且单指滚动、手写模式覆盖层可命中且双指滚动、退出手写恢复浏览；新建覆盖层交互随编辑状态。新增 2 项，测试总数 119。
+- 验证：`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过（119 项测试 0 失败）；模拟器（iPhone 18 Pro / iOS 27.2）实测修复前单指拖动在《系统论》第 1 页画出一条线，修复后单指拖动滚动到下一屏且未新增笔迹。
+- 遗留：手写模式下点按「手写」后的实际书写未在模拟器操作中重新走查（覆盖层命中与双指滚动手势由单元测试断言）；真机 Apple Pencil 与手指书写/双指滚动待真机确认。复现时在模拟器《系统论》第 1 页留下一条测试笔迹。

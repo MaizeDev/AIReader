@@ -49,6 +49,15 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
         if visible { focusCanvasIfNeeded() }
     }
 
+    /// 仅手写模式允许页面覆盖层接收触摸。
+    /// 浏览模式下触摸必须穿透到 PDFView 自身，否则单指滑动会被 PKCanvasView 当成书写。
+    func setInteractionEnabled(_ enabled: Bool) {
+        for overlay in overlays.values {
+            overlay.isUserInteractionEnabled = enabled
+            if !enabled, overlay.canvas.isFirstResponder { overlay.canvas.resignFirstResponder() }
+        }
+    }
+
     private func focusCanvasIfNeeded() {
         guard isEditing, showsPalette, !overlays.values.contains(where: { $0.canvas.isFirstResponder }) else { return }
         overlays.values.first { $0.window != nil }?.canvas.becomeFirstResponder()
@@ -63,6 +72,7 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
         guard let document = page.document else { return nil }
         let index = document.index(for: page)
         let overlay = PDFInkOverlay(page: page, index: index)
+        overlay.isUserInteractionEnabled = isEditing
         if let data = ink(at: index)?.data, let drawing = try? PKDrawing(data: data) {
             overlay.setDrawing(drawing)
         }
