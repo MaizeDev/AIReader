@@ -1,43 +1,37 @@
-import Security
 import SwiftUI
 
 /// 设置页：配置 Fish Audio 朗读所需的 Scoped API Key。
 struct SettingsTabView: View {
-    @State private var apiKey = ""
-    @State private var status: Status = .idle
+    @State private var keySettings = SpeechKeySettings()
     @State private var showsKey = false
     @State private var showsClearConfirmation = false
     @FocusState private var isKeyFieldFocused: Bool
     @AppStorage("speech.rate") private var speechRate = 1.0
     @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
-    private enum Status: Equatable {
-        case idle
-        case testing
-        case valid(String)
-        case failed(String)
-    }
-
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     if showsKey {
-                        TextField("sk-fish-…", text: $apiKey)
+                        TextField("sk-fish-…", text: $keySettings.apiKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .focused($isKeyFieldFocused)
                             .accessibilityLabel("Fish Audio API Key")
                     } else {
-                        SecureField("sk-fish-…", text: $apiKey)
+                        SecureField("sk-fish-…", text: $keySettings.apiKey)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .focused($isKeyFieldFocused)
                             .accessibilityLabel("Fish Audio API Key")
                     }
-                    Button("保存并测试") { saveAndTest() }
-                        .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || status == .testing)
-                    if !apiKey.isEmpty {
+                    Button("保存并测试") {
+                        isKeyFieldFocused = false
+                        keySettings.saveAndTest()
+                    }
+                    .disabled(!keySettings.canSave)
+                    if !keySettings.apiKey.isEmpty {
                         Button("清除 API Key", role: .destructive) {
                             isKeyFieldFocused = false
                             showsClearConfirmation = true
@@ -50,7 +44,7 @@ struct SettingsTabView: View {
                 }
 
                 Section {
-                    switch status {
+                    switch keySettings.status {
                     case .idle:
                         Label("未测试", systemImage: "circle.dashed")
                             .foregroundStyle(.secondary)
@@ -59,7 +53,9 @@ struct SettingsTabView: View {
                             ProgressView()
                             Text("正在连接 Fish Audio…")
                         }
-                    case .valid(let detail):
+                    case .cleared:
+                        Label("已清除 API Key", systemImage: "checkmark.circle")
+                    case .saved(let detail):
                         Label(detail, systemImage: "checkmark.seal.fill")
                             .foregroundStyle(Palette.accent)
                     case .failed(let detail):
@@ -71,7 +67,7 @@ struct SettingsTabView: View {
                         }
                     }
                 } header: {
-                    Text("连接状态")
+                    Text("连接与保存状态")
                 } footer: {
                     Text("免费模型：s3-pro-free。生成音频后由 App 在本机播放，不保存原始书籍音频。")
                 }
@@ -116,15 +112,13 @@ struct SettingsTabView: View {
             .navigationTitle("设置")
             .toolbarTitleDisplayMode(.inlineLarge)
             .onAppear {
-                if apiKey.isEmpty, let stored = SpeechKeychain.load() {
-                    apiKey = stored
+                if keySettings.apiKey.isEmpty, let stored = SpeechKeychain.load() {
+                    keySettings.apiKey = stored
                 }
             }
             .alert("清除 API Key？", isPresented: $showsClearConfirmation) {
                 Button("清除", role: .destructive) {
-                    apiKey = ""
-                    SpeechKeychain.delete()
-                    status = .idle
+                    keySettings.clear()
                 }
                 Button("取消", role: .cancel) {}
             } message: {
@@ -139,22 +133,5 @@ struct SettingsTabView: View {
         if rounded < 0.9 { return "较慢" }
         if rounded > 1.1 { return "较快" }
         return "正常"
-    }
-
-    private func saveAndTest() {
-        isKeyFieldFocused = false
-        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        status = .testing
-        Task {
-            do {
-                let info = try await FishAudioClient().inspectKey(trimmed)
-                SpeechKeychain.save(trimmed)
-                let type = info.keyType == "scoped" ? "Scoped（仅限当前范围）" : "Classic（完整权限）"
-                let permission = info.canSynthesize ? "可朗读" : "缺少 tts:write"
-                status = .valid("\(type) Key · \(permission)")
-            } catch {
-                status = .failed("\(error.localizedDescription)（验证失败，未保存该 Key）")
-            }
-        }
     }
 }

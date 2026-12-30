@@ -588,3 +588,11 @@
 - `xcrun simctl list devices available` 无已启动设备，复用已有 iPhone Air。`xcodebuild test -only-testing:AIReaderTests/SpeechPlaybackTests` 在 iOS 27.2 首轮 21 项通过；补充跳段及多持有者后在 iOS 26.5（`CE97CBA4-7DFE-4083-AE09-3E56604BA7D8`）23 项通过。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 在 iOS 27.2 构建、全量测试通过；构建仍有通用模拟器占位设备缺少系统版本的工具提示。
 - `xcrun xcresulttool get test-results summary`、`tests` 及 `get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_07-02-28-+0800.xcresult`：160 通过、0 失败、0 跳过，含 `SpeechTests` 34 项和 `SpeechPlaybackTests` 23 项；全量与两次定向结果均无运行时、测试及构建警告。未验证真机打断、耳机切换、后台播放或其他音频音量恢复；若系统连续三次拒绝停用，仅记录错误，不能保证会话已释放。
 - 交接 **05 设置持久化**（未开始）：检查钥匙串保存与清除返回状态及设置页反馈，用注入失败验证不误报成功，不读取真实密钥。保留既有非本项改动，整轮收口前不推送。
+
+## 2026-12-31 · 05 设置持久化
+
+- 起点 `f90acbb`。原 `SpeechKeychain` 未向调用方反馈更新、新增或清除失败；设置页在连接通过后即显示成功，缺少朗读权限也会替换旧值，清除时先清空输入，在途验证还能重新写回。
+- `SpeechKeychain` 仅在更新返回 `errSecItemNotFound` 时新增，保留 `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`。空白保存不再触发清除；清除仅在成功或本就不存在时视为完成。`SettingsTabView` 使用 `SpeechKeySettings` 管理验证及结果，缺少 `tts:write` 不写入，失败保留输入供重试。编辑或确认清除会取消旧验证，晚到的成功或失败均不再生效。保留安全输入、焦点释放及清除确认，不回显底层传输错误文本。
+- `Tests/SpeechKeySettingsTests.swift` 新增 10 项，注入虚构权限响应、延迟验证和内存钥匙串操作，覆盖新增与替换失败重试、并发重复项、空白输入、权限与验证失败、清除失败重试与缺项、过期结果。未访问真实钥匙串、真实密钥或私人书籍，未联网合成或调用收费服务。
+- `xcrun simctl list devices available` 无已启动设备，复用 iPhone Air / iOS 27.2。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 构建及全量测试通过。`xcrun xcresulttool get test-results summary`、`tests` 和 `get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_07-14-11-+0800.xcresult`：170 通过、0 失败、0 跳过，含新增 10 项、`SpeechTests` 34 项和 `SpeechPlaybackTests` 23 项，结果包无构建及测试警告。构建仍有通用模拟器占位设备缺少系统版本的工具提示。未端到端操作设置页，真实钥匙串持久化、键盘和界面反馈待真机验收。
+- 交接 **06 长文分段**（未开始）：对照本轮 `swiftc -O` 300 万 UTF-16 单元、12 万段基准，核查 `SpeechSegmenter` 的段落数组、无标点长句和取消响应，回归 Unicode 边界及 UTF-16 偏移。保留非本项改动，整轮收口前不推送。
