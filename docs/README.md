@@ -1,6 +1,6 @@
 # 当前产品范围
 
-当前功能与边界以源码、[README](../README.md) 和 [当前进度](workflow/PROGRESS.md) 为准：书架支持本地 EPUB、PDF、TXT 的管理与阅读；EPUB/TXT 横向翻页，PDF 使用 PDFKit 连续纵向滚动，并提供目录、文字层搜索、页面收藏和 PencilKit 本地手写；EPUB 阅读器提供内置目录，重新打开书籍时恢复上次阅读位置。EPUB/TXT 可整本朗读、PDF 可朗读当前页，接入 Fish Audio TTS（设置页配置 Scoped API Key、语速与语音 ID）。笔记保留导航入口，设置页用于朗读配置，书架搜索仅检索书名和作者并可进入阅读。
+当前功能与边界以源码、[README](../README.md) 和 [当前进度](workflow/PROGRESS.md) 为准：书架支持本地 EPUB、PDF、TXT 的管理与阅读；EPUB/TXT 横向翻页，PDF 使用 PDFKit 连续纵向滚动，并提供目录、文字层搜索、页面收藏和 PencilKit 本地手写；EPUB 阅读器提供内置目录，重新打开书籍时恢复上次阅读位置。EPUB/TXT 可整本朗读、PDF 可朗读当前页，接入 Fish Audio TTS（设置页配置 Scoped API Key、语速与语音 ID）。笔记 Tab 列出有手写或收藏的书籍，设置页用于朗读配置，书架搜索仅检索书名和作者并可进入阅读。
 
 数据边界：PDF 收藏和笔迹保存在 AIReader 本机书籍数据中，不修改原始 PDF，也不写入 Apple「备忘录」；扫描页无文字层时无法被文档搜索检索，没有内置目录的 PDF 不显示章节条目。朗读时书籍文字会发送到 Fish Audio 进行语音合成，API Key 只保存在本机钥匙串。跨设备同步、标注导出、OCR 和独立笔记管理不在当前实现范围内。
 
