@@ -47,3 +47,7 @@
 - iPhone 模拟器上扫描 PDF 第 1 页在 PDFView 中出现中央细竖线：iPad 模拟器、Quick Look、PDFKit 离线渲染均无此线；判断为 iPhone 模拟器 PDFView 渲染伪影，待真机确认。
 - 尚未实现的产品能力：英文/本地化、独立笔记管理、标注导出、OCR、跨设备同步；PDF 大纲与搜索可复用同一文档、朗读 jump/打断的注入式单测。
 - 依赖环境事实：Xcode 27.2、iOS 27.2 模拟器运行时、SwiftPM 缓存需可写；`./scripts/verify.sh` 默认用 `SIMULATOR_UDID` 环境变量或自动挑选 iOS 26+ iPhone 模拟器。
+
+## 工作区注意事项（交接时发现）
+
+- 交接时 `Sources/Presentation/Tabs/SettingsTabView.swift` 出现**未提交改动**（19:37 写入）：新增 `@FocusState isKeyFieldFocused`，在保存并测试、清除 Key 时收起键盘。非本会话所写，已原样保留、未提交。新窗口请先 `git diff` 确认来源，验证通过后自行决定是否提交。
