@@ -14,8 +14,8 @@ struct LibraryView: View {
     @AppStorage("library.layout") private var layout: ShelfLayout = .grid
     @State private var isSelecting = false
     @State private var selectionIDs: Set<UUID> = []
-    @State private var singleRemoval: Book?
-    @State private var pendingRemoval: [Book] = []
+    @State private var singleRemoval: (id: UUID, title: String)?
+    @State private var pendingRemoval: Set<UUID> = []
     @State private var isShowingStorage = false
     @State private var isImporting = false
     @State private var importProgress: (completed: Int, total: Int)?
@@ -136,18 +136,19 @@ struct LibraryView: View {
                 StorageUsageView()
             }
             .alert("移除书籍？", isPresented: singleRemovalPresented, presenting: singleRemoval) { book in
-                Button("移除书籍", role: .destructive) { removeBooks([book]) }
+                Button("移除书籍", role: .destructive) { removeBooks([book.id]) }
                 Button("取消", role: .cancel) {}
             } message: { book in
-                Text("将从书架和本机移除《\(book.displayTitle)》及其封面，移除后无法从 App 恢复。")
+                Text("将从书架和本机移除《\(book.title)》及其封面，移除后无法从 App 恢复。")
             }
             .alert(
                 "移除所选的 \(pendingRemoval.count) 本书？",
-                isPresented: removalConfirmationPresented
-            ) {
-                Button("移除书籍", role: .destructive) { removeBooks(pendingRemoval) }
-                Button("取消", role: .cancel) { pendingRemoval = [] }
-            } message: {
+                isPresented: removalConfirmationPresented,
+                presenting: pendingRemoval
+            ) { ids in
+                Button("移除书籍", role: .destructive) { removeBooks(ids) }
+                Button("取消", role: .cancel) {}
+            } message: { _ in
                 Text("这些书籍仅保存在本机。移除后会从书架和此 iPhone 移除书籍及封面文件，无法从 App 恢复。")
             }
             .alert(errorTitle, isPresented: errorPresented) {
@@ -256,7 +257,7 @@ struct LibraryView: View {
                     Divider()
                 }
                 Button("移除书籍", systemImage: "trash", role: .destructive) {
-                    singleRemoval = book
+                    singleRemoval = (book.id, book.displayTitle)
                 }
             }
         }
@@ -373,7 +374,7 @@ struct LibraryView: View {
         }
         ToolbarItem(placement: .bottomBar) {
             Button("移除所选书籍", systemImage: "trash") {
-                pendingRemoval = selectedBooks
+                pendingRemoval = Set(selectedBooks.map(\.id))
             }
             .disabled(selectedBooks.isEmpty)
             .accessibilityValue("已选择 \(selectedBooks.count) 本")
@@ -484,64 +485,18 @@ struct LibraryView: View {
         }
     }
 
-    private func removeBooks(_ targets: [Book]) {
-        let remainingBooks = books.filter { book in
-            !targets.contains { $0.id == book.id }
-        }
-        let remainingStoredNames = Set(remainingBooks.map(\.storedFileName))
-        let remainingCoverNames = Set(remainingBooks.compactMap(\.coverFileName))
-        let fileNames = Set(targets.map(\.storedFileName).filter { !remainingStoredNames.contains($0) })
-            .union(Set(targets.compactMap(\.coverFileName).filter { !remainingCoverNames.contains($0) }))
-
-        for book in targets {
-            modelContext.delete(book)
-        }
+    private func removeBooks(_ ids: Set<UUID>) {
         do {
-            try modelContext.save()
+            let report = try BookRemovalService().remove(ids, in: modelContext)
+            finishSelection()
+            removalNotice = report?.notice
+            if let failureCount = report?.failureCount, failureCount > 0 {
+                errorTitle = "删除本地文件"
+                importError = "书籍已从书架移除，但有 \(failureCount) 个本地文件未能删除。残留文件将在下次启动时重试清理。"
+            }
         } catch {
-            modelContext.rollback()
             errorTitle = "移除书籍"
             importError = error.localizedDescription
-            return
-        }
-        // 仅在删除真正落盘后再清理进度；保存失败回滚时保留书籍的阅读与朗读进度。
-        for book in targets {
-            SpeechProgress.clear(for: book.id)
-            ReadingProgress.clear(for: book.id)
-        }
-
-        do {
-            let directory = try BookStorage.directory()
-            var failures: [String] = []
-            for fileName in fileNames {
-                // 只接受 App 生成的纯文件名，拒绝任何路径分隔或相对路径，避免越出书籍目录。
-                guard !fileName.isEmpty, !fileName.contains("/"), !fileName.contains("\\"),
-                      fileName != ".", fileName != ".." else { continue }
-                let fileURL = directory.appending(path: fileName)
-                guard FileManager.default.fileExists(atPath: fileURL.path) else { continue }
-                do {
-                    try FileManager.default.removeItem(at: fileURL)
-                } catch {
-                    failures.append(fileName)
-                    // 文件删除失败时登记待清理，下次启动重试，避免残留孤儿文件。
-                    BookImportCommitter.recordPendingCleanup(fileName, in: .standard)
-                }
-            }
-            finishSelection()
-            pendingRemoval = []
-            // 移除成功后给出明确反馈（失败路径另有错误弹窗）。
-            removalNotice = targets.count == 1
-                ? "已移除《\(targets[0].displayTitle)》"
-                : "已移除 \(targets.count) 本书"
-            if !failures.isEmpty {
-                errorTitle = "删除本地文件"
-                importError = "书籍已从书架移除，但有 \(failures.count) 个本地文件未能删除。残留文件将在下次启动时自动清理。"
-            }
-        } catch {
-            finishSelection()
-            pendingRemoval = []
-            errorTitle = "删除本地文件"
-            importError = "书籍已从书架移除，但无法访问本地书籍目录：\(error.localizedDescription)"
         }
     }
 

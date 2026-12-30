@@ -163,7 +163,7 @@ struct BookImportCommitter {
     }
 
     /// 与 BookImportService 和 BookCoverService 生成的 UUID 文件名一致，不接受路径。
-    nonisolated private static func isCopyName(_ name: String) -> Bool {
+    nonisolated static func isCopyName(_ name: String) -> Bool {
         let parts = name.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 2, UUID(uuidString: String(parts[0]))?.uuidString == String(parts[0]) else { return false }
         return parts[1] == "jpg" || BookFormat(rawValue: String(parts[1])) != nil

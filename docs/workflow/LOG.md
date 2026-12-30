@@ -563,3 +563,11 @@
 - `Tests/SpeechTests.swift` 新增 5 项离线测试。用受控 continuation 让已取消提取返回成功或失败，覆盖任务尚未执行时退出、提取中停止或离开、重读确认前后与旧失败晚到、快速续读后旧重读晚到、提取失败再确认重试。使用注入的假 Key 和 `StubURLProtocol` 拦截自写短句的请求并返回 401，未访问真实密钥、私人书籍或联网合成。
 - `xcrun simctl list devices available` 无已启动设备，复用 iPhone Air / iOS 27.2；`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过。`xcrun xcresulttool get test-results summary` 和 `tests` 核查 `Test-AIReader-2026.12.31_00-16-17-+0800.xcresult`：129 通过、0 失败、0 跳过，新增 5 项均通过。构建有通用模拟器占位设备版本提示，xcresult 有 9 条主线程同步激活/停用音频会话警告，留待 04。
 - 离开路径核对了视图调用和服务取消行为，未端到端验证退出动画、真机或实书播放。忽略取消的底层提取仍可能占用资源直至返回，性能和取消响应归 07。下一项 03 书架移除未开始。
+
+## 2026-12-31 · 03 书架移除
+
+- 起点 `9b75035`。原 `LibraryView.removeBooks` 保存后读取已删除模型的 ID 和显示标题，且分别按书籍、封面字段精确匹配文件名，可能误删仍在使用的副本。
+- 确认弹窗只保留值。`BookRemovalService` 在确认时重新查询书架，删除前快照实际目标 ID、提示和去重后的文件名，合并书籍与封面引用并忽略大小写。保存失败回滚，不清进度、不操作文件；成功后才清阅读和朗读进度。仅处理 `BookImportCommitter.isCopyName` 认可的 UUID 副本，拒绝符号链接及非普通文件；缺失视为已清理，目录或文件访问失败登记到原重试队列。
+- `Tests/BookRemovalServiceTests.swift` 新增 8 项，使用 SwiftData 内存库、进度回调和模拟文件操作，覆盖单本、批量去重、跨字段与大小写共享、新增在架引用、保存回滚、文件和目录失败、非法路径与过期确认。首轮全量 135 通过、1 失败；`xcodebuild test -only-testing:AIReaderTests/BookRemovalServiceTests/testUnsafePathsNeverReachFileOperationsOrRetryQueue` 定位到含空字符的 `x\0.txt` 读回为 `x`，原路径分隔符检查不足，改为共用上述副本名校验后全量复验通过。
+- `xcrun simctl list devices available` 无启动设备，复用 iPhone Air / iOS 27.2。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过；`xcrun xcresulttool get test-results summary` 和 `tests` 核查 `Test-AIReader-2026.12.31_00-54-44-+0800.xcresult`：137 通过、0 失败、0 跳过，新增 8 项均通过。构建仍有通用模拟器占位设备版本提示。
+- 未端到端验证弹窗、真机或真实书籍移除；非标准旧文件名仅保护引用，不主动清理，可能留存。04 朗读断点未开始：核对非末段 Key 不可用、播放失败和真正完成的分支、启动失败时的音频会话释放；`SpeechTests.swift` 仍报 9 条主线程同步激活/停用音频会话警告，复核 `SpeechReader` 的 `setActive` 调用。
