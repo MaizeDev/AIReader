@@ -97,7 +97,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
-            guard state == .playing || (state == .loading && player != nil) else { return }
+            guard state == .playing || (state == .loading && !segments.isEmpty) else { return }
             pause()
             pausedByInterruption = true
         case .ended:
@@ -221,14 +221,14 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     func pause() {
-        guard let player else { return }
         if state == .loading {
-            // 已创建播放器但激活尚未返回。取消后保留播放器供恢复，不写未播断点。
+            // 分段就绪后，即使还在等待合成也可以暂停。保留目标段和已有播放器，不写未播断点。
+            guard !segments.isEmpty else { return }
             loadTask?.cancel()
             loadTask = nil
             releaseSession()
         } else {
-            guard state == .playing else { return }
+            guard state == .playing, let player else { return }
             player.pause()
             if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
             sessionReady = false
@@ -239,8 +239,12 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     func resume() {
-        guard state == .paused, let player else { return }
+        guard state == .paused else { return }
         pausedByInterruption = false
+        guard let player else {
+            loadCurrentSegment()
+            return
+        }
         state = .loading
         loadTask = Task { [weak self] in
             await self?.play(player, apiKey: nil)
@@ -267,14 +271,19 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     /// 已有分段时才生效；目标分段与当前相同则忽略。
     func jump(toOffset offset: Int) {
         guard isActive, let index = segmentIndex(containing: offset), index != currentSegment else { return }
-        guard let key = continuationKey() else { return }
         cancelSegment()
         // 仅复用已就绪的会话，不能把旧段在途的激活交给跳段目标。
         if !sessionReady { releaseSession() }
         prefetched.removeAll()
-        // jump 后当前分段与位置切换到目标，state 置 .loading 表示等待目标段合成。
+        // 暂停时翻页只改目标，等恢复时再取 Key 和合成。
         currentSegment = index
         currentLocation = offset
+        if state != .paused { loadCurrentSegment() }
+    }
+
+    private func loadCurrentSegment() {
+        guard let key = continuationKey() else { return }
+        let index = currentSegment
         state = .loading
         loadTask = Task { [weak self] in
             await self?.playSegment(index, apiKey: key)
@@ -460,12 +469,11 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             if let bookId {
                 SpeechProgress.save(for: bookId, segment: next, location: self.segments[next].location)
             }
-            guard let key = self.continuationKey() else { return }
             self.cancelSegment()
-            self.state = .loading
-            self.loadTask = Task { [weak self] in
-                await self?.playSegment(next, apiKey: key)
-            }
+            // 排队前同步切换目标，避免任务尚未执行就暂停、恢复时重读上一段。
+            self.currentSegment = next
+            self.currentLocation = self.segments[next].location
+            self.loadCurrentSegment()
         }
     }
 

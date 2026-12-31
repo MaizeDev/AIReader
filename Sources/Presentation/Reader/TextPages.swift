@@ -171,17 +171,19 @@ struct TextPages: View {
             }
         }
         isForward = forward
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
+        let newOffset = withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
             show(start: starts.last ?? 0, size: size)
         }
-        onPageTurn?(page.range.location)
+        if let newOffset { onPageTurn?(newOffset) }
     }
 
-    private func show(start: Int, size: CGSize) {
-        guard let next = TextPage(text: text, start: start, size: size, fontSize: fontSize) else { return }
+    @discardableResult
+    private func show(start: Int, size: CGSize) -> Int? {
+        guard let next = TextPage(text: text, start: start, size: size, fontSize: fontSize) else { return nil }
         page = next
         onPosition(.page(starts.count, total: NSMaxRange(next.range) == text.length ? starts.count : nil))
         onOffsetChange?(next.range.location)
+        return next.range.location
     }
 
     /// 朗读到某段时，把当前页翻到包含该文本偏移的页。

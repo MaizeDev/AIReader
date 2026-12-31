@@ -20,6 +20,7 @@ final class SpeechPlaybackTests: XCTestCase {
 
     override func tearDown() async throws {
         reader.stop()
+        audio.finishStalledRequest()
         SpeechProgress.clear(for: id)
         try await waitUntil { !system.active }
         try await super.tearDown()
@@ -222,6 +223,81 @@ final class SpeechPlaybackTests: XCTestCase {
         try await waitUntil { reader.state != .loading }
         try await assertFailure()
         XCTAssertEqual(progress?.segment, 0)
+    }
+
+    func testPausedPageTurnWaitsForResumeAndIgnoresPreviousPlayer() async throws {
+        let old = try await start()
+        try await waitUntil { audio.requests.count == 2 }
+        reader.pause()
+        reader.jump(toOffset: 6)
+        reader.audioPlayerDidFinishPlaying(old, successfully: true)
+        reader.audioPlayerDecodeErrorDidOccur(old, error: nil)
+        try await waitUntil { reader.state != .loading }
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(reader.currentSegment, 2)
+        XCTAssertEqual(audio.keyReads, 1)
+        XCTAssertEqual(audio.requests, ["甲。", "乙。"])
+        XCTAssertEqual(progress, .init(segment: 0, location: 0))
+
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "丙。"])
+        XCTAssertEqual(audio.players.map(\.plays), [1, 1])
+        XCTAssertEqual(progress, .init(segment: 2, location: 6))
+    }
+
+    func testInterruptionDuringNextSynthesisWaitsForResumeAndFinishesInOrder() async throws {
+        try await stallNextSegment()
+        interrupt(.began)
+        interrupt(.ended)
+        audio.finishStalledRequest()
+        try await waitUntil { audio.stalledRequestReturned && reader.state != .loading }
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
+        XCTAssertEqual(audio.players.count, 1)
+        XCTAssertEqual(progress, .init(segment: 1, location: 3))
+
+        reader.resume()
+        try await waitUntil { reader.isPlaying && audio.requests.last == "丙。" }
+        XCTAssertEqual(reader.currentSegment, 1)
+        let second = try XCTUnwrap(audio.players.last)
+        reader.audioPlayerDidFinishPlaying(second, successfully: true)
+        try await waitUntil { reader.isPlaying && reader.currentSegment == 2 }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。", "乙。", "丙。"])
+        XCTAssertEqual(audio.players.map(\.plays), [1, 1, 1])
+        XCTAssertEqual(progress, .init(segment: 2, location: 6))
+        reader.audioPlayerDidFinishPlaying(try XCTUnwrap(audio.players.last), successfully: true)
+        try await waitUntil { reader.state == .idle }
+        XCTAssertNil(progress)
+    }
+
+    func testHeadphonesUnpluggedDuringHandoffAndLateAudioAfterRestart() async throws {
+        try await stallNextSegment()
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
+            AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+        ])
+        try await waitUntil { reader.state == .paused }
+        XCTAssertEqual(progress, .init(segment: 1, location: 3))
+        reader.stop()
+        reader.startAfterConsent(.restart, text: "新段。", bookId: id)
+        try await waitUntil { reader.isPlaying }
+        audio.finishStalledRequest()
+        try await waitUntil { audio.stalledRequestReturned }
+        XCTAssertEqual(audio.players.map(\.plays), [1, 1])
+        XCTAssertEqual(progress, .init(segment: 0, location: 0))
+        reader.audioPlayerDidFinishPlaying(try XCTUnwrap(audio.players.last), successfully: true)
+        try await waitUntil { reader.state == .idle }
+        XCTAssertNil(progress)
+    }
+
+    private func stallNextSegment() async throws {
+        audio.blockPrefetch = true
+        audio.stallThirdRequest = true
+        let first = try await start()
+        try await waitUntil { audio.requests.count == 2 }
+        reader.audioPlayerDidFinishPlaying(first, successfully: true)
+        try await waitUntil { audio.prefetchCancelled && audio.stalled != nil }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。"])
     }
 
     func testJumpIgnoresPreviousPlayerAndFailedTargetDoesNotReplaceProgress() async throws {
@@ -467,6 +543,14 @@ private final class PlaybackStub: SpeechSynthesizing {
     var players: [StubPlayer] = []
     var blockPrefetch = false
     var prefetchCancelled = false
+    var stallThirdRequest = false
+    var stalled: CheckedContinuation<Void, Never>?
+    var stalledRequestReturned = false
+
+    func finishStalledRequest() {
+        stalled?.resume()
+        stalled = nil
+    }
 
     func readKey() -> String? {
         keyReads += 1
@@ -480,6 +564,11 @@ private final class PlaybackStub: SpeechSynthesizing {
         if blockPrefetch && requests.count == 2 {
             defer { prefetchCancelled = Task.isCancelled }
             try await Task.sleep(for: .seconds(5))
+        }
+        if stallThirdRequest && requests.count == 3 {
+            // 模拟切段时请求已发出，即使取消也会晚到。
+            await withCheckedContinuation { stalled = $0 }
+            stalledRequestReturned = true
         }
         if failure == .invalidData { return Data([1]) }
         // 8 kHz 单声道 PCM：两个静音采样，供 AVAudioPlayer 的指定初始化器读取。
