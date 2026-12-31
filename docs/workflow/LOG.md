@@ -651,3 +651,28 @@
 - `xcrun simctl list devices available` 确认并复用已启动的 iPhone Air。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 首轮构建和 195 项通过，补齐加载状态竞态用例并调整查询词处理后重跑。`xcrun xcresulttool get test-results summary`、`tests` 和 `get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_08-18-47-+0800.xcresult`：构建及全量 196 项通过、0 失败、0 跳过，含 PDFSearchTests 9 项、PDFReaderTests 15 项，结果包无运行时、测试或构建警告。构建命令仍有通用模拟器占位设备缺少系统版本的工具提示。
 - 仍要等待正在执行的 PDFKit 打开、整页文字提取或单次 NSString 查找返回。峰值包含进程自身及 PDFKit，不是 App 内存、泄漏或真机证据。未端到端操作搜索界面或实测真机。
 - 交接 **09 阅读器模拟器内存实测**（未开始）：同设备用自造样本重复开关阅读器、翻页、搜索和返回，采样内存并核查持有链。保留既有基准和非本项改动，整轮收口前不推送。
+
+## 2026-12-31 · 09 PDF 阅读器生命周期内存实测
+
+- 起点 `3e04210`；08 的全量 196 项通过是历史基线。先用 `xcrun simctl list devices available` 确认并复用已启动的 iPhone Air / iOS 27.2（24B8117，Xcode 27.2）。为 08 Debug 构建使用独立 bundle ID 和数据容器 `com.maizedev.aireader.lifecycle.pdfrunXiFV5J`，业务 dylib 的 SHA-256 与原构建一致。仅导入自造的 80 页、105,979 字节文字层 PDF；未操作原 App 数据、私人书籍或密钥，未联网合成、外发、清缓存或抹除模拟器。
+- UI 驱动每轮打开同一本书，拖动三次并确认换页，搜索唯一词、点结果并确认跳页，再回书架静置 12 秒。用 `proc_pid_rusage` 采实际 AIReader 进程 PID 74783 的 `ri_phys_footprint`，核对可执行路径与启动时间。共 4,552 个样本，间隔中位 107 毫秒、最大 116 毫秒；书架 14 秒基线中位 41.92 MiB（41.83–42.00）。下表的峰值为打开至回架期间的最高采样值，不是绝对瞬时峰值，也不是测试宿主、整台设备或真机的内存。
+
+| 轮次 | 搜索目标页 | 打开至回架采样峰值（MiB） | 回架静置 12 秒末 5 秒中位（MiB） |
+| --- | ---: | ---: | ---: |
+| 热身 | 7 | 212.33 | 79.61 |
+| 1 | 16 | 246.25 | 106.63 |
+| 2 | 25 | 286.30 | 143.60 |
+| 3 | 34 | 330.63 | 179.60 |
+| 4 | 43 | 358.21 | 210.19 |
+| 5 | 52 | 374.83 | 239.67 |
+| 6 | 61 | 414.93 | 266.38 |
+| 7 | 70 | 452.71 | 316.22 |
+| 8 | 79 | 482.72 | 343.28 |
+
+- 末轮另静置 60 秒，采样范围 343.21–343.28 MiB，末 5 秒中位 343.21 MiB，仍比基线高 301.28 MiB（按未舍入值计算）。同一进程回架后逐轮滞留，幅度明显超出采样波动；该序列未见占用回到基线，但不等同于泄漏。
+- 另启隔离 App（PID 75736），用 `leaks --outputGraph=… --noContent` 分别采集冷书架、43 页的搜索结果列表、点结果跳页后回架约 24 秒的对象图。三次核对路径、PID 与启动时间。`heap` 的 `All zones` malloc 堆分别为 19,538,648、92,568,701、90,116,909 字节；与上表不是同一进程，也不是同一测量口径。
+- 搜索中可见实际 `PDFView` 子类 `ContinuousPDFView`、`PDFPages.Coordinator`、`PDFViewPrivate` 和 `PDFViewController`，回架图中未见这些条目。两份 `PDFDocument`，以及 `PDFDocumentView`、`PDFControls`、`PDFMarkup`、`PDFSearch` 和 `PDFSearchState` 各有一个实例在两图地址一致。`PDFDocumentView` 不是 `ContinuousPDFView`；前者在回架图有 `NavigationStackHostingController<AnyView>.__strong _modalPreservedFirstResponder` 入边。一份文档有 `PDFSearch.__strong document` 入边，上游可见搜索结果闭包、SwiftUI `ForEachState` 与集合列表协调器；另一份文档及 `PDFControls`、`PDFSearchState`、`PDFMarkup` 可经同一结果闭包的未知布局路径追溯。未知布局和运行时边可能含保守扫描，不能证明整条链均为强引用、存在引用环或任务仍在执行。
+- 源码核对 `LibraryView` → `ReaderView` / `PDFPages`：`PDFControls.view` 为弱引用；协调器持有 `parent`，拆卸时 flush 标注、清工具板和 overlay provider、解绑通知。页变更任务弱捕获协调器；恢复页码任务弱捕获 view、短暂捕获 page。搜索 sheet 持阅读文档，`PDFSearch` actor 按 URL 另开并缓存搜索文档。`.task(id:)`、查询词、代次及取消检查防止旧结果写回，但不能立即中断同步 PDFKit 调用。`PDFMarkup` 不直接持有 PDFView，保存任务弱捕获自身，`flush()` 取消并清空任务。本项未修改业务代码或仓库测试。
+- 验证：用 `xcodebuild test -scheme PDFLifecycleDriver -destination 'platform=iOS Simulator,id=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17' -parallel-testing-enabled NO` 分别定向运行 `PDFLifecycleDriver/PDFLifecycleTests/testMeasurement`、`PDFLifecycleDriver/PDFLifecycleTests/testGraph`。试跑通过；首次定量跑遇热身后工具栏自动收起，修正隔离驱动后重跑，失败跑不计入数据；首次采图命令漏 `-scheme`，退出 64、未执行测试，以复跑为准。用 `xcrun xcresulttool get test-results summary --path …` 核查 `measurement2.xcresult`、`graph2.xcresult`，各 1 通过、0 失败、0 跳过、0 运行时警告。仅文档变更，未重跑 `./scripts/verify.sh`。
+- 样本、驱动、完整命令、结果包和证据保留在本地忽略目录 `build/pdf-09.XiFV5J/`，包括 `measurement2.csv`、`measurement2-summary.txt`、`measurement2-process.txt`、`measurement2.log`、`graph2.log`、`graph2-capture.log`、三份 `.memgraph`、地址清单及 `post-exit-*.trace.txt`。08 基准和非本项改动保持原样。
+- 限制与交接：各轮访问的新页不同，另一次启动的对象图只覆盖一轮，无法量化对象是否逐轮累积，也不能区分 PDFKit/SwiftUI 缓存、分配器和渲染滞留与业务泄漏，或外推至真机内存压力。未确认可直接修复的缺陷，建议下一项单独做 TXT/EPUB 生命周期实测；若继续定位 PDF，先做固定同页与逐轮访问新页的对照。导入回滚、PDF 标注保存、朗读连续性和可访问性不在本项验收范围。
