@@ -524,6 +524,118 @@ final class SpeechPlaybackTests: XCTestCase {
         XCTAssertEqual(progress, .init(segment: 1, location: 3))
     }
 
+    func testPreviewUsesOnlyFixedSampleAndLeavesBookPausedAtSamePosition() async throws {
+        let book = try await start()
+        try await waitUntil { audio.requests.count == 2 }
+        book.currentTime = 12
+        let saved = progress
+        let voice = FishVoice.featured[0]
+        reader.previewAfterConsent(voice)
+        try await waitUntil { reader.preview.state == .playing(voice) }
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", SpeechVoicePreview.sample])
+        XCTAssertEqual(audio.models.last, "s3-pro-free")
+        XCTAssertEqual(audio.voices.last, voice.id)
+        XCTAssertEqual(reader.voice, FishAudioClient.defaultVoiceID)
+        let sample = try XCTUnwrap(audio.players.last)
+        reader.preview.audioPlayerDidFinishPlaying(sample, successfully: true)
+        try await waitUntil { reader.preview.state == .idle && !system.active }
+        XCTAssertTrue(sample.stopped)
+        XCTAssertFalse(book.stopped)
+        XCTAssertEqual(reader.segmentTime?.elapsed, 12)
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(progress, saved)
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(book.plays, 2)
+    }
+
+    func testPreviewMissingKeyDoesNotPauseAndDeniedScopePreservesBookmark() async throws {
+        let book = try await start()
+        try await waitUntil { audio.requests.count == 2 }
+        let saved = progress
+        audio.key = " "
+        reader.previewAfterConsent(.defaultVoice)
+        XCTAssertEqual(reader.preview.state, .failed(FishAudioError.missingKey.localizedDescription))
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertEqual(audio.requests.count, 2)
+        audio.key = "test"
+        audio.heldRequests = [3]
+        reader.previewAfterConsent(.defaultVoice)
+        try await waitUntil { audio.hasPendingRequest(3) }
+        audio.finishRequest(3, error: FishAudioError.missingScope)
+        try await waitUntil { reader.preview.state == .failed(FishAudioError.missingScope.localizedDescription) }
+        XCTAssertEqual(progress, saved)
+        XCTAssertEqual(reader.state, .paused)
+        reader.resume()
+        try await waitUntil { book.plays == 2 }
+        XCTAssertEqual(reader.preview.state, .idle)
+    }
+
+    func testLatePreviewCannotReplaceNewOneOrResumeAfterInterruption() async throws {
+        audio.heldRequests = [1]
+        reader.previewAfterConsent(.defaultVoice)
+        try await waitUntil { audio.hasPendingRequest(1) }
+        let voice = FishVoice.featured[1]
+        reader.previewAfterConsent(voice)
+        try await waitUntil { reader.preview.state == .playing(voice) }
+        audio.finishRequest(1)
+        try await waitUntil { audio.cancelledRequests.contains(1) }
+        XCTAssertEqual(reader.preview.state, .playing(voice))
+        XCTAssertEqual(audio.players.count, 1)
+        interrupt(.began)
+        interrupt(.ended, shouldResume: true)
+        XCTAssertEqual(reader.preview.state, .idle)
+        XCTAssertEqual(reader.state, .idle)
+        try await assertReleased()
+    }
+
+    func testPreviewDuringBookLoadingKeepsPauseOnVoiceChangeAndLateAudio() async throws {
+        audio.heldRequests = [1, 3]
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
+        try await waitUntil { audio.hasPendingRequest(1) }
+        reader.previewAfterConsent(.defaultVoice)
+        try await waitUntil { reader.preview.state == .playing(.defaultVoice) }
+        reader.voice = FishVoice.featured[0].id
+        XCTAssertTrue(audio.players[0].stopped)
+        XCTAssertEqual(reader.preview.state, .idle)
+        try await waitUntil { audio.hasPendingRequest(3) }
+        audio.finishRequest(1)
+        audio.finishRequest(3)
+        try await waitUntil { reader.state == .paused }
+        XCTAssertEqual(audio.players.map(\.plays), [1, 0])
+        XCTAssertNil(progress)
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(audio.voices.last, reader.voice)
+    }
+
+    func testStopDuringPreviewActivationReleasesEvenIfSystemReturnsLate() async throws {
+        system.block(on: 1)
+        defer { system.unblock() }
+        reader.previewAfterConsent(.defaultVoice)
+        try await waitUntil { system.calls == [true] }
+        reader.stop()
+        system.unblock()
+        try await waitUntil { system.calls == [true, false] }
+        XCTAssertEqual(reader.preview.state, .idle)
+        XCTAssertEqual(audio.players.first?.plays, 0)
+        try await assertReleased()
+    }
+
+    func testFailedPreviewDoesNotExposeTransportDetailsOrReplaceReadingFailure() async throws {
+        reader.startAfterConsent(.resumeProgress, text: "", source: .fixture(id))
+        let failure = reader.state
+        audio.heldRequests = [1]
+        reader.previewAfterConsent(.defaultVoice)
+        try await waitUntil { audio.hasPendingRequest(1) }
+        audio.finishRequest(1, error: FishAudioError.transport("internal details"))
+        try await waitUntil { reader.preview.state == .failed("无法连接语音服务，请检查网络后重试。") }
+        XCTAssertEqual(reader.state, failure)
+        XCTAssertEqual(reader.source?.bookID, id)
+        XCTAssertNil(progress)
+    }
+
     func testChangingVoiceReplacesOnlyWaitingSegmentAndItsPrefetch() async throws {
         audio.heldRequests = [2, 3]
         let first = try await start()
@@ -992,6 +1104,7 @@ private final class PlaybackStub: SpeechSynthesizing {
     var keyReads = 0
     var requests: [String] = []
     var voices: [String] = []
+    var models: [String] = []
     var heldRequests: Set<Int> = []
     var cancelledRequests: Set<Int> = []
     private var pending: [Int: CheckedContinuation<Void, Error>] = [:]
@@ -1019,6 +1132,7 @@ private final class PlaybackStub: SpeechSynthesizing {
     func synthesize(text: String, apiKey: String, voiceID: String, model: String) async throws -> Data {
         requests.append(text)
         voices.append(voiceID)
+        models.append(model)
         let number = requests.count
         defer { if Task.isCancelled { cancelledRequests.insert(number) } }
         if heldRequests.contains(number) {

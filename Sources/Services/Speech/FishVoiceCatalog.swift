@@ -1,7 +1,7 @@
 import Foundation
 
 /// 只保留选择所需的元数据，不下载样音、头像或模型。ID 直接用作 TTS 的 reference_id。
-struct FishVoice: Identifiable, Equatable, Sendable {
+struct FishVoice: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let languages: [String]

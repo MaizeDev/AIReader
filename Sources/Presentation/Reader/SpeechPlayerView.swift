@@ -8,6 +8,7 @@ struct SpeechPlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("speech.rate") private var rate = 1.0
+    private var preference = SpeechVoicePreference()
     @State private var showsVoice = false
 
     var body: some View {
@@ -55,11 +56,7 @@ struct SpeechPlayerView: View {
             }
         }
         .tint(Palette.accent)
-        .alert("当前音色", isPresented: $showsVoice) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text("\(speech.voice == FishAudioClient.defaultVoiceID ? "默认音色" : "自定义音色")\nID：\(speech.voice)\n可在「设置」中修改，下次开始朗读时生效。")
-        }
+        .sheet(isPresented: $showsVoice) { SpeechVoicePicker() }
     }
 
     private var title: String {
@@ -164,8 +161,13 @@ struct SpeechPlayerView: View {
             }
             .accessibilityLabel("语速").accessibilityValue(String(format: "%.1f 倍", rate))
             Button { showsVoice = true } label: {
-                Label("音色", systemImage: "waveform").frame(maxWidth: .infinity, minHeight: Spacing.minimumTouch)
+                VStack(spacing: Spacing.xxs) {
+                    Label("音色", systemImage: "waveform")
+                    Text(preference.selected.title).font(.caption).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, minHeight: Spacing.minimumTouch)
             }
+            .accessibilityLabel("音色").accessibilityValue(preference.selected.title)
             Menu {
                 ForEach([5, 10, 15, 30, 45, 60], id: \.self) { minutes in
                     Button("\(minutes) 分钟后暂停") { speech.setSleepTimer(after: .seconds(minutes * 60)) }

@@ -62,6 +62,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let effective = trimmed.isEmpty ? FishAudioClient.defaultVoiceID : trimmed
             guard configuredVoice != effective else { return }
+            preview.stop()
             configuredVoice = effective
             discardPrefetch()
             // 换声只重发尚未拿到音频的当前段。既有播放器继续播放，不重提取或分段。
@@ -69,6 +70,15 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             let index = currentSegment
             cancelSegment()
             enqueueSegment(index, apiKey: key)
+        }
+    }
+
+    let preview: SpeechVoicePreview
+
+    func previewAfterConsent(_ voice: FishVoice) {
+        preview.startAfterConsent(voice, apiKey: loadKey()) {
+            pause()
+            releaseSession()
         }
     }
 
@@ -105,6 +115,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         makePlayer: @escaping @MainActor (Data) throws -> AVAudioPlayer = { try AVAudioPlayer(data: $0) },
         session: SpeechAudioSession = .shared
     ) {
+        preview = SpeechVoicePreview(client: client, session: session, makePlayer: makePlayer)
         self.client = client
         self.makePlayer = makePlayer
         self.session = session
@@ -130,6 +141,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
+            preview.stop()
             guard state == .playing || state == .loading, !pauseWhenReady else { return }
             pause()
             pausedByInterruption = true
@@ -153,6 +165,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
         guard reason == .oldDeviceUnavailable else { return }
         Task { @MainActor [weak self] in
+            self?.preview.stop()
             self?.pause()
         }
     }
@@ -329,6 +342,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     func resume() {
         guard state == .paused else { return }
+        preview.stop()
         pausedByInterruption = false
         guard let player else {
             guard segments.indices.contains(currentSegment), let key = continuationKey() else { return }
@@ -362,12 +376,14 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             guard !Task.isCancelled, let self, self.sleepDeadline == deadline else { return }
             self.sleepDeadline = nil
             self.sleepTask = nil
+            self.preview.stop()
             self.pause()
             self.releaseSession()
         }
     }
 
     func stop() {
+        preview.stop()
         releasePlayback()
         source = nil
         state = .idle
@@ -406,6 +422,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     private func switchSegment(to index: Int, location: Int) {
+        preview.stop()
         guard let key = continuationKey() else { return }
         let prepared = prefetch.flatMap { entry in
             entry.index == index && entry.voice == voice ? entry.task : nil

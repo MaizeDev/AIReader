@@ -884,3 +884,10 @@
 - [权限说明](https://docs.fish.audio/developer-guide/getting-started/api-keys-and-scopes.md)列出带凭据查询列表用 `models:read`，合成用 `tts:write`，后者不等于前者。实测公开 `GET /model` 不带 Key 可读，按 `licensed=true`、`language=zh` 每页 20 条，前两页各 20 条，`title=叙事` 返回 14 条。客户端仅匿名查询公开目录，使用临时网络会话，不携带书籍、Key、Cookie；若服务收紧要求，401/403 提示改用精选或自定义，不自动补发密钥。按 `has_more` 和可访问窗口分页，过滤未授权、非公开、下架和退役中等条目，按 ID 去重，不回显底层错误。
 - [S3 Pro 模型说明](https://docs.fish.audio/developer-guide/models-pricing/models/s3-pro.md)支持语音库 `reference_id` 与中文，现有 `s3-pro-free` 用于开发、原型与测试，受公平使用限制，非生产时延或零留存承诺。不改模型，不回退付费。未读取真实 Key、合成、上传书籍或验证各音色实际听感。
 - `xcrun simctl list devices available` 后复用已启动的 iPhone 18 Pro / iOS 27.2。`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，仍有通用模拟器占位设备版本提示。`xcrun xcresulttool get test-results summary` 核对 21:59:14 结果包：238 通过、0 失败、0 跳过、无运行时警告。新增 8 项离线测试覆盖本地映射、匿名请求与编码、筛选去重、空结果、分页、拒绝访问、限流、超时、网络、解码及取消。未做界面、截图或真机验证，选择和试听留给第 7 项。
+
+### 2026-12-31 · 朗读体验 7/8：音色选择、搜索与试听
+
+- 设置与展开播放器打开同一音色页。选用名称即保存，默认 Sarah 和中文精选按内置 ID 映射，在线元数据必须与 `speech.voice` 一致才显示。高级页兼容已保存的自定义值，新 ID 检查 32 位十六进制格式；可恢复默认。当前已生成段保留原声，合成中换声按原会话授权重新请求当前段，不主动恢复暂停。
+- 在线查询由用户提交或翻页触发，不带授权凭据，提示不输入隐私，拦截疑似 Fish Key 前缀。支持中文筛选、去重、错误重试与查询范围提示。切换筛选或关闭时取消旧任务，不拿过期结果覆盖新列表。试听前单独确认固定短句、音色 ID、服务与免费模型，缺 Key 不打断朗读，开始试听后保持原朗读暂停，结束或失败需手动继续。试听单独持有播放器，选择、停止、换页签、退出选择页、进入后台、音频打断或拔耳机时取消，不将试听写入断点。
+- `xcrun simctl list devices available` 后复用已启动的 iPhone 18 Pro / iOS 27.2；`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，仍有通用模拟器占位设备版本提示。最终 `xcrun xcresulttool get test-results summary` 核对 22:18:21 结果包：248 项通过、0 失败、0 跳过、无运行时警告。新增 10 项离线单测覆盖名称绑定、搜索过滤与竞争、分页重试、试听用句与模型、权限失败、断点恢复、换声、打断及迟到取消。
+- 隔离包 `bash build/voice-ui/run.sh -only-testing:OfflineUI/VoicePickerTests` 使用占位 Key、自造 TXT、假目录和内存静音音频。浅深色及较大字号截图复核后，修正换声说明被隐藏、试听只显示图标，调整设置入口。增加实际键盘输入时复现「加载更多音色」未出现；输入框回写相同值时不再重置查询，定向复测及最终 22:19:27 两项界面测试均通过。覆盖设置与播放入口、缺 Key、确认试听、停止试听、暂停后恢复、关键词、翻页、选用、重启持久化、自定义 ID 和恢复默认。界面测试仍观察到一条主线程激活/停用可能阻塞警告，未确认来源。相对链接及差异检查通过。未使用真实 Key、联网合成、传书或付费；未验证真机、实际音质、后台与 VoiceOver 播报。第 8 项整体验收与安全集成。

@@ -8,7 +8,8 @@ struct SettingsTabView: View {
     @State private var showsClearConfirmation = false
     @FocusState private var isKeyFieldFocused: Bool
     @AppStorage("speech.rate") private var speechRate = 1.0
-    @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
+    private var preference = SpeechVoicePreference()
+    @State private var showsVoice = false
 
     var body: some View {
         NavigationStack {
@@ -89,27 +90,25 @@ struct SettingsTabView: View {
                         }
                         .frame(minWidth: 44, alignment: .trailing)
                     }
+                    Button {
+                        isKeyFieldFocused = false
+                        showsVoice = true
+                    } label: {
+                        LabeledContent("朗读音色") {
+                            HStack {
+                                Text(preference.selected.title)
+                                Image(systemName: "chevron.right").font(.caption)
+                            }
+                        }
+                    }
+                    .accessibilityLabel("朗读音色").accessibilityValue(preference.selected.title)
                 } header: {
                     Text("朗读")
                 } footer: {
-                    Text("语速在本机播放时调整，不改变 Fish Audio 服务端生成，也不影响免费模型额度。自定义语音 ID 为空时使用默认声音。")
-                }
-
-                Section {
-                    TextField("语音 ID（留空使用默认）", text: $speechVoice)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    if speechVoice != FishAudioClient.defaultVoiceID {
-                        Button("恢复默认语音") {
-                            speechVoice = FishAudioClient.defaultVoiceID
-                        }
-                    }
-                } header: {
-                    Text("语音")
-                } footer: {
-                    Text("可在 Fish Audio 官网或设置页查找想要的语音模型 ID，填入后下次朗读立即生效。")
+                    Text("语速在本机调整。点朗读音色可试听中文精选、搜索在线音色或填写自定义语音 ID。")
                 }
             }
+            .sheet(isPresented: $showsVoice) { SpeechVoicePicker() }
             .navigationTitle("设置")
             .toolbarTitleDisplayMode(.inlineLarge)
             .onAppear {
