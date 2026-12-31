@@ -125,7 +125,8 @@ struct BookImportCommitter {
     /// 启动时重试上次未清理成功的副本；只处理未入库的文件。
     @discardableResult
     func performPendingCleanup(in context: ModelContext) -> Int {
-        cleanUp([], in: context, shared: context)
+        // 待保存的改名或删除不能掩盖数据库中仍有效的引用。
+        return cleanUp([], in: ModelContext(context.container), shared: context)
     }
 
     /// 只清理未入库的副本。即使上次清理中断，也要重新核对数据库引用。
