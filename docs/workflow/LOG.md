@@ -766,3 +766,31 @@
 - 朗读与设置共用 `SpeechKeychain.load()`。只在 Debug 且查询返回缺项时使用 `AIREADER_FISH_API_KEY`，不覆盖已保存值，不在查询失败时换 Key，不自动写入钥匙串。清除成功后仅记录禁用标记。Xcode 识别并选中不共享的本机 Run 方案，Test/Profile 不继承，`git check-ignore` 确认方案在忽略范围内。勿将本机方案改为共享。
 - `SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过。iPhone 18 Pro / iOS 27.2 的 18:17:47 结果包经 `xcrun xcresulttool get test-results summary` 核对 200 项通过、0 失败、0 跳过、无运行时警告；新增两项覆盖回填条件与清除成功/失败。通用模拟器占位版本提示仍在。`xcrun swiftc -O` 单独编译非 DEBUG 的 iOS `SpeechKeychain.swift`，目标文件不含调试变量名或标记名，未整包归档。
 - `build/reopen.Z7RZQi/` 的独立 Debug 包用自造 EPUB 与占位值跑 `xcodebuild test`。未签名包未见确认按钮；改为模拟器签名后见确认弹层，首次驱动找不到文字取消按钮，改点弹层外。`signed-ui2` 连续两次启动均进入发送确认并取消，设置清除后再启动提示缺 Key，1 项通过、无运行时警告。没有使用真实 Key 请求服务、发送书籍或测试修复后的真机。此项与 24 小时审查队列独立，不变更其顺序与推送窗口。
+
+## 2026-12-31 · 11 EPUB 阅读器生命周期内存实测
+
+- **范围与版本**：只改两份工作流文档。`xcrun simctl list devices available` 后复用已启动的 iPhone Air / iOS 27.2（24B8117，`42E34684-F1C0-44C3-A80E-B4DBBD7E6C17`）。证据在本机忽略目录 `build/epub-11.X5KbxV/`。`git archive ae77dfd` 提取已提交源码、工程描述与依赖锁，`xcodegen generate`、`xcodebuild build` 用独立 DerivedData 和依赖副本构建 Debug（Xcode 27.2、Readium 3.11.1）。`verified-source.txt` 核对 51 份 Swift 源码及依赖锁；`hashes.txt` 核对构建与安装的 `AIReader.debug.dylib` 逐字节相同，SHA-256 `3a70269ce7998d014c493958e61db11ce73762eabda72df013bbfb3dc37c3619`。
+- **隔离与驱动**：独立 bundle `com.maizedev.aireader.lifecycle.epubrunX5KbxV`、数据容器及 UI 测试工程，白名单环境，不读私人 Run 配置、不用密钥、不触发朗读或外发内容。经 Debug 导入入口导入唯一自造 EPUB（`make.py`、`fixture.json`，30,228 B，64 个等长中文 XHTML 短章，每章一屏）。`run.py` 每组核对容器、样本字节、业务 dylib、App 路径、PID 和启动时间。`xcodebuild test` 单进程串行驱动，每轮核对 WebView 章标题和界面整数百分比，向前滑 4 页再退 1 页，回架静置 12 秒，另核对独立容器内 `ReadingProgress` 的精确 `progression`。重开从上次退出章开始。
+- **校准与重跑**：`pilot.xcresult` 校准用例通过。首次 `Measure-rm6jh9l5/` 识别第 1 章后立即拖动，25 秒内未见第 2 章，失败附件仍为第 1 章、0%，不计入统计。未确定首次手势未生效的原因。改用 `driver-stable/`，开书确认后等 3 秒、每次前翻确认后等 1.5 秒，使用快速拖动，重新冷启动完整跑，未放宽位置断言。
+- **App 进程采样**：`Measure-99mkflzn/`（PID 50729），不采图。书架 14 秒基线中位 41.81 MiB。热身加 8 轮共 54 次位置核对，第 1 章至第 28 章，末次保存 27/64。`sample.c` 用 `proc_pid_rusage` 采 `ri_phys_footprint`，基线至结束 4,874 点，间隔中位 / 最大 104.78 / 147.25 ms。末轮回架再静置 60 秒，末 5 秒中位 57.35 MiB（按未取整值较基线 +15.53 MiB）。见 `samples.csv`、`events.txt`、`flow.log`、`metrics.txt`。
+
+| 指标（MiB） | 热身 | 第 1 轮 | 第 2 轮 | 第 3 轮 | 第 4 轮 | 第 5 轮 | 第 6 轮 | 第 7 轮 | 第 8 轮 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 打开至回架采样峰值 | 58.91 | 60.88 | 61.33 | 61.39 | 61.67 | 61.64 | 61.49 | 61.52 | 61.44 |
+| 回架末 5 秒中位 | 56.19 | 57.14 | 57.24 | 57.39 | 57.41 | 57.41 | 57.49 | 57.49 | 57.35 |
+
+- **无内容对象图**：`Graphs-2ktedjfo/`（PID 54533）冷启动恢复第 28 章，5 轮 30 次位置核对，保存至第 43 章（42/64）。不采 footprint。`leaks --outputGraph=… --noContent` 采书架、首轮读中、第 1、3、5 次回架约 13 秒及末次回架约 161 秒。离线用 `heap --noContent -s`、`heap --addresses`、`leaks --noContent` 和 `--traceTree` 交叉核对，见 `analysis-5g03tq89/`、`secondary-twgr_oyc/`、`crosscheck.txt`。首次离线事件校验同轮两次采图键冲突，`metrics-graph.py` 按图名区分后通过，未改原始数据。
+
+| App 堆指标 | 书架 | 读中 | 第 1 / 3 / 5 次回架 |
+| --- | ---: | ---: | --- |
+| malloc 字节 | 19,739,056 | 27,760,909 | 27,634,971 / 28,451,731 / 28,525,567 |
+| `Publication`、`EPUBNavigatorViewController`、`EPUBNavigatorViewModel`、`EPUBPages.Coordinator`、`PaginationView`、`WebViewServer`、`SpeechReader` | 各 0 | 各 1 | 均为 0 |
+| `EPUBReflowableSpreadView`、Readium `WebView`、`WKContentView`、`WKUserContentController` | 各 0 | 各 4 | 均为 0 |
+| `NavigationStackHostingController<AnyView>` / SwiftUI 可选任务存储 | 1 / 2 | 2 / 4 | 各轮 1 / 2 |
+| 通用 `Task stack` 块数 / 字节 | 9 / 6,400 | 127 / 141,760 | 各轮 48 / 39,552 |
+| `WKBackForwardListItem` / `AXRemoteElement` / `CADisplayLink` | 0 / 0 / 0 | 9 / 6 / 6 | 9 / 8 / 1 → 27 / 22 / 3 → 45 / 36 / 5 |
+| 离线 `leaks` 条目 / 字节 | 44 / 1,408 | 56 / 1,792 | 各轮 56 / 1,792 |
+
+- **固定章对照**：`Graphs-dxlabost/`（PID 60393，`driver-fixed/`）独立冷启动，连续 12 次开第 43 章，不翻页，每次间隔 5 秒两次核对章号与 66%，保存值均为 42/64。前 11 次回架各等 4 秒，不中途采图。末次回架约 13 / 85 秒两图中，阅读会话、导航控制器与 WebView 均为 0，任务栈均为 55 块，历史条目、辅助功能远程元素和显示链接均为 48、48、12 个，离线 `leaks` 均为 58 条 / 1,856 B。见 `secondary-ucnpvzia/`、`secondary-nvgdgeg8/`。说明这类框架对象的残留不以跨章滑动或中途采图为必要条件；组间轮数与节奏不同，不能直接比较任务增量。
+- **归因**：`ReaderView.open()` 经 `ReadiumPublicationService` 用全书进度定位，创建前 1 后 2 预载的导航器；`EPUBPages.Coordinator` 据视口下界回写进度。读中引用图可见导航器 → `Publication`、视图模型 → `WebViewServer`、书页视图 → `WebView`（`WKWebView` 子类）。回架后未见这些实例；通用任务栈高于基线但三次同数，不能代表活跃任务或归属 EPUB。翻页组约 161 秒仍有 45 个历史条目（对象本身共 7,200 B），与固定章组末轮首图 48 个条目的全部引用树均见 WebKit `allItems()` 和 `WebKit Owned`，未见上述阅读会话类型，见 `wk-idle-6avs2jt7/`、`wk-fixed12-375ogsiu/`。辅助功能元素样例指向 AXRuntime 缓存。保守路径不能证明强引用环、增长无界或显示链接仍在运行。
+- **验证与交接**：`xcrun xcresulttool get test-results summary`、`validate.py` 核对首跑失败及三组有效 `result.xcresult`，有效组各 1 通过、0 失败、0 跳过、0 运行时警告（`validation-final.txt`）。驱动日志有辅助功能类重复加载提示。8 张图采集退出码均为 0，模拟器提示不支持 `DYLD_SHARED_REGION=avoid`；离线 `leaks` 报非零条目、退出码 1，不是零泄漏证明。仅测 AIReader App，不含 UI 宿主或 WebKit 内容、网络、GPU 子进程。采样可能漏过瞬时峰值，堆字节不等于物理占用，不能把剩余增量全部算作缓存。未测长章内定位、重排、加载中快退、朗读、长期压力或真机。未改仓库代码，未重跑 `./scripts/verify.sh`。**暂无明确业务泄漏证据，不启动 11b 修复。** 建议真机长序列复核框架对象和子进程；下一项优先检查导入失败后的记录与文件回滚一致性。原北京时间 22:15 收口、22:56 截止不变。
