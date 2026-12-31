@@ -26,6 +26,107 @@ final class SpeechPlaybackTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func testLocalSeekAndRewindStayInDecodedSegmentAndKeepPause() async throws {
+        let player = try await start()
+        reader.seek(to: 44.5)
+        reader.skipBackward()
+        XCTAssertEqual(reader.segmentTime?.elapsed, 29.5)
+        XCTAssertEqual(reader.segmentTime?.duration, 60)
+        reader.pause()
+        reader.seek(to: .nan)
+        XCTAssertEqual(player.currentTime, 29.5)
+        reader.seek(to: 4)
+        reader.skipBackward()
+        XCTAssertEqual(player.currentTime, 0)
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(player.plays, 1)
+        reader.stop()
+        XCTAssertNil(reader.segmentTime)
+    }
+
+    func testSelectSegmentReusesPrefetchAndKeepsPausedUntilExplicitResume() async throws {
+        audio.heldRequests = [2]
+        _ = try await start()
+        try await waitUntil { audio.hasPendingRequest(2) }
+        reader.pause()
+        for index in [-1, 0, 3] { reader.jump(toSegment: index) }
+        XCTAssertEqual(reader.state, .paused)
+        reader.jump(toSegment: 1)
+        XCTAssertNil(reader.segmentTime)
+        XCTAssertEqual(reader.currentLocation, 3)
+        audio.finishRequest(2)
+        try await waitUntil { reader.state == .paused }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。"])
+        XCTAssertEqual(progress?.segment, 0)
+        reader.jump(toSegment: 0)
+        try await waitUntil { reader.state == .paused }
+        XCTAssertEqual(audio.players.map(\.plays), [1, 0, 0])
+        reader.jump(toSegment: 2)
+        try await waitUntil { reader.state == .paused }
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(progress, .init(segment: 2, location: 6))
+        reader.seek(to: 60)
+        XCTAssertEqual(reader.state, .idle)
+        XCTAssertNil(progress)
+    }
+
+    func testDirectSegmentSelectionSkipsIntermediateRequestsAndRetainsPDFPage() async throws {
+        reader.startAfterConsent(.restart, text: "甲。\n乙。\n丙。\n丁。", source: .fixture(id, format: .pdf, page: 4))
+        try await waitUntil { audio.requests.count == 2 && reader.isPlaying }
+        reader.jump(toSegment: 3)
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "丁。"])
+        XCTAssertEqual(progress, .init(segment: 3, location: 9, pageIndex: 4))
+        reader.skipBackward()
+        XCTAssertEqual(reader.currentSegment, 3)
+    }
+
+    func testSleepTimerPausesPlaybackAndReleasesSessionUntilResume() async throws {
+        let player = try await start()
+        player.currentTime = 14
+        reader.setSleepTimer(after: .milliseconds(30))
+        XCTAssertNotNil(reader.sleepDeadline)
+        try await waitUntil { reader.state == .paused && !system.active }
+        XCTAssertNil(reader.sleepDeadline)
+        XCTAssertEqual(reader.segmentTime?.elapsed, 14)
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(player.plays, 2)
+    }
+
+    func testTimerDuringSynthesisDoesNotPlayOrAutoResumeAfterInterruption() async throws {
+        audio.heldRequests = [1]
+        reader.startAfterConsent(.restart, text: text, source: .fixture(id))
+        try await waitUntil { audio.hasPendingRequest(1) }
+        interrupt(.began)
+        reader.setSleepTimer(after: .milliseconds(30))
+        try await waitUntil { reader.sleepDeadline == nil }
+        interrupt(.ended, shouldResume: true)
+        audio.finishRequest(1)
+        try await waitUntil { reader.state == .paused }
+        XCTAssertEqual(audio.players.first?.plays, 0)
+        XCTAssertTrue(system.calls.isEmpty)
+        XCTAssertNil(progress)
+    }
+
+    func testTimerReplacementCancellationAndRestartDoNotPauseNewPlayback() async throws {
+        _ = try await start()
+        reader.setSleepTimer(after: .milliseconds(40))
+        reader.setSleepTimer(after: .seconds(60))
+        try await Task.sleep(for: .milliseconds(70))
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertNotNil(reader.sleepDeadline)
+        reader.setSleepTimer(after: nil)
+        XCTAssertNil(reader.sleepDeadline)
+        reader.setSleepTimer(after: .milliseconds(40))
+        reader.startAfterConsent(.restart, text: text, source: .fixture(id))
+        XCTAssertNil(reader.sleepDeadline)
+        try await waitUntil { reader.isPlaying }
+        try await Task.sleep(for: .milliseconds(70))
+        XCTAssertTrue(reader.isPlaying)
+    }
+
     func testSkipForwardUsesLocalTimeThenReusesNextWithoutResumingPause() async throws {
         audio.heldRequests = [2]
         let first = try await start()

@@ -86,6 +86,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private let client: any SpeechSynthesizing
     @ObservationIgnored private let loadKey: () -> String?
+    @ObservationIgnored private var sleepTask: Task<Void, Never>?
+    private(set) var sleepDeadline: ContinuousClock.Instant?
     private(set) var source: SpeechSource?
     private(set) var epubAnchors: [EPUBSpeechAnchor] = []
     @ObservationIgnored private var pauseWhenReady = false
@@ -347,6 +349,24 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         player?.rate = clamped
     }
 
+    /// 按实际经过时间计时，不受语速、切段或播放器收起影响。到点不自动恢复外放。
+    func setSleepTimer(after duration: Duration?) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepDeadline = nil
+        guard isActive, let duration, duration > .zero else { return }
+        let deadline = ContinuousClock.now + duration
+        sleepDeadline = deadline
+        sleepTask = Task { [weak self] in
+            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+            guard !Task.isCancelled, let self, self.sleepDeadline == deadline else { return }
+            self.sleepDeadline = nil
+            self.sleepTask = nil
+            self.pause()
+            self.releaseSession()
+        }
+    }
+
     func stop() {
         releasePlayback()
         source = nil
@@ -376,14 +396,28 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             currentLocation = offset
             return
         }
+        switchSegment(to: index, location: offset)
+    }
+
+    /// 只在松开分段滑块或点按上/下一段后调用。尚未成功起播的跳转不覆盖原断点。
+    func jump(toSegment index: Int) {
+        guard isActive, segments.indices.contains(index), index != currentSegment else { return }
+        switchSegment(to: index, location: segments[index].location)
+    }
+
+    private func switchSegment(to index: Int, location: Int) {
         guard let key = continuationKey() else { return }
+        let prepared = prefetch.flatMap { entry in
+            entry.index == index && entry.voice == voice ? entry.task : nil
+        }
+        if prepared != nil { prefetch = nil }
+        if state == .paused { pauseWhenReady = true }
         cancelSegment()
         // 仅复用已就绪的会话，不能把旧段在途的激活交给跳段目标。
         if !sessionReady { releaseSession() }
-        // jump 后当前分段与位置切换到目标，state 置 .loading 表示等待目标段合成。
         currentSegment = index
-        currentLocation = offset
-        enqueueSegment(index, apiKey: key)
+        currentLocation = location
+        enqueueSegment(index, apiKey: key, reusing: prepared)
     }
 
     /// 找到包含该原文偏移（UTF-16）的分段索引；offset 小于首段起点时返回 nil。
@@ -435,6 +469,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     /// 断点在真正起播或成功播完一段时写入，停止时不能拿加载中的目标覆盖它。
     private func releasePlayback() {
+        setSleepTimer(after: nil)
         cancelSegment()
         segments = []
         epubAnchors = []
@@ -600,16 +635,28 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    /// 仅当前段有可靠时长。超出时到下一段开头，不推算或合成更多段；暂停时保持静音。
-    func skipForward() {
-        guard state == .playing || state == .paused, let player else { return }
-        let target = player.currentTime + 30
-        if target < player.duration {
-            player.currentTime = target
-        } else {
-            pauseWhenReady = state == .paused
+    /// 时间轴只在本段已解码且可以操作时可用，不用字数估算剩余时间。
+    var segmentTime: (elapsed: TimeInterval, duration: TimeInterval)? {
+        guard state == .playing || state == .paused, let player,
+              player.duration.isFinite, player.duration > 0 else { return nil }
+        return (player.currentTime, player.duration)
+    }
+
+    func seek(to seconds: TimeInterval) {
+        guard let time = segmentTime, seconds.isFinite else { return }
+        if seconds >= time.duration {
             advanceAfterSegment()
+        } else {
+            player?.currentTime = max(0, seconds)
         }
+    }
+
+    func skipBackward() {
+        if let time = segmentTime { seek(to: time.elapsed - 15) }
+    }
+
+    func skipForward() {
+        if let time = segmentTime { seek(to: time.elapsed + 30) }
     }
 
     private func advanceAfterSegment() {
@@ -621,15 +668,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         }
         // 自然播完或用户主动跳过本段后，即使下一段暂时无法合成，也应从未读段开始续读。
         saveProgress(segment: next, location: segments[next].location)
-        guard let key = continuationKey() else { return }
-        let prepared = prefetch.flatMap { entry in
-            entry.index == next && entry.voice == voice ? entry.task : nil
-        }
-        if prepared != nil { prefetch = nil }
-        cancelSegment()
-        currentSegment = next
-        currentLocation = segments[next].location
-        enqueueSegment(next, apiKey: key, reusing: prepared)
+        switchSegment(to: next, location: segments[next].location)
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {

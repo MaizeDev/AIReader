@@ -7,7 +7,8 @@ struct SpeechMiniPlayer: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     @AppStorage("speech.voice") private var voice = FishAudioClient.defaultVoiceID
     @State private var prompt: SpeechReader.Prompt?
-    @State private var showsDetails = false
+    @State private var showsPlayer = false
+    @State private var pendingMode: SpeechReader.StartMode?
     @State private var longWaitSince: ContinuousClock.Instant?
 
     private var inline: Bool { !inReader && placement == .inline }
@@ -15,7 +16,7 @@ struct SpeechMiniPlayer: View {
     var body: some View {
         if let source = speech.source {
             HStack(spacing: 0) {
-                Button { showsDetails = true } label: {
+                Button { showsPlayer = true } label: {
                     HStack(spacing: Spacing.sm) {
                         BookCoverThumbnail(title: source.title, coverFileName: source.coverFileName, side: inline ? 28 : 34)
                         VStack(alignment: .leading, spacing: 0) {
@@ -30,15 +31,8 @@ struct SpeechMiniPlayer: View {
                 }
                 .accessibilityLabel(source.title)
                 .accessibilityValue(status())
-                .accessibilityHint("查看朗读详情或停止朗读")
+                .accessibilityHint("展开朗读播放器")
                 .accessibilityAction(named: "停止朗读") { speech.stop() }
-                .confirmationDialog(source.title, isPresented: $showsDetails, titleVisibility: .visible) {
-                    Button("从头重读") { prompt = speech.request(.restart, for: source) }
-                    Button("停止朗读", role: .destructive) { speech.stop() }
-                    Button("取消", role: .cancel) {}
-                } message: {
-                    Text(details)
-                }
                 controls(source)
             }
             .buttonStyle(.plain)
@@ -46,6 +40,21 @@ struct SpeechMiniPlayer: View {
             .foregroundStyle(.primary)
             .padding(.leading, inline ? Spacing.xs : Spacing.md)
             .padding(.trailing, Spacing.sm)
+            .accessibilityHidden(showsPlayer)
+            .sheet(isPresented: $showsPlayer, onDismiss: {
+                // 从原阅读页或 Tab 发起确认，保留「前往设置」先退出阅读器的顺序。
+                guard let mode = pendingMode else { return }
+                pendingMode = nil
+                guard speech.source == source else { return }
+                prompt = speech.request(mode, for: source)
+            }) {
+                SpeechPlayerView(source: source) { mode in
+                    pendingMode = mode
+                    showsPlayer = false
+                }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
             .modifier(SpeechStartDialogs(speech: speech, prompt: $prompt, source: source, inReader: inReader) { mode in
                 speech.reopenAfterConsent(mode, source: source, voice: voice)
             })
@@ -74,11 +83,6 @@ struct SpeechMiniPlayer: View {
         }
     }
 
-    private var details: String {
-        if case .failed(let message) = speech.state { return message }
-        return "\(status())\n快进最多 30 秒，超过本段时跳到下一段开头，最后一段则结束朗读。"
-    }
-
     @ViewBuilder
     private func controls(_ source: SpeechSource) -> some View {
         switch speech.state {
@@ -92,6 +96,7 @@ struct SpeechMiniPlayer: View {
                    speech.isPlaying ? speech.pause : speech.resume)
                 .accessibilityValue(speech.accessibilityStatus)
             action("快进 30 秒", "goforward.30", speech.skipForward)
+                .disabled(speech.segmentTime == nil)
                 .accessibilityHint("超过本段时跳至下一段开头，最后一段则结束朗读")
         case .failed:
             action("重试朗读", "arrow.clockwise") { prompt = speech.request(for: source) }
