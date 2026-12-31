@@ -325,6 +325,33 @@ final class SpeechTests: XCTestCase {
     }
 
     @MainActor
+    func testSpeechAccessibilitySeparatesActionsFromPlaybackStatus() {
+        let speech = SpeechReader(loadKey: { XCTFail("读取辅助功能说明不需要 Key"); return nil })
+        XCTAssertEqual(speech.actionLabel(forPage: false), "朗读本书")
+        XCTAssertEqual(speech.actionLabel(forPage: true), "朗读当前页")
+        XCTAssertEqual(speech.accessibilityStatus, "")
+
+        speech.state = .loading
+        XCTAssertEqual(speech.accessibilityStatus, "正在准备朗读")
+        speech.currentSegment = 1
+        speech.totalSegments = 3
+        for (state, action, status) in [
+            (SpeechReader.State.loading, "停止朗读", "正在准备朗读"),
+            (.playing, "暂停朗读", "正在朗读"),
+            (.paused, "继续朗读", "已暂停")
+        ] {
+            speech.state = state
+            XCTAssertEqual(speech.actionLabel(forPage: true), action)
+            XCTAssertEqual(speech.actionLabel(forPage: false), action)
+            XCTAssertEqual(speech.accessibilityStatus, "\(status)，第 2 段，共 3 段")
+        }
+        speech.state = .failed("模拟失败")
+        XCTAssertEqual(speech.actionLabel(forPage: true), "朗读当前页")
+        XCTAssertEqual(speech.actionLabel(forPage: false), "朗读本书")
+        XCTAssertEqual(speech.accessibilityStatus, "朗读失败")
+    }
+
+    @MainActor
     func testPlaybackControlsDoNotPromptOrReadKey() {
         let speech = SpeechReader(loadKey: { XCTFail("播放控制不需要 Key"); return nil })
         for state in [SpeechReader.State.playing, .paused, .loading] {

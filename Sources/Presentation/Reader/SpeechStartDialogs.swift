@@ -1,5 +1,30 @@
 import SwiftUI
 
+extension SpeechReader {
+    /// 名称说明激活按钮的结果，状态单独播报，尤其在准备中点按会停止。
+    func actionLabel(forPage: Bool) -> String {
+        switch state {
+        case .idle, .failed: forPage ? "朗读当前页" : "朗读本书"
+        case .loading: "停止朗读"
+        case .playing: "暂停朗读"
+        case .paused: "继续朗读"
+        }
+    }
+
+    var accessibilityStatus: String {
+        let status: String
+        switch state {
+        case .idle: return ""
+        case .failed: return "朗读失败"
+        case .loading: status = "正在准备朗读"
+        case .playing: status = "正在朗读"
+        case .paused: status = "已暂停"
+        }
+        guard totalSegments > 1 else { return status }
+        return "\(status)，第 \(currentSegment + 1) 段，共 \(totalSegments) 段"
+    }
+}
+
 /// 取消或点按弹窗外部仅丢弃请求。只有明确同意后才准备正文并启动合成。
 struct SpeechStartDialogs: ViewModifier {
     let speech: SpeechReader

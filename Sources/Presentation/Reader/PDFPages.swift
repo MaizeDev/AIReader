@@ -55,7 +55,7 @@ struct PDFReader: View {
         .overlay(alignment: .topTrailing) {
             if markup.isEditing {
                 editingToolbar
-            } else if showsTools {
+            } else if showsTools || voiceOver {
                 VStack(alignment: .trailing, spacing: Spacing.sm) {
                     toolbar
                     Text("\(pageIndex + 1) / \(document.pageCount)")
@@ -162,9 +162,10 @@ struct PDFReader: View {
                     Button("搜索", systemImage: "magnifyingglass") {
                         sheet = .search
                     }
-                    Button(speechActionLabel, systemImage: speechIcon) {
+                    Button(speech.actionLabel(forPage: true), systemImage: speechIcon) {
                         speechPrompt = speech.request()
                     }
+                    .accessibilityValue(speech.accessibilityStatus)
                     .contextMenu {
                         Button("从头重读", systemImage: "backward.end.fill") {
                             speechPrompt = speech.request(.restart)
@@ -205,16 +206,6 @@ struct PDFReader: View {
         case .idle, .failed: "speaker.wave.2"
         }
     }
-
-    /// 按钮标签随播放状态变化：未朗读时为「朗读当前页」，播放中/暂停时切换为对应操作。
-    private var speechActionLabel: String {
-        switch speech.state {
-        case .playing: "暂停朗读"
-        case .paused: "继续朗读"
-        case .loading: "停止"
-        case .idle, .failed: "朗读当前页"
-        }
-    }
 }
 
 private struct PDFActionStyle: ButtonStyle {
@@ -222,6 +213,7 @@ private struct PDFActionStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(width: Spacing.minimumTouch, height: Spacing.minimumTouch)
             .contentShape(Rectangle())
             .opacity(isEnabled ? (configuration.isPressed ? 0.5 : 1) : 0.35)

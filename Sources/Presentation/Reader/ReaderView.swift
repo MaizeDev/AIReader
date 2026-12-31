@@ -57,6 +57,9 @@ struct ReaderView: View {
             epubFollowTask = nil
             speech.stop()
         }
+        .onChange(of: voiceOver) {
+            if voiceOver { showsTools = true }
+        }
         .onChange(of: speechRate) { speech.updateRate(Float(speechRate)) }
         .onChange(of: speechVoice) { speech.voice = speechVoice }
         .onChange(of: speech.currentLocation) { _, location in
@@ -65,6 +68,8 @@ struct ReaderView: View {
         .overlay(alignment: .bottomTrailing) {
             if speechAvailable {
                 speechButton
+                    // 限制在右侧，避免长段号遮住中间进度和左侧字号按钮。
+                    .containerRelativeFrame(.horizontal, count: 3, span: 1, spacing: 0, alignment: .trailing)
                     .padding(Spacing.md)
             }
         }
@@ -253,9 +258,12 @@ struct ReaderView: View {
             HStack(spacing: Spacing.xs) {
                 Image(systemName: speechIcon)
                     .font(.title3.weight(.medium))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 if speech.totalSegments > 1, speech.isActive {
                     Text("\(speech.currentSegment + 1)/\(speech.totalSegments)")
                         .font(.caption.monospacedDigit().weight(.medium))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.4)
                 }
             }
             .padding(.horizontal, Spacing.xs)
@@ -263,9 +271,9 @@ struct ReaderView: View {
             .glassEffect(.regular.interactive(), in: .capsule)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(speechLabel)
-        .accessibilityValue(speech.totalSegments > 1 && speech.isActive ? "第 \(speech.currentSegment + 1) 段，共 \(speech.totalSegments) 段" : "")
-        .accessibilityHint("使用 Fish Audio 朗读本书")
+        .accessibilityLabel(speech.actionLabel(forPage: false))
+        .accessibilityValue(speech.accessibilityStatus)
+        .accessibilityHint(speech.isActive ? "" : "使用 Fish Audio 朗读本书")
         .contextMenu {
             Button("从头重读", systemImage: "backward.end.fill") {
                 speechPrompt = speech.request(.restart)
@@ -283,16 +291,6 @@ struct ReaderView: View {
         case .loading: "hourglass"
         case .paused: "speaker.slash"
         case .idle, .failed: "speaker.wave.2"
-        }
-    }
-
-    private var speechLabel: String {
-        switch speech.state {
-        case .playing: "暂停朗读"
-        case .loading: "正在生成语音"
-        case .paused: "继续朗读"
-        case .idle: "朗读本书"
-        case .failed: "朗读失败"
         }
     }
 
@@ -391,6 +389,7 @@ struct ReaderToolStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(.primary)
             .frame(width: Spacing.minimumTouch, height: Spacing.minimumTouch)
             .contentShape(Circle())
