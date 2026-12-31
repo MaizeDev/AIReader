@@ -20,9 +20,11 @@ enum SpeechSegmenter {
     static func details(
         of text: String,
         maxLength: Int = defaultMaxLength,
+        firstMaxLength: Int? = nil,
         isCancelled: () -> Bool = { Task.isCancelled }
     ) -> [SpeechSegment] {
-        let limit = max(1, maxLength)
+        let regularLimit = max(1, maxLength)
+        var limit = min(regularLimit, max(1, firstMaxLength ?? regularLimit))
         var result: [SpeechSegment] = []
         var current = ""
         var currentLength = 0
@@ -30,6 +32,7 @@ enum SpeechSegmenter {
         func flush() {
             guard currentLength > 0 else { return }
             result.append(SpeechSegment(text: current, location: currentLocation))
+            limit = regularLimit
             current = ""
             currentLength = 0
         }
@@ -56,6 +59,19 @@ enum SpeechSegmenter {
                 return []
             }
             if !sentence.isEmpty {
+                if currentLength > 0, sentence.prefix(limit - currentLength).endIndex < sentence.endIndex {
+                    // 整句放不下时先输出当前段，再用新的段长重新处理该句。
+                    flush()
+                }
+                if limit < regularLimit {
+                    let first = sentence.prefix(limit)
+                    if first.endIndex < sentence.endIndex {
+                        result.append(SpeechSegment(text: String(first), location: location))
+                        limit = regularLimit
+                        location += first.utf16.count
+                        sentence = sentence[first.endIndex...]
+                    }
+                }
                 var chunk = sentence.prefix(limit)
                 if chunk.endIndex < sentence.endIndex {
                     // 长句独立硬切，最后不足一段的尾句也不与下一句合并，保持已有断点索引。
@@ -68,7 +84,6 @@ enum SpeechSegmenter {
                     }
                 } else {
                     let length = sentence.count
-                    if length > limit - currentLength { flush() }
                     if currentLength == 0 { currentLocation = location }
                     // 裁剪句首空白后，组合符可能与前句末字素合并；仅在这种拼接时重新计数。
                     let joinsAfterTrim = currentLength > 0 && sentence.startIndex != start

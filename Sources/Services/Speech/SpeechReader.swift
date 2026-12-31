@@ -38,22 +38,32 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     /// 当前使用的语音 ID；设置页可改为自定义语音 ID。留空则回退默认音色。
     private var configuredVoice: String = FishAudioClient.defaultVoiceID
     var voice: String {
-        get { configuredVoice.isEmpty ? FishAudioClient.defaultVoiceID : configuredVoice }
+        get { configuredVoice }
         set {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard configuredVoice != trimmed else { return }
-            configuredVoice = trimmed
-            // 音色变化后已有预取音频全部失效，取消在途预取并清空缓存。
-            prefetchTask?.cancel()
-            prefetchTask = nil
-            prefetched.removeAll()
+            let effective = trimmed.isEmpty ? FishAudioClient.defaultVoiceID : trimmed
+            guard configuredVoice != effective else { return }
+            configuredVoice = effective
+            discardPrefetch()
+            // 换声只重发尚未拿到音频的当前段。既有播放器继续播放，不重提取或分段。
+            guard state == .loading, synthesisTask != nil, let key = continuationKey() else { return }
+            let index = currentSegment
+            cancelSegment()
+            enqueueSegment(index, apiKey: key)
         }
     }
 
+    private struct Prefetch {
+        let index: Int
+        let voice: String
+        let task: Task<Data, Error>
+    }
+
+    private nonisolated static let firstSegmentMaxLength = 100
     private var segments: [SpeechSegment] = []
     private var player: AVAudioPlayer?
-    @ObservationIgnored private var prefetched: [Int: Data] = [:]
-    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    @ObservationIgnored private var prefetch: Prefetch?
+    @ObservationIgnored private var synthesisTask: Task<Data, Error>?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private let client: any SpeechSynthesizing
     @ObservationIgnored private let loadKey: () -> String?
@@ -195,27 +205,21 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         state = .loading
 
         // 长文本的全文分段在后台执行，避免阻塞主线程；完成后回主线程配置断点与开始播放。
-        // 整个 start → 分段 → 配置 → 播放在一个异步任务里串行，stop() 的任务取消能中断它。
+        // 缩短首段请求，其余分段使用常规上限；停止时能取消在途分段或合成。
         loadTask = Task.detached(priority: .userInitiated) { [weak self] in
-            let segments = SpeechSegmenter.details(of: text)
+            let segments = SpeechSegmenter.details(of: text, firstMaxLength: Self.firstSegmentMaxLength)
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 // MainActor.run 排队期间若已被 stop()/start() 取消，不能把旧分段写回覆盖新状态。
                 guard let self, !Task.isCancelled else { return }
                 self.segments = segments
                 self.totalSegments = segments.count
-                if let saved = SpeechProgress.load(for: bookId),
-                   segments.indices.contains(saved.segment) {
-                    self.currentSegment = saved.segment
-                    self.currentLocation = segments[saved.segment].location
-                } else {
-                    self.currentSegment = 0
-                    self.currentLocation = 0
-                }
-                let startIndex = self.currentSegment
-                self.loadTask = Task { [weak self] in
-                    await self?.playSegment(startIndex, apiKey: key)
-                }
+                let saved = SpeechProgress.load(for: bookId)
+                // 首段变短会改变旧段号；按原文位置找回包含断点的分段。
+                let startIndex = saved.flatMap { self.segmentIndex(containing: $0.location) } ?? 0
+                self.currentSegment = startIndex
+                self.currentLocation = segments.indices.contains(startIndex) ? segments[startIndex].location : 0
+                self.enqueueSegment(startIndex, apiKey: key)
             }
         }
     }
@@ -224,6 +228,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         if state == .loading {
             // 分段就绪后，即使还在等待合成也可以暂停。保留目标段和已有播放器，不写未播断点。
             guard !segments.isEmpty else { return }
+            synthesisTask?.cancel()
+            synthesisTask = nil
             loadTask?.cancel()
             loadTask = nil
             releaseSession()
@@ -242,7 +248,9 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         guard state == .paused else { return }
         pausedByInterruption = false
         guard let player else {
-            loadCurrentSegment()
+            guard segments.indices.contains(currentSegment), let key = continuationKey() else { return }
+            state = .loading
+            enqueueSegment(currentSegment, apiKey: key)
             return
         }
         state = .loading
@@ -271,23 +279,23 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     /// 已有分段时才生效；目标分段与当前相同则忽略。
     func jump(toOffset offset: Int) {
         guard isActive, let index = segmentIndex(containing: offset), index != currentSegment else { return }
+        // 暂停翻页只改目标，等手动恢复再读 Key、合成和写断点。
+        if state == .paused {
+            cancelSegment()
+            releaseSession()
+            currentSegment = index
+            currentLocation = offset
+            return
+        }
+        guard let key = continuationKey() else { return }
         cancelSegment()
         // 仅复用已就绪的会话，不能把旧段在途的激活交给跳段目标。
         if !sessionReady { releaseSession() }
-        prefetched.removeAll()
-        // 暂停时翻页只改目标，等恢复时再取 Key 和合成。
+        // jump 后当前分段与位置切换到目标，state 置 .loading 表示等待目标段合成。
         currentSegment = index
         currentLocation = offset
-        if state != .paused { loadCurrentSegment() }
-    }
-
-    private func loadCurrentSegment() {
-        let index = currentSegment
-        guard segments.indices.contains(index), let key = continuationKey() else { return }
         state = .loading
-        loadTask = Task { [weak self] in
-            await self?.playSegment(index, apiKey: key)
-        }
+        enqueueSegment(index, apiKey: key)
     }
 
     /// 找到包含该原文偏移（UTF-16）的分段索引；offset 小于首段起点时返回 nil。
@@ -324,8 +332,9 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     private func cancelSegment() {
         loadTask?.cancel()
         loadTask = nil
-        prefetchTask?.cancel()
-        prefetchTask = nil
+        synthesisTask?.cancel()
+        synthesisTask = nil
+        discardPrefetch()
         player?.delegate = nil
         player?.stop()
         player = nil
@@ -334,7 +343,6 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     /// 断点在真正起播或成功播完一段时写入，停止时不能拿加载中的目标覆盖它。
     private func releasePlayback() {
         cancelSegment()
-        prefetched.removeAll()
         segments = []
         bookId = nil
         pausedByInterruption = false
@@ -354,7 +362,28 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         state = .failed(message)
     }
 
-    private func playSegment(_ index: Int, apiKey: String) async {
+    private func discardPrefetch() {
+        prefetch?.task.cancel()
+        prefetch = nil
+    }
+
+    private func synthesize(_ index: Int, apiKey: String, voice: String) -> Task<Data, Error> {
+        let text = segments[index].text
+        return Task { [client] in
+            try Task.checkCancellation()
+            return try await client.synthesize(text: text, apiKey: apiKey, voiceID: voice, model: FishAudioClient.defaultModel)
+        }
+    }
+
+    private func enqueueSegment(_ index: Int, apiKey: String, reusing prepared: Task<Data, Error>? = nil) {
+        // 先登记转交的句柄；即使加载任务还没开始，停止也能取消这条请求。
+        synthesisTask = prepared
+        loadTask = Task { [weak self] in
+            await self?.playSegment(index, apiKey: apiKey, reusing: prepared)
+        }
+    }
+
+    private func playSegment(_ index: Int, apiKey: String, reusing prepared: Task<Data, Error>?) async {
         guard !Task.isCancelled else { return }
         guard segments.indices.contains(index) else {
             fail("没有可朗读的内容。")
@@ -367,17 +396,22 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         }
         do {
             let data: Data
-            if let cached = prefetched.removeValue(forKey: index) {
-                data = cached
+            if let prepared {
+                do {
+                    data = try await prepared.value
+                } catch {
+                    try Task.checkCancellation()
+                    let retry = synthesize(index, apiKey: apiKey, voice: voice)
+                    synthesisTask = retry
+                    data = try await retry.value
+                }
             } else {
-                data = try await client.synthesize(
-                    text: segments[index].text,
-                    apiKey: apiKey,
-                    voiceID: voice,
-                    model: FishAudioClient.defaultModel
-                )
+                let request = synthesize(index, apiKey: apiKey, voice: voice)
+                synthesisTask = request
+                data = try await request.value
             }
             guard !Task.isCancelled else { return }
+            synthesisTask = nil
             let next = try makePlayer(data)
             player = next
             next.delegate = self
@@ -422,32 +456,9 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     /// 播放当前段的同时预取下一段，减少段间等待。
     private func prefetch(after index: Int, apiKey: String) {
         let next = index + 1
-        guard next < segments.count, prefetched[next] == nil else { return }
-        let text = segments[next].text
-        let client = self.client
-        let voice = self.voice
-        prefetchTask?.cancel()
-        prefetchTask = Task { [weak self] in
-            guard !Task.isCancelled else { return }
-            do {
-                let data = try await client.synthesize(text: text, apiKey: apiKey, voiceID: voice, model: FishAudioClient.defaultModel)
-                guard !Task.isCancelled else { return }
-                // 预取期间用户改了音色：丢弃旧音色结果，避免下一段播放时用错声音。
-                guard let self, self.voice == voice else { return }
-                self.prefetched[next] = data
-                self.trimPrefetched(keeping: next)
-            } catch {
-                // 预取失败不中断播放；播放到下一段时再按需请求。
-            }
-        }
-    }
-
-    /// 只保留下一段邻近的预取音频，长书连续朗读时避免音频数据在内存中累积。
-    private func trimPrefetched(keeping index: Int) {
-        let stale = prefetched.keys.filter { $0 != index && abs($0 - index) > 1 }
-        for key in stale {
-            prefetched.removeValue(forKey: key)
-        }
+        guard next < segments.count else { return }
+        discardPrefetch()
+        prefetch = Prefetch(index: next, voice: voice, task: synthesize(next, apiKey: apiKey, voice: voice))
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
@@ -469,11 +480,16 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             if let bookId {
                 SpeechProgress.save(for: bookId, segment: next, location: self.segments[next].location)
             }
+            guard let key = self.continuationKey() else { return }
+            let prepared = self.prefetch.flatMap { entry in
+                entry.index == next && entry.voice == self.voice ? entry.task : nil
+            }
+            if prepared != nil { self.prefetch = nil }
             self.cancelSegment()
-            // 排队前同步切换目标，避免任务尚未执行就暂停、恢复时重读上一段。
             self.currentSegment = next
             self.currentLocation = self.segments[next].location
-            self.loadCurrentSegment()
+            self.state = .loading
+            self.enqueueSegment(next, apiKey: key, reusing: prepared)
         }
     }
 

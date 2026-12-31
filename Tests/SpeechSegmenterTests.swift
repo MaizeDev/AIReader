@@ -25,6 +25,22 @@ final class SpeechSegmenterTests: XCTestCase {
         XCTAssertEqual(segments.last?.text, unit)
     }
 
+    func testShortFirstSegmentReprocessesFollowingWholeSentenceAtRegularLimit() {
+        let text = "甲。 乙丙丁。 戊。"
+        XCTAssertEqual(SpeechSegmenter.details(of: text, maxLength: 6, firstMaxLength: 3), [
+            .init(text: "甲。", location: 0), .init(text: "乙丙丁。戊。", location: 3),
+        ])
+    }
+
+    func testShortFirstHardSplitKeepsWholeGraphemesAndThenUsesRegularLimit() {
+        let unit = "e\u{301}👩🏽‍🚀🇨🇳𠮷"
+        let sentence = String(repeating: unit, count: 9)
+        let segments = SpeechSegmenter.details(of: "\r\n　" + sentence, maxLength: 12, firstMaxLength: 4)
+        XCTAssertEqual(segments.map { $0.text.count }, [4, 12, 12, 8])
+        XCTAssertEqual(segments.map(\.location), [3, 18, 63, 108])
+        XCTAssertEqual(Array(segments.map(\.text).joined().utf8), Array(sentence.utf8))
+    }
+
     func testNonpositiveLimitStillKeepsWholeGraphemes() {
         let text = "🇨🇳\u{301}甲"
         XCTAssertEqual(SpeechSegmenter.details(of: text, maxLength: 0), [

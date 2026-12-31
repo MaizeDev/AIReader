@@ -845,3 +845,10 @@
 - 基于 `ae77dfd` 在独立工作树使用 `swiftc -swift-version 6 Sources/Services/Speech/FishAudioClient.swift build/voice-baseline/Probe.swift -o build/voice-baseline/probe` 编译本机临时探针，`python3 build/voice-baseline/run.py` 从私有 Run 配置经管道提供凭据。无重定向、临时 URLSession、只发一次自写中文短句，默认音色、`s3-pro-free`，不传书、不落音频。该命令会联网，非自动化回归项。
 - `/apikey/self` HTTP 200、1.02 秒，有合成权限。`/v1/tts` HTTP 200、首字节 88.46 秒，完整响应 90.43 秒、89,161 字节。Mac AVAudioPlayer 静音检测：时长 5.56 秒，发起合成后 90.81 秒 prepare/play 均成功，两秒后播放进度 2.08 秒、峰值 −7.92 dB。未听测，也未验证 iPhone 输出。仅一次样本，不能将延迟全部归因于文本长度或服务端排队。
 - 截图 `1/748` 表明已分段；现有路径等整个 MP3 后才启动播放器，且自然段尾会取消尚未完成的预取再发请求。后续分别处理首播与续播、状态与重试。已记录多任务新聊天串行交接规则。仅文档改动，检查相对链接和暂存差异，未改变 App 代码。
+
+### 2026-12-31 · 朗读体验 2/8：缩短正文首段并接用在途预取
+
+- 用户补充完整播放器要求，计划由六项扩为八项。`SpeechSegmenter` 支持单独限制首段；`SpeechReader` 使用 100 个字素，之后恢复 600，仍优先保留整句。续读按原文 UTF-16 位置找包含断点的段，不依赖旧段号；分段边界改变时可能重复该段前部，不跳过未读正文。
+- 正常播完先保存下一未读断点并检查 Key，再转交唯一匹配段号和音色的预取任务；已完成直接使用，在途继续等待，预取失败只补发一次。跳段、停止和换声取消过期合成，忽略迟到结果。换声不重启已有播放器。
+- `xcrun simctl list devices available` 后复用已启动的 iPhone 18 Pro / iOS 27.2，`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过。XcodeGen、模拟器构建成功；`xcrun xcresulttool get test-results summary` 核对 211 项通过、0 失败、0 跳过、无运行时警告。构建阶段有通用模拟器占位设备版本提示，未阻断。新增离线回归覆盖慢预取、失败补发、取消与换声、旧断点、字素硬切和 EPUB 锚点。
+- 未发送书籍，未调用真实合成，未做界面截图、听测或真机验证。仅缩短正文开头的请求，不缩短任意续读目标；仍需先提取和分段，服务端首字节等待及段间停顿仍可能存在。下一项：全局播放会话。

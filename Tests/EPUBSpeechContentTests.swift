@@ -39,6 +39,23 @@ final class EPUBSpeechContentTests: XCTestCase {
         XCTAssertEqual(segments.compactMap { result.anchor(at: $0.location)?.locator }, [title, body, body, image, end])
     }
 
+    func testShortFirstSegmentStillFollowsEPUBAtOriginalUTF16Anchors() async throws {
+        let first = locator(1, 0)
+        let second = locator(2, 0)
+        let paragraph = "　" + String(repeating: "𠮷", count: 120) + "。"
+        let elements = [
+            TextContentElement(locator: first, role: .body, segments: [.init(locator: first, text: paragraph)]),
+            TextContentElement(locator: second, role: .body, segments: [.init(locator: second, text: "另一章。")]),
+        ]
+        let value = await EPUBSpeechContent.extract(from: ScriptedEPUBContent { index in
+            elements.indices.contains(index) ? elements[index] : nil
+        })
+        let content = try XCTUnwrap(value)
+        let segments = SpeechSegmenter.details(of: content.text, firstMaxLength: 100)
+        XCTAssertEqual(segments.map(\.location), [1, 201, paragraph.utf16.count + 1])
+        XCTAssertEqual(segments.compactMap { content.anchor(at: $0.location)?.locator }, [first, first, second])
+    }
+
     func testSkipsNonTextNilAndEmptyWithoutExtraSeparators() async throws {
         let a = locator(1, 0)
         let b = locator(2, 0)

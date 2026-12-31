@@ -20,7 +20,7 @@ final class SpeechPlaybackTests: XCTestCase {
 
     override func tearDown() async throws {
         reader.stop()
-        audio.finishStalledRequest()
+        audio.finishAllRequests()
         SpeechProgress.clear(for: id)
         try await waitUntil { !system.active }
         try await super.tearDown()
@@ -147,13 +147,133 @@ final class SpeechPlaybackTests: XCTestCase {
         XCTAssertEqual(audio.players.count, 1)
     }
 
+    func testFinishingSegmentWaitsForInFlightPrefetchWithoutResending() async throws {
+        audio.heldRequests = [2]
+        let first = try await start()
+        try await waitUntil { audio.hasPendingRequest(2) }
+        reader.audioPlayerDidFinishPlaying(first, successfully: true)
+        try await waitUntil { reader.state == .loading && reader.currentSegment == 1 }
+        XCTAssertEqual(progress, .init(segment: 1, location: 3))
+        XCTAssertEqual(audio.players.count, 1)
+        audio.finishRequest(2)
+        try await waitUntil { reader.isPlaying && audio.requests.count >= 3 }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "丙。"])
+        XCTAssertTrue(audio.cancelledRequests.isEmpty)
+        XCTAssertEqual(system.calls, [true])
+    }
+
+    func testFailedPrefetchRetriesExactlyOnceAndContinuesPlaying() async throws {
+        audio.heldRequests = [2]
+        let first = try await start()
+        try await waitUntil { audio.hasPendingRequest(2) }
+        reader.audioPlayerDidFinishPlaying(first, successfully: true)
+        try await waitUntil { reader.state == .loading }
+        audio.finishRequest(2, error: FishAudioError.invalidKey)
+        try await waitUntil { reader.isPlaying && audio.requests.count >= 4 }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。", "丙。"])
+        XCTAssertEqual(progress, .init(segment: 1, location: 3))
+    }
+
+    func testJumpCancelsTransferredPrefetchAndIgnoresLateAudio() async throws {
+        audio.heldRequests = [2]
+        let first = try await start()
+        try await waitUntil { audio.hasPendingRequest(2) }
+        reader.audioPlayerDidFinishPlaying(first, successfully: true)
+        try await waitUntil { reader.state == .loading }
+        reader.jump(toOffset: 6)
+        try await waitUntil { reader.isPlaying && reader.currentSegment == 2 }
+        audio.finishRequest(2)
+        try await waitUntil { audio.cancelledRequests.contains(2) }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "丙。"])
+        XCTAssertEqual(audio.players.count, 2)
+        XCTAssertEqual(progress, .init(segment: 2, location: 6))
+    }
+
+    func testStopCancelsTransferredPrefetchAndKeepsNextUnreadBookmark() async throws {
+        audio.heldRequests = [2]
+        let first = try await start()
+        try await waitUntil { audio.hasPendingRequest(2) }
+        reader.audioPlayerDidFinishPlaying(first, successfully: true)
+        try await waitUntil { reader.state == .loading }
+        reader.stop()
+        audio.finishRequest(2)
+        try await waitUntil { audio.cancelledRequests.contains(2) }
+        try await assertReleased()
+        XCTAssertEqual(reader.state, .idle)
+        XCTAssertEqual(audio.requests, ["甲。", "乙。"])
+        XCTAssertEqual(audio.players.count, 1)
+        XCTAssertEqual(progress, .init(segment: 1, location: 3))
+    }
+
+    func testChangingVoiceReplacesOnlyWaitingSegmentAndItsPrefetch() async throws {
+        audio.heldRequests = [2, 3]
+        let first = try await start()
+        try await waitUntil { audio.hasPendingRequest(2) }
+        // 空白同默认音色等效；不可取消或重复预取。
+        reader.voice = "  "
+        reader.audioPlayerDidFinishPlaying(first, successfully: true)
+        try await waitUntil { reader.state == .loading }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。"])
+        reader.voice = "  new-voice  "
+        try await waitUntil { audio.hasPendingRequest(3) }
+        audio.finishRequest(2)
+        try await waitUntil { audio.cancelledRequests.contains(2) }
+        XCTAssertEqual(reader.state, .loading)
+        XCTAssertEqual(audio.players.count, 1)
+        audio.finishRequest(3)
+        try await waitUntil { reader.isPlaying && audio.requests.count >= 4 }
+        let defaultVoice = FishAudioClient.defaultVoiceID
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。", "丙。"])
+        XCTAssertEqual(audio.voices, [defaultVoice, defaultVoice, "new-voice", "new-voice"])
+        XCTAssertEqual(progress, .init(segment: 1, location: 3))
+        XCTAssertEqual(system.calls, [true])
+    }
+
+    func testVoiceChangeWhilePlayingKeepsPlayerAndDiscardsOldVoicePrefetch() async throws {
+        audio.heldRequests = [2]
+        let first = try await start()
+        try await waitUntil { audio.hasPendingRequest(2) }
+        reader.voice = "new-voice"
+        audio.finishRequest(2)
+        try await waitUntil { audio.cancelledRequests.contains(2) }
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertFalse(first.stopped)
+        XCTAssertEqual(audio.players.count, 1)
+        reader.audioPlayerDidFinishPlaying(first, successfully: true)
+        try await waitUntil { reader.isPlaying && audio.requests.count >= 4 }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。", "丙。"])
+        XCTAssertEqual(audio.voices.suffix(2), ["new-voice", "new-voice"])
+    }
+
+    func testResumeFindsOldBookmarkByUTF16LocationInsteadOfOldSegmentNumber() async throws {
+        let oldFirst = String(repeating: "𠮷", count: 600)
+        let book = oldFirst + String(repeating: "乙", count: 100) + "旧断点所在句。"
+        SpeechProgress.save(for: id, segment: 1, location: oldFirst.utf16.count + 100)
+        reader.startAfterConsent(.resumeProgress, text: book, bookId: id)
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(reader.totalSegments, 3)
+        XCTAssertEqual(reader.currentSegment, 2)
+        XCTAssertEqual(audio.requests, ["旧断点所在句。"])
+        XCTAssertEqual(progress, .init(segment: 2, location: oldFirst.utf16.count + 100))
+    }
+
+    func testResumeBeforeFirstTextFallsBackToFirstSegmentStart() async throws {
+        SpeechProgress.save(for: id, segment: 1, location: 0)
+        reader.startAfterConsent(.resumeProgress, text: "　甲。\n乙。", bookId: id)
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(audio.requests.first, "甲。")
+        XCTAssertEqual(progress, .init(segment: 0, location: 1))
+    }
+
     func testNextSynthesisFailureReleasesSessionAndKeepsUnreadSegment() async throws {
-        audio.blockPrefetch = true
+        audio.heldRequests = [2]
         let player = try await start()
-        try await waitUntil { audio.requests.count == 2 }
+        try await waitUntil { audio.hasPendingRequest(2) }
         audio.failure = .synthesize
         reader.audioPlayerDidFinishPlaying(player, successfully: true)
-        try await waitUntil { !reader.isActive && audio.prefetchCancelled }
+        try await waitUntil { reader.state == .loading }
+        audio.finishRequest(2, error: FishAudioError.invalidKey)
+        try await waitUntil { !reader.isActive }
         try await assertFailure()
         XCTAssertEqual(reader.state, .failed(FishAudioError.invalidKey.localizedDescription))
         XCTAssertEqual(progress, .init(segment: 1, location: 3))
@@ -261,20 +381,20 @@ final class SpeechPlaybackTests: XCTestCase {
         try await stallNextSegment()
         interrupt(.began)
         interrupt(.ended)
-        audio.finishStalledRequest()
-        try await waitUntil { audio.stalledRequestReturned && reader.state != .loading }
+        audio.finishRequest(2)
+        try await waitUntil { reader.state != .loading }
         XCTAssertEqual(reader.state, .paused)
         XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
         XCTAssertEqual(audio.players.count, 1)
         XCTAssertEqual(progress, .init(segment: 1, location: 3))
 
         reader.resume()
-        try await waitUntil { reader.isPlaying && audio.requests.last == "丙。" }
+        try await waitUntil { reader.isPlaying }
         XCTAssertEqual(reader.currentSegment, 1)
         let second = try XCTUnwrap(audio.players.last)
         reader.audioPlayerDidFinishPlaying(second, successfully: true)
         try await waitUntil { reader.isPlaying && reader.currentSegment == 2 }
-        XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。", "乙。", "丙。"])
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。", "丙。"])
         XCTAssertEqual(audio.players.map(\.plays), [1, 1, 1])
         XCTAssertEqual(progress, .init(segment: 2, location: 6))
         reader.audioPlayerDidFinishPlaying(try XCTUnwrap(audio.players.last), successfully: true)
@@ -292,8 +412,8 @@ final class SpeechPlaybackTests: XCTestCase {
         reader.stop()
         reader.startAfterConsent(.restart, text: "新段。", bookId: id)
         try await waitUntil { reader.isPlaying }
-        audio.finishStalledRequest()
-        try await waitUntil { audio.stalledRequestReturned }
+        audio.finishRequest(2)
+        try await waitUntil { audio.cancelledRequests.contains(2) }
         XCTAssertEqual(audio.players.map(\.plays), [1, 1])
         XCTAssertEqual(progress, .init(segment: 0, location: 0))
         reader.audioPlayerDidFinishPlaying(try XCTUnwrap(audio.players.last), successfully: true)
@@ -302,13 +422,12 @@ final class SpeechPlaybackTests: XCTestCase {
     }
 
     private func stallNextSegment() async throws {
-        audio.blockPrefetch = true
-        audio.stallThirdRequest = true
+        audio.heldRequests = [2]
         let first = try await start()
-        try await waitUntil { audio.requests.count == 2 }
+        try await waitUntil { audio.hasPendingRequest(2) }
         reader.audioPlayerDidFinishPlaying(first, successfully: true)
-        try await waitUntil { audio.prefetchCancelled && audio.stalled != nil }
-        XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。"])
+        try await waitUntil { reader.state == .loading && reader.currentSegment == 1 }
+        XCTAssertEqual(audio.requests, ["甲。", "乙。"])
     }
 
     func testJumpIgnoresPreviousPlayerAndFailedTargetDoesNotReplaceProgress() async throws {
@@ -551,17 +670,25 @@ private final class PlaybackStub: SpeechSynthesizing {
     var key: String? = "test"
     var keyReads = 0
     var requests: [String] = []
+    var voices: [String] = []
+    var heldRequests: Set<Int> = []
+    var cancelledRequests: Set<Int> = []
+    private var pending: [Int: CheckedContinuation<Void, Error>] = [:]
+
+    func hasPendingRequest(_ number: Int) -> Bool { pending[number] != nil }
+
+    func finishRequest(_ number: Int, error: Error? = nil) {
+        guard let work = pending.removeValue(forKey: number) else { return XCTFail("请求未在等待") }
+        if let error { work.resume(throwing: error) } else { work.resume() }
+    }
+
+    func finishAllRequests() {
+        for number in Array(pending.keys) { finishRequest(number) }
+    }
+
     var players: [StubPlayer] = []
     var blockPrefetch = false
     var prefetchCancelled = false
-    var stallThirdRequest = false
-    var stalled: CheckedContinuation<Void, Never>?
-    var stalledRequestReturned = false
-
-    func finishStalledRequest() {
-        stalled?.resume()
-        stalled = nil
-    }
 
     func readKey() -> String? {
         keyReads += 1
@@ -570,16 +697,18 @@ private final class PlaybackStub: SpeechSynthesizing {
 
     func synthesize(text: String, apiKey: String, voiceID: String, model: String) async throws -> Data {
         requests.append(text)
+        voices.append(voiceID)
+        let number = requests.count
+        defer { if Task.isCancelled { cancelledRequests.insert(number) } }
+        if heldRequests.contains(number) {
+            // 有意忽略取消，直到测试主动放行，用来模拟旧合成结果迟到。
+            try await withCheckedThrowingContinuation { pending[number] = $0 }
+        }
         if failure == .synthesize { throw FishAudioError.invalidKey }
         if failure == .cancelRequest { throw CancellationError() }
         if blockPrefetch && requests.count == 2 {
             defer { prefetchCancelled = Task.isCancelled }
             try await Task.sleep(for: .seconds(5))
-        }
-        if stallThirdRequest && requests.count == 3 {
-            // 模拟切段时请求已发出，即使取消也会晚到。
-            await withCheckedContinuation { stalled = $0 }
-            stalledRequestReturned = true
         }
         if failure == .invalidData { return Data([1]) }
         // 8 kHz 单声道 PCM：两个静音采样，供 AVAudioPlayer 的指定初始化器读取。
