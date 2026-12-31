@@ -24,6 +24,8 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
     @ObservationIgnored var saveContext: ((ModelContext) throws -> Void)?
     private var undoStack: [Edit] = []
     private var redoStack: [Edit] = []
+    /// 撤销栈末尾尚未落盘的手写操作数，不含正在尝试的撤销或重做。
+    @ObservationIgnored private var pendingEditCount = 0
     /// 防抖任务：连续书写时取消并重排，停笔约 0.6 秒后统一持久化。
     @ObservationIgnored private var pendingSaveTask: Task<Void, Never>?
     /// 有未保存内存变更的页面，保存失败时按页恢复到最近一次成功保存的状态。
@@ -71,6 +73,8 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
     func pdfView(_ view: PDFView, overlayViewFor page: PDFPage) -> UIView? {
         guard let document = page.document else { return nil }
         let index = document.index(for: page)
+        // 同页覆盖层若先重建再退场，新画布也要继承旧画布尚未回调的末笔。
+        if let previous = overlays[index] { canvasViewDrawingDidChange(previous.canvas) }
         let overlay = PDFInkOverlay(page: page, index: index)
         overlay.isUserInteractionEnabled = isEditing
         if let data = ink(at: index)?.data, let drawing = try? PKDrawing(data: data) {
@@ -91,14 +95,13 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
         picker.setVisible(false, forFirstResponder: overlay.canvas)
         picker.removeObserver(overlay.canvas)
         overlay.canvas.resignFirstResponder()
+        flush()
         if overlays[overlay.index] === overlay { overlays[overlay.index] = nil }
         focusCanvasIfNeeded()
-        // 页面 overlay 即将消失：立即落盘，不等防抖窗口。
-        flush()
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-        guard let overlay = canvasView.superview as? PDFInkOverlay else { return }
+        guard let overlay = canvasView.superview as? PDFInkOverlay, overlays[overlay.index] === overlay else { return }
         let index = overlay.index
         let before = overlay.lastDrawing
         let after = canvasView.drawing
@@ -110,6 +113,7 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
         overlay.lastDrawing = after
         undoStack.append(Edit(page: index, before: before, after: after))
         if undoStack.count > 50 { undoStack.removeFirst() }
+        pendingEditCount = min(pendingEditCount + 1, undoStack.count)
         redoStack.removeAll()
         // 内存里逐笔记录（undoStack），SwiftData 保存延迟到停笔后，避免连续书写反复落盘。
         scheduleDebouncedSave()
@@ -117,7 +121,7 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
 
     func undo() {
         guard let edit = undoStack.last, store(edit.before, at: edit.page) else { return }
-        // 撤销立即写盘：保存失败则整页回滚并留在撤销栈，不进入重做。
+        // 撤销立即写盘：已落盘的操作在保存失败时仍可撤销。
         guard save() else { return }
         redoStack.append(undoStack.removeLast())
         overlays[edit.page]?.setDrawing(edit.before)
@@ -140,8 +144,8 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
     /// 立即持久化所有待保存笔迹并取消防抖任务。
     /// 退出手写（endEditing）、页面 overlay 即将消失和阅读器拆卸时调用。
     func flush() {
-        pendingSaveTask?.cancel()
-        pendingSaveTask = nil
+        // 换页或退出可能早于 PencilKit 的最后一次回调，按实际画布补齐差异。
+        for overlay in overlays.values { canvasViewDrawingDidChange(overlay.canvas) }
         _ = save()
     }
 
@@ -173,6 +177,8 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
     /// 持久化全部待保存变更；成功后清空回滚快照。
     /// 失败时把每个待保存页面恢复到最近一次成功保存的状态（含画布），并置 saveFailed。
     private func save() -> Bool {
+        pendingSaveTask?.cancel()
+        pendingSaveTask = nil
         guard let book, let context = book.modelContext else {
             // 上下文不可用（书籍记录已被移除）时不能静默丢弃未保存的笔迹。
             saveFailed = true
@@ -184,12 +190,15 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
             } else {
                 try context.save()
             }
-            pendingSaveTask?.cancel()
-            pendingSaveTask = nil
+            pendingEditCount = 0
             pendingPages.removeAll()
             return true
         } catch {
             rollbackPendingPages()
+            // 画布已回到上次保存状态，未落盘的笔画只能按原顺序重做，不能再撤销。
+            redoStack.append(contentsOf: undoStack.suffix(pendingEditCount).reversed())
+            undoStack.removeLast(pendingEditCount)
+            pendingEditCount = 0
             saveFailed = true
             return false
         }

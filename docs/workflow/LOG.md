@@ -802,3 +802,10 @@
 - **验证**：先用 `xcrun simctl list devices available` 确认可复用 iPhone Air / iOS 27.2。隔离工程以 `xcodebuild -scheme AIReader -destination 'generic/platform=iOS Simulator' … build` 构建通过；以 `xcodebuild -scheme AIReader … -only-testing:AIReaderTests/BookImportRollbackSafetyTests … test` 分别运行修前和修后用例。`xcrun xcresulttool get test-results summary` 核对修前 2 通过、2 失败（改名和删除）、0 跳过；修后 4 通过、0 失败、0 跳过。证据在本地 `build/import-12.6Vg7Ik/` 的 `before.xcresult`、`after.xcresult`、`before.log`、`after.log`、`generic-build.log`；完整构建和测试命令见对应日志第 2 行。
 - **验证限制**：`./scripts/verify.sh` 会运行全量测试，其中 `Tests/BookImportCleanupTests.swift` 会调用 `FileManager.removeItem`，与本轮禁止真实文件删除的约束冲突，未运行该脚本或全量测试。复制、指纹、实际解析与封面写入失败路径仅静态复核；混合批次用例注入解析失败结果，不运行真实解析器。未做真机验证。
 - **交接**：第 12 项本地收口；下一项为 13 PDF 标注保存复核，本会话不启动。原定北京时间 2026-12-31 22:15 起只收口、22:56 截止不变。
+
+## 2026-12-31 · 13 PDF 手写标注保存
+
+- **修前复现**（`67b8c93`）：自造五页 PDF 和 PencilKit 笔画，SwiftData 内存库。让画布先变化、末次回调暂不送达，直接触发页面退场、完成手写或阅读器拆卸所用的 `flush()`，新上下文重开均为空白。同页先建新覆盖层再退旧层时，新画布未继承末笔，旧回调还把两笔覆盖成一笔。第 1、2、1 页连续写入并注入保存失败，画布和模型已回滚，但撤销仍写回中间笔迹，重做未恢复第 2 页。
+- **修复**：`PDFMarkup.swift` 在替换覆盖层和立即保存前核对画布，只接受当前覆盖层的回调，退场时先保存再移出索引。保存失败时取消防抖，把撤销栈尾尚未落盘的操作按顺序转为可重做；不回滚其他书籍编辑。`PDFReaderTests.swift` 新增 3 项并扩展清空笔迹失败的用例，核对跨页重做、重复失败、已保存清空操作的撤销重试及新上下文读回。
+- **验证**：`xcrun simctl list devices available` 后复用已启动的 iPhone Air / iOS 27.2。`build/ink-13.m8byTF/` 内用 `git archive 67b8c93`、`xcodegen generate --spec isolated.yml`、独立测试包及 DerivedData 构建，不改主工程。`xcodebuild -scheme AIReader -destination 'generic/platform=iOS Simulator' … build` 通过（`generic.log`）。逐项筛选不删除文件的 `-only-testing:AIReaderTests/PDFReaderTests/方法名`，完整命令见各日志第 2 行。`xcrun xcresulttool get test-results summary` 核对修前 `before` 2 项失败，加入同页替换后 `baseline` 3 项失败；修后 `after` 和加强断言后的 `final` 各 13 项通过、0 失败、0 跳过、无运行时警告。`get test-results tests` 核实 `final.xcresult` 与 `cases.txt` 逐项一致，核对两份改动的 Swift 文件与隔离工程一致。
+- **边界与交接**：`./scripts/verify.sh` 会运行真实删除临时文件的测试（含 PDF 搜索用例），与禁删约束冲突，脚本未运行，全量待补。以上为离线调用时序测试，不是真实滑动、关闭界面、冷启动或真机 Apple Pencil 实测。失败后仍回滚到上次保存，需在本次会话继续书写或离开前用「重做」逐笔重试；沿用 50 步历史上限，不是跨会话草稿。下一项为 **14 朗读连续性**，本会话不启动；北京时间 2026-12-31 22:15 起只收口，22:56 截止。
