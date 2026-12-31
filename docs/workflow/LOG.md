@@ -891,3 +891,12 @@
 - 在线查询由用户提交或翻页触发，不带授权凭据，提示不输入隐私，拦截疑似 Fish Key 前缀。支持中文筛选、去重、错误重试与查询范围提示。切换筛选或关闭时取消旧任务，不拿过期结果覆盖新列表。试听前单独确认固定短句、音色 ID、服务与免费模型，缺 Key 不打断朗读，开始试听后保持原朗读暂停，结束或失败需手动继续。试听单独持有播放器，选择、停止、换页签、退出选择页、进入后台、音频打断或拔耳机时取消，不将试听写入断点。
 - `xcrun simctl list devices available` 后复用已启动的 iPhone 18 Pro / iOS 27.2；`SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过，仍有通用模拟器占位设备版本提示。最终 `xcrun xcresulttool get test-results summary` 核对 22:18:21 结果包：248 项通过、0 失败、0 跳过、无运行时警告。新增 10 项离线单测覆盖名称绑定、搜索过滤与竞争、分页重试、试听用句与模型、权限失败、断点恢复、换声、打断及迟到取消。
 - 隔离包 `bash build/voice-ui/run.sh -only-testing:OfflineUI/VoicePickerTests` 使用占位 Key、自造 TXT、假目录和内存静音音频。浅深色及较大字号截图复核后，修正换声说明被隐藏、试听只显示图标，调整设置入口。增加实际键盘输入时复现「加载更多音色」未出现；输入框回写相同值时不再重置查询，定向复测及最终 22:19:27 两项界面测试均通过。覆盖设置与播放入口、缺 Key、确认试听、停止试听、暂停后恢复、关键词、翻页、选用、重启持久化、自定义 ID 和恢复默认。界面测试仍观察到一条主线程激活/停用可能阻塞警告，未确认来源。相对链接及差异检查通过。未使用真实 Key、联网合成、传书或付费；未验证真机、实际音质、后台与 VoiceOver 播报。第 8 项整体验收与安全集成。
+
+## 2026-12-31 · 朗读体验 8/8：统一验收与本地集成
+
+- 北京时间 22:58 确认另一轮审查已停止且无在途写入。以 `main` 的 `7f814c2` 为基点，逐项核对暂存差异并按序接入：`3f953c3` → `b7236d3`、`71293f8` → `97f62b0`、`5907a95` → `3e7a3c2`、`532d786` → `09166e8`、`a7ba9b9` → `959e625`、`174637e` → `cb12047`、`b9efe2c` → `36f6209`。保留双方历史记录，原工程、指纹测试、资源目录与设计目录的本地差异均未纳入。
+- 集成时保留 TXT 暂停翻页只更新目标、手动恢复再读取凭据和合成的行为。EPUB 暂停时不让导航校正改写位置；无可用音频时禁用段内时间控制。保留旁白操作入口、独立状态反馈及 PDF 工具限制。自然续播复用在途预取，音频中断和耳机断开时不因请求返回而自动外放。
+- 复核新会话、换书或换 PDF 页朗读、失败重试、从头重读的发送确认；PDF 仅限授权页。公开音色查询不附带凭据或书籍；试听单独确认，仅使用固定短句和免费模型，原朗读需手动继续。本项未使用真实 Key、请求真实合成、传书或付费。
+- `xcrun simctl list devices available` 后复用 iPhone 18 Pro / iOS 27.2。独立树执行 `bash build/voice8/final-check.sh`，从 `36f6209` 导出快照，核对 Sources、Tests 与预演一致，使用隔离包、已有依赖缓存和指定模拟器执行 `bash scripts/verify.sh`。构建通过，有通用模拟器占位设备版本提示。为遵守废纸篓规则，测试命令用 `-skip-testing:` 排除 28 个会直接删除文件的方法（本地清单 `build/voice8/excluded.txt`）。`python3 build/voice8/audit.py build/voice8/final.xcresult` 核对共 260 项，选入的 232 项全部通过，0 失败、0 测试内跳过、0 结果包警告；非全量验证。
+- 隔离包用自造 TXT、EPUB、占位凭据、假目录和静音音频。首次 EPUB 用例未找到自动收起的返回按钮，调整测试等待与唤起工具栏操作后复测通过。`VOICE_TREE=build/voice8/trial bash build/voice-ui/run.sh -disableAutomaticPackageResolution -skipPackageUpdates -resultBundlePath build/voice-ui/ui8c.xcresult` 预演 7 项通过，覆盖等待、取消、重新授权重试、迷你条、展开控制、回架切换标签、音色搜索分页、试听与保存、缺凭据跳设置后重开 EPUB、TXT 暂停翻页。复核浅深色和较大字号截图。接入后以 `VOICE_TREE=build/voice8/final` 定向重测 `OfflineUI/EPUBVoiceTests` 和 `OfflineUI/PausedTurnTests`，2 项通过（`ui8d.xcresult`）。两轮分别出现 5 条、2 条音频激活或停用可能阻塞主线程的警告，尚未定位来源。
+- 未实测 iPhone 首播等待与听感、后台和锁屏表现、拔耳机或来电、VoiceOver 播报及 PDF 换页界面；未接入系统锁屏播放控制。未推送：本任务 8 项之前另有 26 个待推提交（审查 23 个及 `bd6ef9d`、`de0b6f3`、`ae77dfd`），需用户确认替代验证和全部 34 个提交的推送范围。未部署或发布。
