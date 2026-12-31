@@ -760,3 +760,9 @@
 
 - **归因与限制**：源码路径为 `ReaderFile.swift` 的异步加载和取消检查 → `ReaderView.swift` 的 `.text(NSString)`、`speechText` 与 `.task` → `TextPages.swift` 的值类型分页、Core Text `CTFrame`、4,096 UTF-16 单元窗口与 `starts` 页首栈；TXT 没有独立的 UIKit 阅读控制器。读中唯一不少于 1 MB 的分配是 14,401,536 B 的 `CFString (Storage)`，与该样本的 UTF-16 正文规模相符；三张回架图均无不少于 1 MB 的分配。正文、分页与阅读宿主均未见逐轮滞留。通用任务栈高于基线但三张回架图同数，不能归属 TXT；离线 `leaks` 数量也未随这三轮上升，并非零泄漏证明。保守指针路径不能证明强引用或完整持有链，malloc 堆不等于物理占用，剩余量不能全部归为系统缓存。
 - **验证与交接**：`xcrun xcresulttool get test-results summary` 已核查两组 `result.xcresult`（同目录 `summary.json`），各 1 通过、0 失败、0 跳过、0 运行时警告。09c 的全量 198 项为历史基线，本项未改仓库代码、未重跑 `./scripts/verify.sh`。未覆盖加载中快退、朗读、长时间压力、其他系统或真机。**不启动 10b；第 11 项 EPUB 生命周期实测待接手，尚未开始。** 建议在原时间窗内以独立容器、自造 EPUB 和分离的 footprint / 对象图序列，验证位置恢复并追踪 Readium 会话、控制器与任务。原收口起点 2026-12-31 22:15、截止 22:56（北京时间）不变。
+
+## 2026-12-31 · 真机反馈：本机 Debug 默认朗读 Key
+
+- 朗读与设置共用 `SpeechKeychain.load()`。只在 Debug 且查询返回缺项时使用 `AIREADER_FISH_API_KEY`，不覆盖已保存值，不在查询失败时换 Key，不自动写入钥匙串。清除成功后仅记录禁用标记。Xcode 识别并选中不共享的本机 Run 方案，Test/Profile 不继承，`git check-ignore` 确认方案在忽略范围内。勿将本机方案改为共享。
+- `SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过。iPhone 18 Pro / iOS 27.2 的 18:17:47 结果包经 `xcrun xcresulttool get test-results summary` 核对 200 项通过、0 失败、0 跳过、无运行时警告；新增两项覆盖回填条件与清除成功/失败。通用模拟器占位版本提示仍在。`xcrun swiftc -O` 单独编译非 DEBUG 的 iOS `SpeechKeychain.swift`，目标文件不含调试变量名或标记名，未整包归档。
+- `build/reopen.Z7RZQi/` 的独立 Debug 包用自造 EPUB 与占位值跑 `xcodebuild test`。未签名包未见确认按钮；改为模拟器签名后见确认弹层，首次驱动找不到文字取消按钮，改点弹层外。`signed-ui2` 连续两次启动均进入发送确认并取消，设置清除后再启动提示缺 Key，1 项通过、无运行时警告。没有使用真实 Key 请求服务、发送书籍或测试修复后的真机。此项与 24 小时审查队列独立，不变更其顺序与推送窗口。

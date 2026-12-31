@@ -173,6 +173,40 @@ final class SpeechKeySettingsTests: XCTestCase {
         guard case .saved = model.status else { return XCTFail("过期失败覆盖了新状态") }
     }
 
+    #if DEBUG
+    func testDebugDefaultOnlyFillsMissingKey() {
+        let environment = ["AIREADER_FISH_API_KEY": "  local-test\n"]
+        func load(_ status: OSStatus, _ value: String? = nil) -> String? {
+            SpeechKeychain.resolve(status: status, data: value.map { Data($0.utf8) },
+                                   environment: environment, defaults: store.defaults)
+        }
+        XCTAssertEqual(load(errSecItemNotFound), "local-test")
+        XCTAssertEqual(load(errSecSuccess, "saved"), "saved")
+        XCTAssertNil(load(errSecInteractionNotAllowed))
+        XCTAssertNil(load(errSecSuccess, ""))
+        XCTAssertNil(SpeechKeychain.resolve(status: errSecItemNotFound, data: nil, environment: [:],
+                                           defaults: store.defaults))
+        XCTAssertNil(SpeechKeychain.resolve(status: errSecItemNotFound, data: nil,
+                                           environment: ["AIREADER_FISH_API_KEY": " \n"], defaults: store.defaults))
+    }
+
+    func testClearDisablesDebugDefaultOnlyOnSuccess() {
+        for status in [errSecSuccess, errSecItemNotFound] {
+            let stub = KeychainStub()
+            func load() -> String? {
+                SpeechKeychain.resolve(status: errSecItemNotFound, data: nil,
+                                       environment: ["AIREADER_FISH_API_KEY": "local-test"], defaults: stub.defaults)
+            }
+            stub.removeStatus = errSecAuthFailed
+            XCTAssertFalse(stub.keychain.delete())
+            XCTAssertEqual(load(), "local-test")
+            stub.removeStatus = status
+            XCTAssertTrue(stub.keychain.delete())
+            XCTAssertNil(load())
+        }
+    }
+    #endif
+
     private func assertFailure(_ model: SpeechKeySettings, contains hint: String) {
         guard case .failed(let message) = model.status else { return XCTFail("应提示失败") }
         XCTAssertTrue(message.contains(hint))
@@ -184,6 +218,7 @@ final class SpeechKeySettingsTests: XCTestCase {
 @MainActor
 private final class KeychainStub {
     enum Call { case update, add, remove }
+    let defaults = UserDefaults(suiteName: "SpeechKeySettingsTests.\(UUID())")!
     var calls: [Call] = []
     var value: String?
     var updateStatus: OSStatus = errSecSuccess
@@ -191,7 +226,7 @@ private final class KeychainStub {
     var removeStatus: OSStatus = errSecSuccess
 
     var keychain: SpeechKeychain {
-        SpeechKeychain(update: { [self] _, attributes in
+        SpeechKeychain(defaults: defaults, update: { [self] _, attributes in
             calls.append(.update)
             guard value != nil else { return errSecItemNotFound }
             if updateStatus == errSecSuccess { value = decode(attributes) }

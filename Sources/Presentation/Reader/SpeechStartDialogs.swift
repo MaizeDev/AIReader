@@ -62,7 +62,7 @@ struct SpeechStartDialogs: ViewModifier {
                 Button(mode == .restart ? "同意并从头重读" : "同意并开始朗读") { onConfirm(mode) }
                 Button("取消", role: .cancel) {}
             } message: { _ in
-                Text("\(scope)会发送到 Fish Audio 进行语音合成。API Key 只保存在本机钥匙串。")
+                Text("\(scope)会发送到 Fish Audio 进行语音合成。在设置中保存的 API Key 仅存于本机钥匙串。")
             }
             .onDisappear {
                 guard showSettingsAfterExit else { return }

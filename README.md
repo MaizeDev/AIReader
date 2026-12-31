@@ -22,6 +22,8 @@ xcodegen generate
 
 `./scripts/verify.sh` 会复用现有兼容模拟器（可用 `SIMULATOR_UDID` 指定）构建并运行单元测试。向模拟器批量导入本地样书可使用 `scripts/import_simulator_books.sh`（默认读取 `/Users/Shared/books`，支持 `AI_READER_BOOKS_DIR` 与 `SIMULATOR_UDID`）。
 
+本机调试可在**不共享**的 Xcode Scheme 的 Run → Arguments → Environment Variables 中设置 `AIREADER_FISH_API_KEY`。只在 Debug 启动且钥匙串明确缺项时使用，不自动保存；从桌面直接启动需先在设置中「保存并测试」。清除成功后本次安装不再回填。Scheme 会在 Mac 上明文存放该值，请勿共享、提交或让 Test / Profile 继承。Release 不读取这个变量。
+
 书籍和封面默认保存在设备本地的 Application Support/Books 目录，该目录已标记不参与 iCloud 备份。
 
 ## 开发文档

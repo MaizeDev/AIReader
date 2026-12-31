@@ -13,13 +13,16 @@ struct SpeechKeychain {
 
     private let update: (CFDictionary, CFDictionary) -> OSStatus
     private let add: (CFDictionary) -> OSStatus
+    private let defaults: UserDefaults
     private let remove: (CFDictionary) -> OSStatus
 
     init(
+        defaults: UserDefaults = .standard,
         update: @escaping (CFDictionary, CFDictionary) -> OSStatus = SecItemUpdate,
         add: @escaping (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) },
         remove: @escaping (CFDictionary) -> OSStatus = SecItemDelete
     ) {
+        self.defaults = defaults
         self.update = update
         self.add = add
         self.remove = remove
@@ -30,12 +33,30 @@ struct SpeechKeychain {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data,
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        return resolve(status: status, data: item as? Data)
+    }
+
+    static func resolve(
+        status: OSStatus, data: Data?,
+        environment: @autoclosure () -> [String: String] = ProcessInfo.processInfo.environment,
+        defaults: UserDefaults = .standard
+    ) -> String? {
+        #if DEBUG
+        // 只在确实缺项时使用本地测试配置，设备锁定或查询失败时不能切换凭据。
+        if status == errSecItemNotFound, !defaults.bool(forKey: disabledFlag),
+           let key = environment()["AIREADER_FISH_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !key.isEmpty { return key }
+        #endif
+        guard status == errSecSuccess, let data,
               let value = String(data: data, encoding: .utf8),
               !value.isEmpty else { return nil }
         return value
     }
+
+    #if DEBUG
+    private static let disabledFlag = "speech.debugDefaultDisabled"
+    #endif
 
     func save(_ value: String) -> Bool {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -53,6 +74,11 @@ struct SpeechKeychain {
 
     func delete() -> Bool {
         let status = remove(Self.query as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
+        guard status == errSecSuccess || status == errSecItemNotFound else { return false }
+        #if DEBUG
+        // 清除后即使再次从同一个 Scheme 启动，也不自动恢复测试 Key。
+        defaults.set(true, forKey: Self.disabledFlag)
+        #endif
+        return true
     }
 }
