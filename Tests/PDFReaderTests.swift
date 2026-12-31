@@ -131,10 +131,18 @@ final class PDFReaderTests: XCTestCase {
         XCTAssertTrue(pdf.write(to: url))
 
         let search = PDFSearch()
-        let matches = await search.matches(on: 0, query: "echo", url: url)
+        let page = await search.matches(on: 0, query: "echo", url: url, limit: 3)
+        XCTAssertFalse(page.hasMore)
+        let matches = page.matches
         XCTAssertEqual(matches.count, 3, "同一页多处匹配都应列出")
         XCTAssertEqual(matches.map(\.occurrence), [0, 1, 2])
         XCTAssertEqual(Set(matches.map(\.id)).count, 3, "每条匹配的 id 应唯一")
+        let limited = await search.matches(on: 0, query: "echo", url: url, limit: 2)
+        XCTAssertTrue(limited.hasMore)
+        XCTAssertEqual(limited.matches.map(\.range), matches.prefix(2).map(\.range))
+        for match in limited.matches {
+            XCTAssertEqual(pdf.page(at: match.page)?.selection(for: match.range)?.string, "echo")
+        }
     }
 
     func testFailedInkSavePreservesUnrelatedPendingBookChanges() throws {

@@ -634,3 +634,20 @@
 - `Tests/EPUBSpeechContentTests.swift` 新增 5 项，覆盖混排顺序、空白、逐单元正文、章节/段落锚点与分段对应、过滤、预取消、结尾取消及迭代错误。`Tests/SpeechPlaybackTests.swift` 新增 1 项，旧提取读到第二个元素时快速重启，验证仅新内容写缓存、按原断点播放且旧任务不再读取。仅用自造内容和离线替身，未使用私人书籍、真实密钥或联网合成。
 - `xcrun simctl list devices available` 无已启动设备，复用已有 iPhone Air。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 首次测试编译报主线程测试闭包跨隔离域错误，显式指定两处 `@Sendable` 后重跑，构建和全量测试通过。`xcrun xcresulttool get test-results summary`、`tests` 及 `get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_08-00-11-+0800.xcresult`：187 通过、0 失败、0 跳过，含提取 5、锚点 4、分段 10、播放 25、`SpeechTests` 34 项，无运行时、测试或构建警告。构建命令仍有通用模拟器占位设备缺少系统版本的工具提示。
 - 交接 **08 PDF 搜索**（未开始）：核查单页全部匹配后才截取剩余配额的路径；用自造密集匹配页验证提前停止、跨页配额、500 与 501 条边界及取消。保留既有基准和非本项改动，整轮收口前不推送。
+
+## 2026-12-31 · 08 PDF 文字层搜索
+
+- 起点 `8657571`，07 全量 187 项通过。原 `PDFSearch.matches` 先为单页全部命中构造摘要，`PDFSearchSheet.find` 再截取剩余配额，旧任务退出时还会无条件清除搜索中状态。修改前用 `UIGraphicsPDFRenderer` 自造单页 PDF（400 行，每行 250 个 x，PDFKit 提取 100,399 个 UTF-16 单元），剩余 500、1、0 条均生成 100,000 条结果；剩余 500 条三次中位数 0.182 秒、进程峰值 32,147,616 字节。
+- `PDFSearch` 按剩余条数构建匹配，遇到第一处超额命中即返回 `hasMore`，不为它生成摘要。恰好 500 条时按零配额继续查后页，跳过空页和无命中页，直到第 501 处或文档结束。保留原大小写与变音符号匹配、非重叠顺序、页内编号、UTF-16 范围及前 32 / 后 48 单元摘要与换行替换。`PDFPages` 仍用原页的 `selection(for:)` 跳转。页内每次查找前和返回前检查取消。主线程 `PDFSearchState` 在读页前后核对任务取消、查询词和轮次，旧任务不能覆盖新结果、截断提示或结束新查询的加载状态。
+- `xcrun --sdk iphonesimulator swiftc -swift-version 6 -O` 分别编译起点与最终搜索代码（不含 SwiftUI 视图）。`xcrun simctl spawn` 在同一 iPhone Air / iOS 27.2 模拟器交替启动新旧独立进程，各组各 3 次，分别取单调时钟耗时与返回时 `TASK_VM_INFO.ledger_phys_footprint_peak` 中位数。计时含打开同一份自造 PDF、提取文字、查找和生成结果，旧版还取前缀；不含文件生成、250 毫秒防抖、列表展示与跳转。各组新旧可见数量、溢出判断及页码、范围、编号、摘要字节的滚动校验值一致。探针、样本、`baseline.txt`、`compare.sh`、`final-results.txt` 留在本地忽略目录 `build/pdf-08.KXJoWU/`，原基准不变。
+
+| 剩余配额 | 构造条数（旧 → 新） | 耗时（秒，旧 → 新） | 进程峰值（字节，旧 → 新） |
+| ---: | ---: | ---: | ---: |
+| 500 | 100,000 → 500 | 0.17652 → 0.06728 | 32,114,824 → 30,312,584 |
+| 1 | 100,000 → 1 | 0.17644 → 0.06642 | 32,131,208 → 30,296,200 |
+| 0 | 100,000 → 0 | 0.17603 → 0.06600 | 32,114,824 → 30,296,200 |
+
+- `Tests/PDFSearchTests.swift` 新增 9 项，覆盖密集页提前停止、单页和跨页 500 / 501、尾随无匹配页、零配额、清空、Unicode 和摘要、页内及发布前取消、加载期间旧任务退出和 A → B → A 晚返回。`Tests/PDFReaderTests.swift` 扩展同页真实 PDFKit 范围及选区验证。仅用自造内容，未使用私人书籍、真实密钥或联网合成。
+- `xcrun simctl list devices available` 确认并复用已启动的 iPhone Air。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 首轮构建和 195 项通过，补齐加载状态竞态用例并调整查询词处理后重跑。`xcrun xcresulttool get test-results summary`、`tests` 和 `get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_08-18-47-+0800.xcresult`：构建及全量 196 项通过、0 失败、0 跳过，含 PDFSearchTests 9 项、PDFReaderTests 15 项，结果包无运行时、测试或构建警告。构建命令仍有通用模拟器占位设备缺少系统版本的工具提示。
+- 仍要等待正在执行的 PDFKit 打开、整页文字提取或单次 NSString 查找返回。峰值包含进程自身及 PDFKit，不是 App 内存、泄漏或真机证据。未端到端操作搜索界面或实测真机。
+- 交接 **09 阅读器模拟器内存实测**（未开始）：同设备用自造样本重复开关阅读器、翻页、搜索和返回，采样内存并核查持有链。保留既有基准和非本项改动，整轮收口前不推送。
