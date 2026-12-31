@@ -225,6 +225,17 @@ final class SpeechPlaybackTests: XCTestCase {
         XCTAssertEqual(progress?.segment, 0)
     }
 
+    func testPlaybackButtonResumesExistingPlayerWithoutPromptOrKeyRead() async throws {
+        let player = try await start()
+        audio.key = nil
+        XCTAssertNil(reader.request())
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertNil(reader.request())
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(player.plays, 2)
+        XCTAssertEqual(audio.keyReads, 1)
+    }
+
     func testPausedPageTurnWaitsForResumeAndIgnoresPreviousPlayer() async throws {
         let old = try await start()
         try await waitUntil { audio.requests.count == 2 }
@@ -239,7 +250,7 @@ final class SpeechPlaybackTests: XCTestCase {
         XCTAssertEqual(audio.requests, ["甲。", "乙。"])
         XCTAssertEqual(progress, .init(segment: 0, location: 0))
 
-        reader.resume()
+        XCTAssertNil(reader.request())
         try await waitUntil { reader.isPlaying }
         XCTAssertEqual(audio.requests, ["甲。", "乙。", "丙。"])
         XCTAssertEqual(audio.players.map(\.plays), [1, 1])

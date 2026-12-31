@@ -282,8 +282,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     private func loadCurrentSegment() {
-        guard let key = continuationKey() else { return }
         let index = currentSegment
+        guard segments.indices.contains(index), let key = continuationKey() else { return }
         state = .loading
         loadTask = Task { [weak self] in
             await self?.playSegment(index, apiKey: key)
