@@ -4,6 +4,12 @@ import XCTest
 
 @testable import AIReader
 
+extension SpeechSource {
+    static func fixture(_ id: UUID, format: BookFormat = .txt, page: Int? = nil) -> SpeechSource {
+        SpeechSource(book: Book(id: id, title: "测试书", format: format, storedFileName: "sample"), pageIndex: page)
+    }
+}
+
 final class SpeechTests: XCTestCase {
     @MainActor
     func testProgressSaveLoadAndClear() {
@@ -276,7 +282,7 @@ final class SpeechTests: XCTestCase {
     @MainActor
     func testStartWithBlankTextFailsFast() {
         let speech = SpeechReader(loadKey: { XCTFail("空正文无需再次读取 Key"); return nil })
-        speech.startAfterConsent(.resumeProgress, text: " \n\t ", bookId: UUID())
+        speech.startAfterConsent(.resumeProgress, text: " \n\t ", source: .fixture(UUID()))
         XCTAssertEqual(speech.state, .failed("没有可朗读的内容。"))
         XCTAssertFalse(speech.isActive)
     }
@@ -302,7 +308,7 @@ final class SpeechTests: XCTestCase {
         let speech = SpeechReader(loadKey: { "sk-test" })
         var prompt: SpeechReader.Prompt?
         let dialogs = SpeechStartDialogs(
-            speech: speech, prompt: Binding(get: { prompt }, set: { prompt = $0 }), scope: "书籍文字"
+            speech: speech, prompt: Binding(get: { prompt }, set: { prompt = $0 }), source: .fixture(id)
         ) { _ in
             XCTFail("取消不得准备或发送正文")
         }
@@ -370,11 +376,11 @@ final class SpeechTests: XCTestCase {
         let speech = SpeechReader(loadKey: { key })
         XCTAssertEqual(speech.request(.restart), .confirm(.restart))
         key = nil
-        speech.startAfterConsent(.restart, text: "模拟正文", bookId: id)
+        speech.startAfterConsent(.restart, text: "模拟正文", source: .fixture(id))
         XCTAssertEqual(speech.state, .failed(FishAudioError.missingKey.localizedDescription))
         XCTAssertEqual(SpeechProgress.load(for: id), .init(segment: 1, location: 6))
         key = "sk-test"
-        speech.startAfterConsent(.restart, text: "", bookId: id)
+        speech.startAfterConsent(.restart, text: "", source: .fixture(id))
         XCTAssertEqual(speech.state, .failed("没有可朗读的内容。"))
         XCTAssertEqual(SpeechProgress.load(for: id), .init(segment: 1, location: 6))
     }
@@ -396,7 +402,7 @@ final class SpeechTests: XCTestCase {
             let speech = SpeechReader(client: FishAudioClient(session: session), loadKey: { "sk-test" })
             defer { speech.stop() }
             guard case .confirm(let confirmed) = speech.request(mode) else { return XCTFail("应先要求确认") }
-            speech.startAfterConsent(confirmed, text: "本页首段。\n本页次段。", bookId: id)
+            speech.startAfterConsent(confirmed, text: "本页首段。\n本页次段。", source: .fixture(id))
             await fulfillment(of: [sent], timeout: 5)
             XCTAssertEqual(speech.currentSegment, mode == .restart ? 0 : 1)
             XCTAssertEqual(SpeechProgress.load(for: id)?.segment, mode == .restart ? nil : 1)
@@ -404,12 +410,12 @@ final class SpeechTests: XCTestCase {
     }
 
     @MainActor
-    func testEPUBExitBeforeExtractionStarts() async {
-        let speech = SpeechReader(loadKey: { XCTFail("退出后不应读取 Key"); return nil })
-        let task = speech.startEPUBAfterConsent(.resumeProgress, bookId: UUID()) {
-            XCTFail("退出后不应开始提取")
+    func testEPUBStopBeforeExtractionStarts() async {
+        let speech = SpeechReader(loadKey: { XCTFail("停止后不应读取 Key"); return nil })
+        let task = speech.startEPUBAfterConsent(.resumeProgress, source: .fixture(UUID(), format: .epub)) {
+            XCTFail("停止后不应开始提取")
             return nil
-        } onContent: { _ in XCTFail("退出后不应更新缓存") }
+        } onContent: { _ in XCTFail("停止后不应更新缓存") }
         XCTAssertEqual(speech.state, .loading)
         speech.stop()
         await task.value
@@ -417,21 +423,21 @@ final class SpeechTests: XCTestCase {
     }
 
     @MainActor
-    func testEPUBStopAndExitDiscardLateRestart() async {
+    func testEPUBGlobalAndMenuStopDiscardLateRestart() async {
         let id = UUID()
         defer { SpeechProgress.clear(for: id) }
         SpeechProgress.save(for: id, segment: 1, location: 6)
         for useMainButton in [true, false] {
             let speech = SpeechReader(loadKey: { XCTFail("旧任务不应复查 Key 或合成"); return nil })
             let delayed = DelayedEPUBExtraction()
-            let task = speech.startEPUBAfterConsent(.restart, bookId: id, extract: delayed.extract) { _ in
+            let task = speech.startEPUBAfterConsent(.restart, source: .fixture(id, format: .epub), extract: delayed.extract) { _ in
                 XCTFail("停止后不应更新正文或锚点")
             }
             await fulfillment(of: [delayed.started], timeout: 5)
             if useMainButton {
                 XCTAssertNil(speech.request())
             } else {
-                speech.stop() // 退出阅读器和菜单停止的共用路径
+                speech.stop() // 全局停止和菜单停止的共用路径
             }
             delayed.finish("旧正文。")
             await task.value
@@ -446,14 +452,14 @@ final class SpeechTests: XCTestCase {
         var keyReads = 0
         let speech = SpeechReader(loadKey: { keyReads += 1; return keyReads == 1 ? "sk-test" : nil })
         let first = DelayedEPUBExtraction()
-        let old = speech.startEPUBAfterConsent(.resumeProgress, bookId: id, extract: first.extract) { _ in
+        let old = speech.startEPUBAfterConsent(.resumeProgress, source: .fixture(id, format: .epub), extract: first.extract) { _ in
             XCTFail("旧请求不应更新缓存")
         }
         await fulfillment(of: [first.started], timeout: 5)
         XCTAssertEqual(speech.request(.restart), .confirm(.restart))
         XCTAssertFalse(old.isCancelled, "弹出确认框不应中止原请求")
         let second = DelayedEPUBExtraction()
-        let restart = speech.startEPUBAfterConsent(.restart, bookId: id, extract: second.extract) { _ in
+        let restart = speech.startEPUBAfterConsent(.restart, source: .fixture(id, format: .epub), extract: second.extract) { _ in
             XCTFail("已停止的重读不应更新缓存")
         }
         await fulfillment(of: [second.started], timeout: 5)
@@ -485,14 +491,14 @@ final class SpeechTests: XCTestCase {
         let speech = SpeechReader(client: FishAudioClient(session: session), loadKey: { keyReads += 1; return "sk-test" })
         defer { speech.stop() }
         let first = DelayedEPUBExtraction()
-        let old = speech.startEPUBAfterConsent(.restart, bookId: id, extract: first.extract) { _ in
+        let old = speech.startEPUBAfterConsent(.restart, source: .fixture(id, format: .epub), extract: first.extract) { _ in
             XCTFail("旧结果覆盖了新缓存")
         }
         await fulfillment(of: [first.started], timeout: 5)
         XCTAssertNil(speech.request())
         XCTAssertEqual(speech.request(), .confirm(.resumeProgress))
         var cached: String?
-        let current = speech.startEPUBAfterConsent(.resumeProgress, bookId: id) {
+        let current = speech.startEPUBAfterConsent(.resumeProgress, source: .fixture(id, format: .epub)) {
             EPUBSpeechContent(text: "新书首段。\n新书次段。", anchors: [])
         } onContent: { cached = $0.text }
         await current.value
@@ -517,7 +523,7 @@ final class SpeechTests: XCTestCase {
         }
         let speech = SpeechReader(client: FishAudioClient(session: session), loadKey: { "sk-test" })
         defer { speech.stop() }
-        let failed = speech.startEPUBAfterConsent(.restart, bookId: id, extract: { nil }) { _ in
+        let failed = speech.startEPUBAfterConsent(.restart, source: .fixture(id, format: .epub), extract: { nil }) { _ in
             XCTFail("提取失败不能缓存正文")
         }
         await failed.value
@@ -525,7 +531,7 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(speech.request(), .confirm(.resumeProgress))
         XCTAssertEqual(speech.request(.restart), .confirm(.restart))
         XCTAssertEqual(SpeechProgress.load(for: id)?.segment, 1)
-        let retry = speech.startEPUBAfterConsent(.restart, bookId: id) {
+        let retry = speech.startEPUBAfterConsent(.restart, source: .fixture(id, format: .epub)) {
             EPUBSpeechContent(text: "重读首段。\n重读次段。", anchors: [])
         } onContent: { _ in }
         await retry.value

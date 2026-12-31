@@ -8,6 +8,16 @@ struct EPUBTOCEntry: Identifiable {
     let link: ReadiumShared.Link
     let depth: Int
 
+    /// 没有精确章节定位时只使用指向整份资源的标题，不猜测同页的子节。
+    static func chapterTitles(_ entries: [EPUBTOCEntry]) -> [String: String] {
+        var titles: [String: String] = [:]
+        for entry in entries {
+            let href = entry.link.url()
+            if href.fragment == nil, titles[href.string] == nil { titles[href.string] = entry.title }
+        }
+        return titles
+    }
+
     /// 将 Readium 的嵌套目录展平成带层级的列表；限制深度避免异常数据无限递归。
     static func flatten(_ links: [ReadiumShared.Link], depth: Int = 0, counter: inout Int) -> [EPUBTOCEntry] {
         guard depth < 32 else { return [] }

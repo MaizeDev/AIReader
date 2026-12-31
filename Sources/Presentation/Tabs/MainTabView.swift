@@ -4,6 +4,8 @@ import SwiftUI
 /// App 的基础框架。书架负责书籍列表和导入，其余 Tab 先保留独立入口。
 struct MainTabView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(SpeechReader.self) private var speech
+    @AppStorage("speech.rate") private var speechRate = 1.0
     @State private var router = AppRouter.shared
     @State private var didCheckSimulatorImport = false
 
@@ -17,6 +19,7 @@ struct MainTabView: View {
         }
         .tint(Palette.tabHighlight)
         .tabBarMinimizeBehavior(.onScrollDown)
+        .onChange(of: speechRate, initial: true) { speech.updateRate(Float(speechRate)) }
         .task { await importSimulatorBooksIfRequested() }
     }
 
@@ -81,6 +84,7 @@ struct MainTabView: View {
 #if DEBUG
 #Preview {
     MainTabView()
+        .environment(SpeechReader())
         .modelContainer(PreviewLibrary.makeContainer())
 }
 #endif

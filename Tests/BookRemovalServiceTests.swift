@@ -61,6 +61,24 @@ final class BookRemovalServiceTests: XCTestCase {
         XCTAssertEqual(try fixture.storedIDs(), [kept.id])
     }
 
+    func testPlaybackStopsOnlyAfterSuccessfulRemovalOfCurrentBook() throws {
+        let a = Book(title: "甲", format: .epub, storedFileName: "local.epub")
+        let b = Book(title: "乙", format: .txt, storedFileName: text)
+        let fixture = try Fixture([a, b])
+        let reader = SpeechReader(loadKey: { XCTFail("已取消的提取不应读取凭据"); return nil })
+        defer { reader.stop() }
+        let task = reader.startEPUBAfterConsent(.resumeProgress, source: SpeechSource(book: a), extract: { nil })
+        var service = fixture.service
+        service.onRemoved = reader.stopIfRemoved
+        let id = a.id
+        XCTAssertThrowsError(try service.remove([id], in: fixture.context) { _ in throw CocoaError(.fileWriteUnknown) })
+        _ = try service.remove([b.id], in: fixture.context)
+        XCTAssertFalse(task.isCancelled)
+        _ = try service.remove([id], in: fixture.context)
+        XCTAssertTrue(task.isCancelled)
+        XCTAssertNil(reader.source)
+    }
+
     func testBatchRemovesSharedCopiesOnceWhenLastReferencesAreGone() throws {
         let a = Book(title: "甲", format: .pdf, storedFileName: pdf, coverFileName: cover)
         let b = Book(title: "乙", format: .pdf, storedFileName: pdf, coverFileName: cover)

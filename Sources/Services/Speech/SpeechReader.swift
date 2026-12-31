@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import ReadiumShared
 import UIKit
 import Observation
 
@@ -67,7 +68,9 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private let client: any SpeechSynthesizing
     @ObservationIgnored private let loadKey: () -> String?
-    @ObservationIgnored private var bookId: UUID?
+    private(set) var source: SpeechSource?
+    private(set) var epubAnchors: [EPUBSpeechAnchor] = []
+    @ObservationIgnored private var pauseWhenReady = false
     @ObservationIgnored private let makePlayer: @MainActor (Data) throws -> AVAudioPlayer
     @ObservationIgnored private let session: SpeechAudioSession
     @ObservationIgnored private var sessionID: UUID?
@@ -107,15 +110,18 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
-            guard state == .playing || (state == .loading && !segments.isEmpty) else { return }
+            guard state == .playing || state == .loading, !pauseWhenReady else { return }
             pause()
             pausedByInterruption = true
         case .ended:
             let options = (notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
                 .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
-            guard state == .paused, pausedByInterruption else { return }
+            guard pausedByInterruption else { return }
             pausedByInterruption = false
-            if options.contains(.shouldResume) { resume() }
+            if options.contains(.shouldResume) {
+                pauseWhenReady = false
+                resume()
+            }
         @unknown default:
             break
         }
@@ -127,7 +133,6 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
         guard reason == .oldDeviceUnavailable else { return }
         Task { @MainActor [weak self] in
-            self?.pausedByInterruption = false
             self?.pause()
         }
     }
@@ -141,10 +146,39 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     var isPlaying: Bool { state == .playing }
 
+    func state(for target: SpeechSource) -> State {
+        source?.matches(target) == true ? state : .idle
+    }
+
+    func location(for target: SpeechSource) -> Int? {
+        guard source?.matches(target) == true, isActive, totalSegments > 0 else { return nil }
+        return currentLocation
+    }
+
+    var currentAnchor: EPUBSpeechAnchor? {
+        guard totalSegments > 0 else { return nil }
+        return EPUBSpeechAnchor.at(currentLocation, in: epubAnchors)
+    }
+
+    var positionLabel: String {
+        if let page = source?.pageIndex { return "第 \(page + 1) 页" }
+        if let locator = currentAnchor?.locator {
+            if let title = locator.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { return title }
+            if let title = source?.chapterTitles[locator.href.removingFragment().string] { return title }
+        }
+        if totalSegments > 0 { return "第 \(currentSegment + 1) 段，共 \(totalSegments) 段" }
+        return source?.format.displayName ?? ""
+    }
+
+    func stopIfRemoved(_ bookID: UUID) {
+        if source?.bookID == bookID { stop() }
+    }
+
     /// 主按钮只直接控制已有会话；新会话（包括失败重试和重读）必须等用户确认。
-    func request(_ mode: StartMode = .resumeProgress) -> Prompt? {
+    func request(_ mode: StartMode = .resumeProgress, for target: SpeechSource? = nil) -> Prompt? {
+        let targetState = target.map { state(for: $0) } ?? state
         if mode == .resumeProgress {
-            switch state {
+            switch targetState {
             case .playing:
                 pause()
                 return nil
@@ -162,14 +196,16 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         return .confirm(mode)
     }
 
-    /// 确认时同步登记提取任务，让停止、退出和下一次确认都能立即取消它。
+    /// 确认时同步登记提取任务，让全局停止、移除书籍和下一次确认都能立即取消它。
     @discardableResult
     func startEPUBAfterConsent(
-        _ mode: StartMode, bookId: UUID,
+        _ mode: StartMode, source: SpeechSource, voice: String? = nil,
         extract: @escaping @MainActor () async -> EPUBSpeechContent?,
-        onContent: @escaping @MainActor (EPUBSpeechContent) -> Void
+        onContent: @escaping @MainActor (EPUBSpeechContent) -> Void = { _ in }
     ) -> Task<Void, Never> {
         stop()
+        self.source = source
+        if let voice { self.voice = voice }
         state = .loading
         let task = Task { [weak self] in
             guard !Task.isCancelled else { return }
@@ -177,19 +213,24 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             // 提取器可能忽略取消。检查后到交接分段任务之间不再挂起，也不让旧任务清理新句柄。
             guard let self, !Task.isCancelled else { return }
             self.loadTask = nil
-            self.startPrepared(mode, text: content?.text ?? "", bookId: bookId)
-            if let content, self.state == .loading { onContent(content) }
+            self.startPrepared(mode, text: content?.text ?? "", source: source)
+            if let content, self.state == .loading {
+                self.epubAnchors = content.anchors
+                onContent(content)
+            }
         }
         loadTask = task
         return task
     }
 
-    func startAfterConsent(_ mode: StartMode, text: String, bookId: UUID) {
+    func startAfterConsent(_ mode: StartMode, text: String, source: SpeechSource, voice: String? = nil) {
         stop()
-        startPrepared(mode, text: text, bookId: bookId)
+        self.source = source
+        if let voice { self.voice = voice }
+        startPrepared(mode, text: text, source: source)
     }
 
-    private func startPrepared(_ mode: StartMode, text: String, bookId: UUID) {
+    private func startPrepared(_ mode: StartMode, text: String, source: SpeechSource) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             state = .failed("没有可朗读的内容。")
@@ -200,8 +241,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             return
         }
         // 仅明确确认重读且正文、Key 均有效时，才主动重置旧断点。
-        if mode == .restart { SpeechProgress.clear(for: bookId) }
-        self.bookId = bookId
+        if mode == .restart { SpeechProgress.clear(for: source.bookID) }
         state = .loading
 
         // 长文本的全文分段在后台执行，避免阻塞主线程；完成后回主线程配置断点与开始播放。
@@ -214,7 +254,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
                 guard let self, !Task.isCancelled else { return }
                 self.segments = segments
                 self.totalSegments = segments.count
-                let saved = SpeechProgress.load(for: bookId)
+                // 旧 PDF 断点没有页码，不能将其套用到另一页。TXT/EPUB 旧断点仍有效。
+                let saved = SpeechProgress.load(for: source.bookID).flatMap { $0.pageIndex == source.pageIndex ? $0 : nil }
                 // 首段变短会改变旧段号；按原文位置找回包含断点的分段。
                 let startIndex = saved.flatMap { self.segmentIndex(containing: $0.location) } ?? 0
                 self.currentSegment = startIndex
@@ -225,21 +266,27 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     func pause() {
+        pausedByInterruption = false
+        guard let player else {
+            // 合成等待中断开耳机或来电：保留在途音频，准备好后不自动外放。
+            if state == .loading {
+                pauseWhenReady = true
+                UIApplication.shared.isIdleTimerDisabled = false
+                releaseSession()
+            }
+            return
+        }
         if state == .loading {
-            // 分段就绪后，即使还在等待合成也可以暂停。保留目标段和已有播放器，不写未播断点。
-            guard !segments.isEmpty else { return }
-            synthesisTask?.cancel()
-            synthesisTask = nil
+            // 已创建播放器但激活尚未返回。取消后保留播放器供恢复，不写未播断点。
             loadTask?.cancel()
             loadTask = nil
             releaseSession()
         } else {
-            guard state == .playing, let player else { return }
+            guard state == .playing else { return }
             player.pause()
-            if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
+            saveProgress(segment: currentSegment, location: currentLocation)
             sessionReady = false
         }
-        pausedByInterruption = false
         UIApplication.shared.isIdleTimerDisabled = false
         state = .paused
     }
@@ -269,10 +316,19 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     func stop() {
         releasePlayback()
+        source = nil
         state = .idle
         currentSegment = 0
         totalSegments = 0
         currentLocation = 0
+    }
+
+    /// 只接受同一本书的手动翻页，暂停或中断时不因导航回调自动出声。
+    func pageTurn(to offset: Int, for target: SpeechSource) {
+        guard location(for: target) != nil, !pauseWhenReady, !pausedByInterruption else { return }
+        // TXT 仅上报主动翻页。EPUB 还会上报导航器校正，不让它覆盖暂停位置。
+        guard state != .paused || target.format == .txt else { return }
+        jump(toOffset: offset)
     }
 
     /// 用户手动翻页时，跳到新页对应的分段继续朗读。
@@ -321,6 +377,11 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         return best
     }
 
+    private func saveProgress(segment: Int, location: Int) {
+        guard let source else { return }
+        SpeechProgress.save(for: source.bookID, segment: segment, location: location, pageIndex: source.pageIndex)
+    }
+
     private func continuationKey() -> String? {
         guard let key = loadKey(), !key.isEmpty else {
             fail("暂时无法读取 Fish Audio API Key，请稍后重试或前往「设置」检查。")
@@ -344,7 +405,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     private func releasePlayback() {
         cancelSegment()
         segments = []
-        bookId = nil
+        epubAnchors = []
+        pauseWhenReady = false
         pausedByInterruption = false
         UIApplication.shared.isIdleTimerDisabled = false
         releaseSession()
@@ -428,6 +490,11 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     /// 首播成功后才预取；恢复已有播放器无需再读取 Key。
     private func play(_ next: AVAudioPlayer, apiKey: String?) async {
         guard !Task.isCancelled else { return }
+        if pauseWhenReady {
+            pauseWhenReady = false
+            state = .paused
+            return
+        }
         if !sessionReady {
             // 在挂起前登记归属，stop() 不必等待激活结果即可排队释放。
             let owner = sessionID ?? UUID()
@@ -449,7 +516,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         }
         UIApplication.shared.isIdleTimerDisabled = true
         state = .playing
-        if let bookId { SpeechProgress.save(for: bookId, segment: currentSegment, location: currentLocation) }
+        saveProgress(segment: currentSegment, location: currentLocation)
         if let apiKey { prefetch(after: currentSegment, apiKey: apiKey) }
     }
 
@@ -472,14 +539,12 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             guard self.state == .playing else { return }
             let next = self.currentSegment + 1
             guard next < self.segments.count else {
-                if let bookId { SpeechProgress.clear(for: bookId) }
+                if let source { SpeechProgress.clear(for: source.bookID) }
                 self.stop()
                 return
             }
             // 本段确已播完。即使下一段暂时无法合成，也应从未读段开始续读。
-            if let bookId {
-                SpeechProgress.save(for: bookId, segment: next, location: self.segments[next].location)
-            }
+            self.saveProgress(segment: next, location: self.segments[next].location)
             guard let key = self.continuationKey() else { return }
             let prepared = self.prefetch.flatMap { entry in
                 entry.index == next && entry.voice == self.voice ? entry.task : nil

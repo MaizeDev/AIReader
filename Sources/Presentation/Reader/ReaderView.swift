@@ -20,17 +20,17 @@ struct ReaderView: View {
     @State private var content: Content = .loading
     @State private var showsTools = true
     @State private var position: ReaderPosition?
-    @State private var speech = SpeechReader()
+    @Environment(SpeechReader.self) private var speech
+    private var speechSource: SpeechSource { SpeechSource(book: book) }
+    private var speechLocation: Int? { speech.location(for: speechSource) }
     @State private var speechText = ""
     @State private var speechPrompt: SpeechReader.Prompt?
-    @State private var epubAnchors: [EPUBSpeechAnchor] = []
     @State private var lastEPUBAnchorOffset: Int?
     @State private var epubFollowTask: Task<Void, Never>?
     @State private var isProgrammaticEPUBTurn = false
     @State private var epubFollowGeneration = 0
     @State private var epubContents: [EPUBTOCEntry] = []
     @State private var showsEPUBContents = false
-    @AppStorage("speech.rate") private var speechRate = 1.0
     @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
     private enum Content {
@@ -50,25 +50,26 @@ struct ReaderView: View {
         .background(SwiftUI.Color(uiColor: .systemBackground).ignoresSafeArea())
         .toolbarVisibility(.hidden, for: .navigationBar, .tabBar)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsTools)
-        .accessibilityAction(.escape) { leaveReader() }
+        .accessibilityAction(.escape) { dismiss() }
         .task { await open() }
         .onDisappear {
             epubFollowTask?.cancel()
             epubFollowTask = nil
-            speech.stop()
         }
         .onChange(of: voiceOver) {
             if voiceOver { showsTools = true }
         }
-        .onChange(of: speechRate) { speech.updateRate(Float(speechRate)) }
-        .onChange(of: speechVoice) { speech.voice = speechVoice }
-        .onChange(of: speech.currentLocation) { _, location in
-            followEPUBIfNeeded(location)
+        .onChange(of: speechLocation) {
+            guard speechLocation != nil else {
+                epubFollowTask?.cancel()
+                lastEPUBAnchorOffset = nil
+                return
+            }
+            followEPUBIfNeeded()
         }
         .overlay(alignment: .bottomTrailing) {
             if speechAvailable {
                 speechButton
-                    // 限制在右侧，避免长段号遮住中间进度和左侧字号按钮。
                     .containerRelativeFrame(.horizontal, count: 3, span: 1, spacing: 0, alignment: .trailing)
                     .padding(Spacing.md)
             }
@@ -140,11 +141,10 @@ struct ReaderView: View {
                 onTap: toggleTools,
                 onPosition: updatePosition,
                 onPageTurn: { offset in
-                    guard speech.isActive else { return }
-                    speech.jump(toOffset: offset)
+                    speech.pageTurn(to: offset, for: speechSource)
                 },
-                speechLocation: speech.isPlaying ? speech.currentLocation : nil,
-                initialOffset: ReadingProgress.load(for: book.id)?.offset,
+                speechLocation: speechLocation,
+                initialOffset: speechLocation ?? ReadingProgress.load(for: book.id)?.offset,
                 onOffsetChange: { offset in
                     ReadingProgress.save(ReadingProgress.Record(offset: offset), for: book.id)
                 }
@@ -172,7 +172,7 @@ struct ReaderView: View {
                 GlassEffectContainer {
                     HStack {
                         if isTop {
-                            Button("返回书架", systemImage: "chevron.backward") { leaveReader() }
+                            Button("返回书架", systemImage: "chevron.backward") { dismiss() }
                         } else {
                             // 字号控件放左侧，避开右下角的朗读悬浮按钮。
                             Button("缩小字号", systemImage: "textformat.size.smaller") {
@@ -229,7 +229,9 @@ struct ReaderView: View {
                 try Task.checkCancellation()
                 let publication = opened.publication
                 guard !publication.readingOrder.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-                let start = opened.restoredLocator ?? service.initialLocation(in: publication)
+                let anchor = speechLocation == nil ? nil : speech.currentAnchor
+                lastEPUBAnchorOffset = anchor?.offset
+                let start = anchor?.locator ?? opened.restoredLocator ?? service.initialLocation(in: publication)
                 loaded = .epub(try EPUBNavigatorViewController(
                     publication: publication, initialLocation: start,
                     config: .init(preferences: preferences, preloadPreviousPositionCount: 1, preloadNextPositionCount: 2)
@@ -253,17 +255,16 @@ struct ReaderView: View {
 
     private var speechButton: some View {
         Button {
-            speechPrompt = speech.request()
+            speechPrompt = speech.request(for: speechSource)
         } label: {
             HStack(spacing: Spacing.xs) {
                 Image(systemName: speechIcon)
-                    .font(.title3.weight(.medium))
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                if speech.totalSegments > 1, speech.isActive {
+                    .font(.title3.weight(.medium))
+                if speech.totalSegments > 1, speechLocation != nil {
                     Text("\(speech.currentSegment + 1)/\(speech.totalSegments)")
                         .font(.caption.monospacedDigit().weight(.medium))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.4)
+                        .lineLimit(2).minimumScaleFactor(0.4)
                 }
             }
             .padding(.horizontal, Spacing.xs)
@@ -271,22 +272,24 @@ struct ReaderView: View {
             .glassEffect(.regular.interactive(), in: .capsule)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(speech.actionLabel(forPage: false))
-        .accessibilityValue(speech.accessibilityStatus)
-        .accessibilityHint(speech.isActive ? "" : "使用 Fish Audio 朗读本书")
+        .accessibilityLabel(speechLabel)
+        .accessibilityValue(speech.totalSegments > 1 && speechLocation != nil ? "第 \(speech.currentSegment + 1) 段，共 \(speech.totalSegments) 段" : "")
+        .accessibilityHint("使用 Fish Audio 朗读本书")
         .contextMenu {
             Button("从头重读", systemImage: "backward.end.fill") {
-                speechPrompt = speech.request(.restart)
+                speechPrompt = speech.request(.restart, for: speechSource)
             }
-            Button("停止朗读", systemImage: "stop.fill") {
-                speech.stop()
+            if speech.source?.matches(speechSource) == true {
+                Button("停止朗读", systemImage: "stop.fill") {
+                    if speech.source?.matches(speechSource) == true { speech.stop() }
+                }
             }
         }
-        .modifier(SpeechStartDialogs(speech: speech, prompt: $speechPrompt, scope: "书籍文字", onConfirm: beginSpeech))
+        .modifier(SpeechStartDialogs(speech: speech, prompt: $speechPrompt, source: speechSource, onConfirm: beginSpeech))
     }
 
     private var speechIcon: String {
-        switch speech.state {
+        switch speech.state(for: speechSource) {
         case .playing: "speaker.wave.2.fill"
         case .loading: "hourglass"
         case .paused: "speaker.slash"
@@ -294,37 +297,33 @@ struct ReaderView: View {
         }
     }
 
-    private func leaveReader() {
-        // 主动返回时不等退出动画结束；其他离开路径仍由 onDisappear 兜底。
-        if speech.state == .loading { speech.stop() }
-        dismiss()
+    private var speechLabel: String {
+        switch speech.state(for: speechSource) {
+        case .playing: "暂停朗读"
+        case .loading: "停止朗读"
+        case .paused: "继续朗读"
+        case .idle: "朗读本书"
+        case .failed: "朗读失败"
+        }
     }
 
     private func beginSpeech(_ mode: SpeechReader.StartMode) {
-        speech.updateRate(Float(speechRate))
-        speech.voice = speechVoice
-        guard let url = try? BookStorage.fileURL(named: book.storedFileName) else {
-            speech.stop()
-            speech.state = .failed("找不到本机书籍文件。")
-            return
-        }
-        if mode == .restart { lastEPUBAnchorOffset = nil }
-        if book.format == .epub, speechText.isEmpty {
-            speech.startEPUBAfterConsent(mode, bookId: book.id) {
-                await ReadiumPublicationService().extractSpeechContent(at: url)
-            } onContent: { [text = $speechText, anchors = $epubAnchors] content in
-                text.wrappedValue = content.text
-                anchors.wrappedValue = content.anchors
-            }
+        if book.format == .epub {
+            // 异步任务只捕获文件地址；退出阅读页不取消已经授权的提取。
+            let url = try? BookStorage.fileURL(named: book.storedFileName)
+            let source = SpeechSource(book: book, chapterTitles: EPUBTOCEntry.chapterTitles(epubContents))
+            speech.startEPUBAfterConsent(mode, source: source, voice: speechVoice, extract: {
+                guard let url else { return nil }
+                return await ReadiumPublicationService().extractSpeechContent(at: url)
+            })
         } else {
-            speech.startAfterConsent(mode, text: speechText, bookId: book.id)
+            speech.startAfterConsent(mode, text: speechText, source: speechSource, voice: speechVoice)
         }
     }
 
     /// EPUB 朗读时跟随当前分段位置跳转到对应章节。
-    private func followEPUBIfNeeded(_ location: Int) {
-        guard speech.isActive, book.format == .epub, !epubAnchors.isEmpty else { return }
-        guard let anchor = anchor(at: location) else { return }
+    private func followEPUBIfNeeded() {
+        guard book.format == .epub, let anchor = speech.currentAnchor else { return }
         guard anchor.offset != lastEPUBAnchorOffset else { return }
         lastEPUBAnchorOffset = anchor.offset
         if case .epub(let navigator) = content {
@@ -343,29 +342,13 @@ struct ReaderView: View {
 
     /// 用户手动翻页（或目录跳转）后，朗读跳到新位置对应的文本继续。
     private func handleEPUBLocationChange(_ locator: Locator) {
-        guard speech.isActive, book.format == .epub, !epubAnchors.isEmpty else { return }
+        guard speechLocation != nil, book.format == .epub else { return }
         guard !isProgrammaticEPUBTurn else { return }
-        guard let anchor = EPUBSpeechAnchor.nearest(to: locator, in: epubAnchors) else { return }
+        guard let anchor = EPUBSpeechAnchor.nearest(to: locator, in: speech.epubAnchors) else { return }
         // 程序自身跳转到达的目标锚点不触发朗读跳转，避免与 go(to:) 形成回环。
         guard anchor.offset != lastEPUBAnchorOffset else { return }
         lastEPUBAnchorOffset = anchor.offset
-        speech.jump(toOffset: anchor.offset)
-    }
-
-    private func anchor(at offset: Int) -> EPUBSpeechAnchor? {
-        var low = 0
-        var high = epubAnchors.count - 1
-        var best: EPUBSpeechAnchor?
-        while low <= high {
-            let mid = (low + high) / 2
-            if epubAnchors[mid].offset <= offset {
-                best = epubAnchors[mid]
-                low = mid + 1
-            } else {
-                high = mid - 1
-            }
-        }
-        return best
+        speech.pageTurn(to: anchor.offset, for: speechSource)
     }
 }
 

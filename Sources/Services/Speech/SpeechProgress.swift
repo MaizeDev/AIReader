@@ -6,6 +6,7 @@ enum SpeechProgress {
     struct Record: Codable, Equatable {
         var segment: Int
         var location: Int
+        var pageIndex: Int? = nil
     }
 
     private static func key(for bookId: UUID) -> String {
@@ -23,9 +24,9 @@ enum SpeechProgress {
     }
 
     /// 保存当前朗读进度。相同书籍、相同段落与位置不重复写入 UserDefaults。
-    static func save(for bookId: UUID, segment: Int, location: Int) {
+    static func save(for bookId: UUID, segment: Int, location: Int, pageIndex: Int? = nil) {
         let storageKey = key(for: bookId)
-        let record = Record(segment: segment, location: location)
+        let record = Record(segment: segment, location: location, pageIndex: pageIndex)
         if lastSavedKey == storageKey, lastSavedRecord == record {
             return
         }

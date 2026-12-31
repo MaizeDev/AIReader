@@ -90,6 +90,22 @@ struct EPUBSpeechAnchor: Equatable, Sendable {
     let offset: Int
     let locator: Locator
 
+    static func at(_ offset: Int, in anchors: [EPUBSpeechAnchor]) -> EPUBSpeechAnchor? {
+        var low = 0
+        var high = anchors.count - 1
+        var best: EPUBSpeechAnchor?
+        while low <= high {
+            let mid = (low + high) / 2
+            if anchors[mid].offset <= offset {
+                best = anchors[mid]
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return best
+    }
+
     /// 找出与导航位置最接近的朗读锚点（按全书进度比较）。
     /// 导航位置没有全书进度时返回 nil，调用方应忽略本次位置变化。
     static func nearest(to locator: Locator, in anchors: [EPUBSpeechAnchor]) -> EPUBSpeechAnchor? {
@@ -142,18 +158,6 @@ struct EPUBSpeechContent: Sendable {
 
     /// 返回距离给定文本偏移最近（不超过该偏移）的章节定位。
     func anchor(at offset: Int) -> EPUBSpeechAnchor? {
-        var low = 0
-        var high = anchors.count - 1
-        var best: EPUBSpeechAnchor?
-        while low <= high {
-            let mid = (low + high) / 2
-            if anchors[mid].offset <= offset {
-                best = anchors[mid]
-                low = mid + 1
-            } else {
-                high = mid - 1
-            }
-        }
-        return best
+        EPUBSpeechAnchor.at(offset, in: anchors)
     }
 }

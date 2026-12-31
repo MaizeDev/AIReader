@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 设置页：配置 Fish Audio 朗读所需的 Scoped API Key。
 struct SettingsTabView: View {
+    @Environment(SpeechReader.self) private var speech
     @State private var keySettings = SpeechKeySettings()
     @State private var showsKey = false
     @State private var showsClearConfirmation = false
@@ -119,10 +120,11 @@ struct SettingsTabView: View {
             .alert("清除 API Key？", isPresented: $showsClearConfirmation) {
                 Button("清除", role: .destructive) {
                     keySettings.clear()
+                    if keySettings.status == .cleared { speech.stop() }
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("将从本机钥匙串中移除已保存的 API Key。")
+                Text("将从本机钥匙串中移除已保存的 API Key，并停止当前朗读。")
             }
         }
         .tint(Palette.accent)

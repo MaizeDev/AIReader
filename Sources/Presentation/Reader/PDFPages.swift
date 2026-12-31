@@ -23,7 +23,9 @@ struct PDFReader: View {
     @State private var pageIndex = 0
     /// 重新打开时恢复的页码（nil 表示从头开始）。
     private let initialPage: Int?
-    @State private var speech = SpeechReader()
+    @Environment(SpeechReader.self) private var speech
+    private var speechSource: SpeechSource { SpeechSource(book: book, pageIndex: pageIndex) }
+    @State private var requestedPage: Int?
 
     init(document: PDFDocument, book: Book) {
         self.document = document
@@ -37,7 +39,6 @@ struct PDFReader: View {
         }
     }
     @State private var speechPrompt: SpeechReader.Prompt?
-    @AppStorage("speech.rate") private var speechRate = 1.0
     @AppStorage("speech.voice") private var speechVoice = FishAudioClient.defaultVoiceID
 
     var body: some View {
@@ -101,13 +102,12 @@ struct PDFReader: View {
         .alert("无法保存笔迹", isPresented: $markup.saveFailed) {
             Button("好", role: .cancel) {}
         }
-        .modifier(SpeechStartDialogs(speech: speech, prompt: $speechPrompt, scope: "当前页文字") { mode in
+        .modifier(SpeechStartDialogs(speech: speech, prompt: $speechPrompt, source: speechSource) { mode in
+            guard requestedPage == pageIndex else { return }
             let text = document.page(at: pageIndex)?.string ?? ""
-            speech.updateRate(Float(speechRate))
-            speech.voice = speechVoice
-            speech.startAfterConsent(mode, text: text, bookId: book.id)
+            speech.startAfterConsent(mode, text: text, source: speechSource, voice: speechVoice)
         })
-        .onDisappear { speech.stop() }
+        .onChange(of: pageIndex) { speechPrompt = nil }
         .task(id: showsTools && !voiceOver && sheet == nil && !markup.isEditing) {
             guard showsTools, !voiceOver, sheet == nil, !markup.isEditing else { return }
             try? await Task.sleep(for: .seconds(3))
@@ -162,16 +162,17 @@ struct PDFReader: View {
                     Button("搜索", systemImage: "magnifyingglass") {
                         sheet = .search
                     }
-                    Button(speech.actionLabel(forPage: true), systemImage: speechIcon) {
-                        speechPrompt = speech.request()
+                    Button(speechActionLabel, systemImage: speechIcon) {
+                        requestSpeech(.resumeProgress)
                     }
-                    .accessibilityValue(speech.accessibilityStatus)
                     .contextMenu {
                         Button("从头重读", systemImage: "backward.end.fill") {
-                            speechPrompt = speech.request(.restart)
+                            requestSpeech(.restart)
                         }
-                        Button("停止朗读", systemImage: "stop.fill") {
-                            speech.stop()
+                        if speech.source?.matches(speechSource) == true {
+                            Button("停止朗读", systemImage: "stop.fill") {
+                                if speech.source?.matches(speechSource) == true { speech.stop() }
+                            }
                         }
                     }
                     let saved = book.hasBookmark(at: pageIndex)
@@ -198,12 +199,27 @@ struct PDFReader: View {
         }
     }
 
+    private func requestSpeech(_ mode: SpeechReader.StartMode) {
+        requestedPage = pageIndex
+        speechPrompt = speech.request(mode, for: speechSource)
+    }
+
     private var speechIcon: String {
-        switch speech.state {
+        switch speech.state(for: speechSource) {
         case .playing: "speaker.wave.2.fill"
         case .loading: "hourglass"
         case .paused: "speaker.slash"
         case .idle, .failed: "speaker.wave.2"
+        }
+    }
+
+    /// 按钮标签随播放状态变化：未朗读时为「朗读当前页」，播放中/暂停时切换为对应操作。
+    private var speechActionLabel: String {
+        switch speech.state(for: speechSource) {
+        case .playing: "暂停朗读"
+        case .paused: "继续朗读"
+        case .loading: "停止朗读"
+        case .idle, .failed: "朗读当前页"
         }
     }
 }

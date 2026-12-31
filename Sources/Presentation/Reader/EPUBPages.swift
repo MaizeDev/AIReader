@@ -25,9 +25,15 @@ struct EPUBPages: UIViewControllerRepresentable {
 
     @MainActor final class Coordinator: EPUBNavigatorDelegate {
         var parent: EPUBPages
+        private var hasInitialLocation = false
         init(_ parent: EPUBPages) { self.parent = parent }
 
         func navigator(_ navigator: Navigator, locationDidChange locator: Locator) {
+            // 重开时 Readium 会把初始锚点校正到页首，这不是手动翻页。
+            guard hasInitialLocation else {
+                hasInitialLocation = true
+                return
+            }
             parent.onLocationChange?(locator)
         }
 

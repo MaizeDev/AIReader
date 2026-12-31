@@ -26,15 +26,151 @@ final class SpeechPlaybackTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func testReentryControlsSameSessionButAnotherBookRequiresConsent() async throws {
+        let first = try await start()
+        try await waitUntil { self.audio.requests.count == 2 }
+        let same = SpeechSource.fixture(id)
+        let other = SpeechSource.fixture(UUID())
+        defer { SpeechProgress.clear(for: other.bookID) }
+        XCTAssertEqual(reader.state(for: same), .playing)
+        XCTAssertEqual(reader.location(for: same), 0)
+        XCTAssertNil(reader.location(for: other))
+        XCTAssertEqual(reader.state(for: other), .idle)
+        reader.pageTurn(to: 6, for: other)
+        XCTAssertEqual(reader.request(for: other), .confirm(.resumeProgress))
+        XCTAssertEqual(reader.request(.restart, for: other), .confirm(.restart))
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertEqual(audio.requests, ["甲。", "乙。"])
+        XCTAssertNil(reader.request(for: same))
+        XCTAssertEqual(reader.state(for: same), .paused)
+        XCTAssertEqual(reader.request(for: other), .confirm(.resumeProgress))
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertNil(reader.request(for: same))
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(first.plays, 2)
+        reader.startAfterConsent(.resumeProgress, text: "新书。", source: other)
+        reader.audioPlayerDidFinishPlaying(first, successfully: true)
+        try await waitUntil { reader.isPlaying }
+        XCTAssertTrue(first.stopped)
+        XCTAssertEqual(reader.source, other)
+        XCTAssertNil(reader.location(for: same))
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "新书。"])
+        XCTAssertEqual(progress?.segment, 0)
+    }
+
+    func testPDFConsentAndBookmarkAreScopedToOnePage() async throws {
+        let first = SpeechSource.fixture(id, format: .pdf, page: 0)
+        let next = SpeechSource.fixture(id, format: .pdf, page: 1)
+        for page in [nil, 0, 1] as [Int?] {
+            SpeechProgress.save(for: id, segment: 1, location: 3, pageIndex: page)
+            reader.startAfterConsent(.resumeProgress, text: "甲。\n乙。", source: next)
+            try await waitUntil { reader.isPlaying }
+            XCTAssertEqual(reader.positionLabel, "第 2 页")
+            XCTAssertEqual(reader.currentSegment, page == 1 ? 1 : 0)
+            XCTAssertEqual(progress?.pageIndex, 1)
+            XCTAssertNil(reader.location(for: first))
+            XCTAssertEqual(reader.request(for: first), .confirm(.resumeProgress))
+            XCTAssertTrue(reader.isPlaying)
+            reader.stop()
+            XCTAssertNil(reader.source)
+        }
+    }
+
+    func testEPUBSessionKeepsAnchorsAfterExtractionAndDropsThemAtEnd() async throws {
+        let source = SpeechSource.fixture(id, format: .epub)
+        let locator = Locator(href: URL(string: "one.xhtml")!, mediaType: .xhtml, title: "第一章")
+        let anchor = EPUBSpeechAnchor(offset: 0, locator: locator)
+        let task = reader.startEPUBAfterConsent(.resumeProgress, source: source, extract: {
+            EPUBSpeechContent(text: "一章。", anchors: [anchor])
+        })
+        XCTAssertEqual(reader.source, source)
+        XCTAssertEqual(reader.request(for: .fixture(UUID())), .confirm(.resumeProgress))
+        XCTAssertFalse(task.isCancelled)
+        await task.value
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(reader.positionLabel, "第一章")
+        XCTAssertEqual(reader.currentAnchor, anchor)
+        reader.audioPlayerDidFinishPlaying(try XCTUnwrap(audio.players.first), successfully: true)
+        try await waitUntil { reader.state == .idle }
+        XCTAssertNil(reader.source)
+        XCTAssertTrue(reader.epubAnchors.isEmpty)
+        XCTAssertNil(progress)
+        try await assertReleased()
+    }
+
+    func testHeadphoneDisconnectPreventsAutomaticInterruptionResume() async throws {
+        let player = try await start()
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
+            AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+        ])
+        try await waitUntil { reader.state == .paused }
+        interrupt(.ended, shouldResume: true)
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(player.plays, 1)
+        XCTAssertEqual(progress?.segment, 0)
+    }
+
+    func testFailureKeepsOnlyItsOwnDisplayContextUntilGlobalStop() async throws {
+        let source = SpeechSource.fixture(id)
+        audio.failure = .synthesize
+        reader.startAfterConsent(.resumeProgress, text: text, source: source)
+        try await waitUntil { !reader.isActive }
+        try await assertFailure()
+        XCTAssertEqual(reader.source, source)
+        XCTAssertEqual(reader.state(for: source), reader.state)
+        XCTAssertEqual(reader.state(for: .fixture(UUID())), .idle)
+        XCTAssertNil(reader.location(for: source))
+        XCTAssertNil(reader.segmentIndex(containing: 0))
+        XCTAssertEqual(reader.request(for: source), .confirm(.resumeProgress))
+        reader.stop()
+        XCTAssertNil(reader.source)
+        XCTAssertEqual(reader.positionLabel, "")
+    }
+
+    func testRemovingCurrentBookCancelsWaitingSynthesisAndIgnoresLateResult() async throws {
+        audio.heldRequests = [1]
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
+        try await waitUntil { audio.hasPendingRequest(1) }
+        reader.stopIfRemoved(UUID())
+        XCTAssertEqual(reader.state, .loading)
+        reader.stopIfRemoved(id)
+        audio.finishRequest(1)
+        try await waitUntil { audio.cancelledRequests.contains(1) }
+        XCTAssertNil(reader.source)
+        XCTAssertEqual(reader.totalSegments, 0)
+        XCTAssertNil(progress)
+        XCTAssertTrue(audio.players.isEmpty)
+        try await assertReleased()
+    }
+
+    func testInterruptionDuringSynthesisCannotStartPlaybackWithoutPermission() async throws {
+        audio.heldRequests = [1]
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id, format: .epub))
+        try await waitUntil { audio.hasPendingRequest(1) }
+        interrupt(.began)
+        interrupt(.ended)
+        audio.finishRequest(1)
+        try await waitUntil { reader.state == .paused }
+        XCTAssertEqual(audio.players.first?.plays, 0)
+        XCTAssertFalse(system.active)
+        XCTAssertNil(progress)
+        reader.pageTurn(to: 6, for: .fixture(id, format: .epub))
+        XCTAssertEqual(reader.state, .paused)
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(audio.requests, ["甲。"])
+        XCTAssertEqual(audio.players.first?.plays, 1)
+    }
+
     func testStopDuringSegmentationThenResumeAtSavedHardSplitTail() async throws {
         let prefix = "开头。\r\n" + String(repeating: "𠮷", count: 600)
         let book = prefix + "尾。下一句。"
         SpeechProgress.save(for: id, segment: 2, location: prefix.utf16.count)
-        reader.startAfterConsent(.resumeProgress, text: String(repeating: "旧段。\n", count: 10_000), bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: String(repeating: "旧段。\n", count: 10_000), source: .fixture(id))
         reader.stop()
         XCTAssertEqual(reader.totalSegments, 0)
         XCTAssertEqual(progress?.segment, 2)
-        reader.startAfterConsent(.resumeProgress, text: book, bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: book, source: .fixture(id))
         try await waitUntil { reader.isPlaying && audio.requests.count >= 2 }
         XCTAssertEqual(reader.totalSegments, 4)
         XCTAssertEqual(reader.currentSegment, 2)
@@ -48,7 +184,7 @@ final class SpeechPlaybackTests: XCTestCase {
         let new = Locator(href: URL(string: "new.xhtml")!, mediaType: .xhtml)
         let reading = XCTestExpectation(description: "旧书首段已拼接，等待读取下一段")
         SpeechProgress.save(for: id, segment: 1, location: 4)
-        let first = reader.startEPUBAfterConsent(.restart, bookId: id) {
+        let first = reader.startEPUBAfterConsent(.restart, source: .fixture(id, format: .epub)) {
             let value = await EPUBSpeechContent.extract(from: ScriptedEPUBContent { @Sendable index in
                 if index == 1 {
                     reading.fulfill()
@@ -65,7 +201,7 @@ final class SpeechPlaybackTests: XCTestCase {
         } onContent: { _ in XCTFail("不能缓存旧正文或锚点") }
         await fulfillment(of: [reading], timeout: 3)
         var cached: EPUBSpeechContent?
-        let second = reader.startEPUBAfterConsent(.resumeProgress, bookId: id) {
+        let second = reader.startEPUBAfterConsent(.resumeProgress, source: .fixture(id, format: .epub)) {
             await EPUBSpeechContent.extract(from: ScriptedEPUBContent { @Sendable index in
                 guard index < 2 else { return nil }
                 return SVGContentElement(locator: new, svg: "<svg/>", caption: index == 0 ? "🎨。" : "新段。")
@@ -249,7 +385,7 @@ final class SpeechPlaybackTests: XCTestCase {
         let oldFirst = String(repeating: "𠮷", count: 600)
         let book = oldFirst + String(repeating: "乙", count: 100) + "旧断点所在句。"
         SpeechProgress.save(for: id, segment: 1, location: oldFirst.utf16.count + 100)
-        reader.startAfterConsent(.resumeProgress, text: book, bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: book, source: .fixture(id))
         try await waitUntil { reader.isPlaying }
         XCTAssertEqual(reader.totalSegments, 3)
         XCTAssertEqual(reader.currentSegment, 2)
@@ -259,7 +395,7 @@ final class SpeechPlaybackTests: XCTestCase {
 
     func testResumeBeforeFirstTextFallsBackToFirstSegmentStart() async throws {
         SpeechProgress.save(for: id, segment: 1, location: 0)
-        reader.startAfterConsent(.resumeProgress, text: "　甲。\n乙。", bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: "　甲。\n乙。", source: .fixture(id))
         try await waitUntil { reader.isPlaying }
         XCTAssertEqual(audio.requests.first, "甲。")
         XCTAssertEqual(progress, .init(segment: 0, location: 1))
@@ -297,7 +433,7 @@ final class SpeechPlaybackTests: XCTestCase {
         for failure in [PlaybackStub.Failure.prepare, .play] {
             audio.failure = failure
             SpeechProgress.save(for: id, segment: 1, location: 4)
-            reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+            reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
             try await waitUntil { reader.state != .loading }
             try await assertFailure()
             XCTAssertEqual(audio.players.last?.plays, failure == .prepare ? 0 : 1)
@@ -312,7 +448,7 @@ final class SpeechPlaybackTests: XCTestCase {
         for failure in [PlaybackStub.Failure.cancelRequest, .invalidData] {
             audio.failure = failure
             SpeechProgress.save(for: id, segment: 1, location: 4)
-            reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+            reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
             try await waitUntil { reader.state != .loading }
             try await assertFailure()
             XCTAssertEqual(progress?.location, 4)
@@ -323,7 +459,7 @@ final class SpeechPlaybackTests: XCTestCase {
 
     func testActivationFailureDoesNotPlayOrPrefetch() async throws {
         system.fail(on: 1)
-        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
         try await waitUntil { reader.state != .loading }
         try await assertFailure()
         XCTAssertEqual(audio.requests, ["甲。"])
@@ -360,7 +496,7 @@ final class SpeechPlaybackTests: XCTestCase {
         let old = try await start()
         try await waitUntil { audio.requests.count == 2 }
         reader.pause()
-        reader.jump(toOffset: 6)
+        reader.pageTurn(to: 6, for: .fixture(id))
         reader.audioPlayerDidFinishPlaying(old, successfully: true)
         reader.audioPlayerDecodeErrorDidOccur(old, error: nil)
         try await waitUntil { reader.state != .loading }
@@ -385,7 +521,7 @@ final class SpeechPlaybackTests: XCTestCase {
         try await waitUntil { reader.state != .loading }
         XCTAssertEqual(reader.state, .paused)
         XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
-        XCTAssertEqual(audio.players.count, 1)
+        XCTAssertEqual(audio.players.map(\.plays), [1, 0])
         XCTAssertEqual(progress, .init(segment: 1, location: 3))
 
         reader.resume()
@@ -394,7 +530,7 @@ final class SpeechPlaybackTests: XCTestCase {
         let second = try XCTUnwrap(audio.players.last)
         reader.audioPlayerDidFinishPlaying(second, successfully: true)
         try await waitUntil { reader.isPlaying && reader.currentSegment == 2 }
-        XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。", "丙。"])
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "丙。"])
         XCTAssertEqual(audio.players.map(\.plays), [1, 1, 1])
         XCTAssertEqual(progress, .init(segment: 2, location: 6))
         reader.audioPlayerDidFinishPlaying(try XCTUnwrap(audio.players.last), successfully: true)
@@ -407,10 +543,11 @@ final class SpeechPlaybackTests: XCTestCase {
         NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
             AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
         ])
-        try await waitUntil { reader.state == .paused }
+        try await waitUntil { !system.active && !UIApplication.shared.isIdleTimerDisabled }
+        XCTAssertEqual(audio.players.map(\.plays), [1])
         XCTAssertEqual(progress, .init(segment: 1, location: 3))
         reader.stop()
-        reader.startAfterConsent(.restart, text: "新段。", bookId: id)
+        reader.startAfterConsent(.restart, text: "新段。", source: .fixture(id))
         try await waitUntil { reader.isPlaying }
         audio.finishRequest(2)
         try await waitUntil { audio.cancelledRequests.contains(2) }
@@ -447,7 +584,7 @@ final class SpeechPlaybackTests: XCTestCase {
         system.block(on: 1)
         defer { system.unblock() }
         SpeechProgress.save(for: id, segment: 1, location: 4)
-        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
         try await waitUntil { system.calls == [true] }
         XCTAssertNil(reader.request())
         XCTAssertEqual(reader.state, .idle)
@@ -463,7 +600,7 @@ final class SpeechPlaybackTests: XCTestCase {
     func testJumpDuringActivationOnlyPlaysAndSavesTheTarget() async throws {
         system.block(on: 1)
         defer { system.unblock() }
-        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
         try await waitUntil { system.calls == [true] }
         reader.jump(toOffset: 6)
         try await waitUntil { audio.players.count == 2 }
@@ -483,9 +620,9 @@ final class SpeechPlaybackTests: XCTestCase {
         defer { system.unblock() }
         system.fail(on: 1)
         SpeechProgress.save(for: id, segment: 1, location: 3)
-        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
         try await waitUntil { system.calls == [true] }
-        reader.startAfterConsent(.restart, text: text, bookId: id)
+        reader.startAfterConsent(.restart, text: text, source: .fixture(id))
         try await waitUntil { audio.players.count == 2 }
         XCTAssertNil(progress)
         XCTAssertEqual(system.calls, [true])
@@ -504,9 +641,9 @@ final class SpeechPlaybackTests: XCTestCase {
         _ = try await start()
         reader.stop()
         try await waitUntil { system.calls == [true, false] }
-        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
         try await waitUntil { audio.players.count == 2 }
-        reader.startAfterConsent(.restart, text: text, bookId: id)
+        reader.startAfterConsent(.restart, text: text, source: .fixture(id))
         try await waitUntil { audio.players.count == 3 }
         XCTAssertEqual(system.calls, [true, false])
         XCTAssertEqual(audio.players.map(\.plays), [1, 0, 0])
@@ -557,7 +694,7 @@ final class SpeechPlaybackTests: XCTestCase {
         system.block(on: 1)
         defer { system.unblock() }
         SpeechProgress.save(for: id, segment: 1, location: 4)
-        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
         try await waitUntil { system.calls == [true] }
         interrupt(.began)
         system.unblock()
@@ -635,7 +772,7 @@ final class SpeechPlaybackTests: XCTestCase {
     private var progress: SpeechProgress.Record? { SpeechProgress.load(for: id) }
 
     private func start() async throws -> StubPlayer {
-        reader.startAfterConsent(.resumeProgress, text: text, bookId: id)
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
         try await waitUntil { reader.state != .loading }
         XCTAssertTrue(reader.isPlaying)
         XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)

@@ -8,6 +8,7 @@ struct BookRemovalService {
         let failureCount: Int
     }
 
+    var onRemoved: (UUID) -> Void = { _ in }
     var clearProgress: (UUID) -> Void = { id in
         SpeechProgress.clear(for: id)
         ReadingProgress.clear(for: id)
@@ -65,7 +66,10 @@ struct BookRemovalService {
             throw error
         }
 
-        for id in removedIDs { clearProgress(id) }
+        for id in removedIDs {
+            onRemoved(id)
+            clearProgress(id)
+        }
         guard !files.isEmpty else { return Report(notice: notice, failureCount: 0) }
         let root = Result { try directory() }
         var failures = 0

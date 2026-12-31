@@ -19,6 +19,7 @@ final class EPUBContentsTests: XCTestCase {
         let entries = EPUBTOCEntry.flatten(links, counter: &counter)
 
         XCTAssertEqual(entries.map(\.title), ["第一章", "第一节", "第二节", "小节 A", "第三章"])
+        XCTAssertEqual(EPUBTOCEntry.chapterTitles(entries), ["chapter1.xhtml": "第一章", "chapter3.xhtml": "第三章"])
         XCTAssertEqual(entries.map(\.depth), [0, 1, 1, 2, 0])
         // 无标题的 chapter2 计入了 id，但不会出现在结果里。
         XCTAssertEqual(entries.map(\.id), [0, 1, 2, 3, 5])

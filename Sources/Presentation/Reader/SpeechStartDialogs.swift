@@ -29,7 +29,7 @@ extension SpeechReader {
 struct SpeechStartDialogs: ViewModifier {
     let speech: SpeechReader
     @Binding var prompt: SpeechReader.Prompt?
-    let scope: String
+    let source: SpeechSource
     let onConfirm: (SpeechReader.StartMode) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -46,15 +46,20 @@ struct SpeechStartDialogs: ViewModifier {
 
     private var speechFailure: Binding<Bool> {
         Binding(
-            get: { if case .failed = speech.state { true } else { false } },
-            set: { if !$0 { if case .failed = speech.state { speech.state = .idle } } }
+            get: { if case .failed = speech.state(for: source) { true } else { false } },
+            set: { if !$0 { if case .failed = speech.state(for: source) { speech.stop() } } }
         )
     }
 
     /// 失败是否与 API Key 配置有关（无 Key、Key 失效、缺权限、额度不足），是则提供「前往设置」。
     private var speechFailureNeedsSettings: Bool {
-        guard case .failed(let message) = speech.state else { return false }
+        guard case .failed(let message) = speech.state(for: source) else { return false }
         return message.contains("API Key") || message.contains("Key") || message.contains("tts:write") || message.contains("额度")
+    }
+
+    private var consentMessage: String {
+        let replacement = speech.isActive && speech.source?.matches(source) == false ? "确认后将停止当前朗读。" : ""
+        return replacement + "\(source.scope)会发送到 Fish Audio 进行语音合成。返回书架或切换标签后仍会继续，直到停止或读完。在设置中保存的 API Key 仅存于本机钥匙串。"
     }
 
     private func goToSettings() {
@@ -71,7 +76,7 @@ struct SpeechStartDialogs: ViewModifier {
                 }
                 Button("好", role: .cancel) {}
             } message: {
-                if case .failed(let message) = speech.state { Text(message) }
+                if case .failed(let message) = speech.state(for: source) { Text(message) }
             }
             .alert("还没有填写朗读 API Key", isPresented: Binding(
                 get: { prompt == .missingKey },
@@ -87,7 +92,7 @@ struct SpeechStartDialogs: ViewModifier {
                 Button(mode == .restart ? "同意并从头重读" : "同意并开始朗读") { onConfirm(mode) }
                 Button("取消", role: .cancel) {}
             } message: { _ in
-                Text("\(scope)会发送到 Fish Audio 进行语音合成。在设置中保存的 API Key 仅存于本机钥匙串。")
+                Text(consentMessage)
             }
             .onDisappear {
                 guard showSettingsAfterExit else { return }

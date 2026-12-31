@@ -4,12 +4,14 @@ import SwiftUI
 
 @main
 struct AIReaderApp: App {
+    @State private var speech = SpeechReader()
     @StateObject private var bootstrap = AppModelContainerBootstrap()
 
     var body: some Scene {
         WindowGroup {
             if let container = bootstrap.container {
                 MainTabView()
+                    .environment(speech)
                     .modelContainer(container)
             } else {
                 ModelContainerRecoveryView(

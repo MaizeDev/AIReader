@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(SpeechReader.self) private var speech
     @Namespace private var bookTransition
     @State private var openingBook: Book?
     @State private var readingBook: Book?
@@ -487,7 +488,7 @@ struct LibraryView: View {
 
     private func removeBooks(_ ids: Set<UUID>) {
         do {
-            let report = try BookRemovalService().remove(ids, in: modelContext)
+            let report = try BookRemovalService(onRemoved: speech.stopIfRemoved).remove(ids, in: modelContext)
             finishSelection()
             removalNotice = report?.notice
             if let failureCount = report?.failureCount, failureCount > 0 {
