@@ -734,3 +734,29 @@
 - 读取用户 Xcode 已暂停进程的 `process status`、`bt 90`：主线程 `EXC_BREAKPOINT`，UIKit 自定义转场在导航布局时启动。原路径同时切 Tab 和 dismiss。EPUB/TXT 与 PDF 的缺 Key 和朗读失败提示统一由 `SpeechStartDialogs` 处理，先登记跳转并 dismiss，消失后才切设置，不加延迟、不移除书架缩放。
 - `xcrun simctl list devices available` 后复用 iPhone 18 Pro / iOS 27.2。隔离包、自造 EPUB、`build/reopen.Z7RZQi/` 内 `bash build.sh`、`bash ui.sh`（从仓库根调用脚本路径，传入各轮名称）：初次键盘遮挡 Tab，改为输入占位文字、点清除并取消以收键盘。修复前 `before2` 第一次重开即崩溃，模拟器报告与真机同为 `UIViewControllerTransitioningRunCustomTransitionWithRequest` 调用栈。修复后 `route` 同一 UI 用例连续 3 轮开书 → 朗读 → 前往设置 → 输入并收键盘 → 回架重开 → 正常返回，1 项通过，0 运行时警告。未保存占位文字、未联网。
 - `SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过。`xcrun xcresulttool get test-results summary` 核对 18:11:19 结果包，198 通过、0 失败、0 跳过、无运行时警告。构建仍提示通用模拟器占位缺系统版本。用户真机修复后验证及真实保存与合成未执行。
+
+## 2026-12-31 · 10 TXT 阅读器生命周期内存实测
+
+- **范围**：只实测、记录，不改产品。在 `xcrun simctl list devices available` 确认后复用已启动的 iPhone Air / iOS 27.2（24B8117，`42E34684-F1C0-44C3-A80E-B4DBBD7E6C17`）。参照 09c，以 `git archive c760be1` 隔离构建实际 AIReader，使用独立 bundle `com.maizedev.aireader.lifecycle.txtrunozJHAZ` 和数据容器，导入自造长中文 TXT（19,920,000 B，120,000 行，720 万 UTF-16 单元）。未操作用户数据，未用密钥、联网朗读或收费服务。
+- **证据入口**：本机 Git 忽略目录 `build/txt-10.ozJHAZ/`，含 `source.commit`、`app-build.log`、`hashes.txt`、`isolated-container.txt`、`fixture.json`。首跑 `Measure-7ewc3u6l/` 的可访问性前缀匹配误中同名按钮，不纳入结论；有效跑使用 `driver-exact.ncpBBO/` 的精确匹配。
+- **进程物理占用**：`Measure-_b96fhv8/`（PID 21312）。书架基线 14 秒；热身加 8 轮，每轮开书核对恢复偏移、前翻 4 页、后翻 1 页，再回架静置 12 秒。样本每页 240 UTF-16 单元，每轮净进 720，末轮存到 6480。`ri_phys_footprint` 共 2,619 个样本，间隔中位 / 最大 104.90 / 148.29 ms。基线中位 40.42 MiB；最后额外静置 60 秒的末 5 秒中位 47.30 MiB（+6.88 MiB）。见 `metrics.txt`、`events.txt`、`samples.csv`。
+
+| 指标（MiB） | 热身 | 第 1 轮 | 第 2 轮 | 第 3 轮 | 第 4 轮 | 第 5 轮 | 第 6 轮 | 第 7 轮 | 第 8 轮 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 打开至回架采样峰值 | 60.24 | 60.00 | 60.89 | 61.66 | 61.58 | 62.06 | 61.88 | 61.99 | 61.55 |
+| 回架末 5 秒中位 | 45.46 | 45.47 | 47.05 | 47.03 | 47.16 | 47.13 | 47.27 | 47.30 | 47.19 |
+
+- **对象图对照**：`Graphs-jwc82wbu/`（独立冷启动，PID 22991）恢复 6480，五轮后保存 10080。`leaks --outputGraph=… --noContent` 采书架基线 `shelf`、读中 `reading`，以及第 1、3、5 次回架约 12 秒的 `exit0`、`exit2`、`exit4`；采图退出码均为 0，模拟器提示不支持 `DYLD_SHARED_REGION=avoid`。离线分析见该目录下 `analysis.L46wH9CQ/` 的各图 `heap.txt`、`leaks.txt`，及读中 `ctframe.trace.txt`、`speech.trace.txt`；离线 `leaks` 退出码未单独记录。
+
+| 堆或对象指标 | 基线 | 读中 | 第 1 / 3 / 5 次回架 |
+| --- | ---: | ---: | --- |
+| malloc 字节 | 19,448,032 | 38,377,774 | 23,043,771 / 23,216,195 / 23,169,439 |
+| `CFString (Storage)` 字节 | 1,462,736 | 15,866,720 | 各 1,464,832 |
+| `CTFrame` / `CTLine` / `CTRun` | 0 / 12 / 13 | 2 / 45 / 70 | 各 0 / 12 / 13 |
+| `SpeechReader` / `Optional<TextPage>` SwiftUI 存储 / 对应数组 | 0 / 0 / 0 | 1 / 1 / 1 | 各 0 / 0 / 0 |
+| `NavigationStackHostingController<AnyView>` | 1 | 2 | 各 1 |
+| 两种尺寸的通用 `Task stack` | 5 + 4 | 11 + 5 | 各 8 + 6 |
+| 离线 `leaks` 条目 / 字节 | 46 / 1,472 | 53 / 1,696 | 各 53 / 1,696 |
+
+- **归因与限制**：源码路径为 `ReaderFile.swift` 的异步加载和取消检查 → `ReaderView.swift` 的 `.text(NSString)`、`speechText` 与 `.task` → `TextPages.swift` 的值类型分页、Core Text `CTFrame`、4,096 UTF-16 单元窗口与 `starts` 页首栈；TXT 没有独立的 UIKit 阅读控制器。读中唯一不少于 1 MB 的分配是 14,401,536 B 的 `CFString (Storage)`，与该样本的 UTF-16 正文规模相符；三张回架图均无不少于 1 MB 的分配。正文、分页与阅读宿主均未见逐轮滞留。通用任务栈高于基线但三张回架图同数，不能归属 TXT；离线 `leaks` 数量也未随这三轮上升，并非零泄漏证明。保守指针路径不能证明强引用或完整持有链，malloc 堆不等于物理占用，剩余量不能全部归为系统缓存。
+- **验证与交接**：`xcrun xcresulttool get test-results summary` 已核查两组 `result.xcresult`（同目录 `summary.json`），各 1 通过、0 失败、0 跳过、0 运行时警告。09c 的全量 198 项为历史基线，本项未改仓库代码、未重跑 `./scripts/verify.sh`。未覆盖加载中快退、朗读、长时间压力、其他系统或真机。**不启动 10b；第 11 项 EPUB 生命周期实测待接手，尚未开始。** 建议在原时间窗内以独立容器、自造 EPUB 和分离的 footprint / 对象图序列，验证位置恢复并追踪 Readium 会话、控制器与任务。原收口起点 2026-12-31 22:15、截止 22:56（北京时间）不变。
