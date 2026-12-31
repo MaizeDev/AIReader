@@ -676,3 +676,36 @@
 - 验证：用 `xcodebuild test -scheme PDFLifecycleDriver -destination 'platform=iOS Simulator,id=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17' -parallel-testing-enabled NO` 分别定向运行 `PDFLifecycleDriver/PDFLifecycleTests/testMeasurement`、`PDFLifecycleDriver/PDFLifecycleTests/testGraph`。试跑通过；首次定量跑遇热身后工具栏自动收起，修正隔离驱动后重跑，失败跑不计入数据；首次采图命令漏 `-scheme`，退出 64、未执行测试，以复跑为准。用 `xcrun xcresulttool get test-results summary --path …` 核查 `measurement2.xcresult`、`graph2.xcresult`，各 1 通过、0 失败、0 跳过、0 运行时警告。仅文档变更，未重跑 `./scripts/verify.sh`。
 - 样本、驱动、完整命令、结果包和证据保留在本地忽略目录 `build/pdf-09.XiFV5J/`，包括 `measurement2.csv`、`measurement2-summary.txt`、`measurement2-process.txt`、`measurement2.log`、`graph2.log`、`graph2-capture.log`、三份 `.memgraph`、地址清单及 `post-exit-*.trace.txt`。08 基准和非本项改动保持原样。
 - 限制与交接：各轮访问的新页不同，另一次启动的对象图只覆盖一轮，无法量化对象是否逐轮累积，也不能区分 PDFKit/SwiftUI 缓存、分配器和渲染滞留与业务泄漏，或外推至真机内存压力。未确认可直接修复的缺陷，建议下一项单独做 TXT/EPUB 生命周期实测；若继续定位 PDF，先做固定同页与逐轮访问新页的对照。导入回滚、PDF 标注保存、朗读连续性和可访问性不在本项验收范围。
+
+## 2026-12-31 · 09b PDF 回架内存滞留归因
+
+- 起点 `7a6f994`。先以 `xcrun simctl list devices available` 确认并复用已启动的 iPhone Air / iOS 27.2（24B8117，`42E34684-F1C0-44C3-A80E-B4DBBD7E6C17`）。复用 09 的隔离 App `com.maizedev.aireader.lifecycle.pdfrunXiFV5J`：核对可执行路径、业务 dylib SHA-256、独立数据容器和唯一 PDF 与 09 自造的 80 页样本逐字节一致。各组重新启动隔离进程，核对 PID 和启动时间；未重装、清数据或改产品，未操作用户 App、私人书籍、密钥或联网服务。
+- 复算 09 的逐轮新页组，以同一 `sample` 采 App 的 `ri_phys_footprint`。书架基线取 14 秒中位，每次开书拖动三次并确认换页，回架静置 12 秒取末 5 秒中位，最后另等 60 秒再取末 5 秒中位。固定组每次搜 `AmberOrbit`，验证唯一命中并跳至第 43 页；7 次从 43 滚到 47、2 次从 1 滚到 5，固定的是搜索词和目标，不保证每次恢复同页。不搜索组仅滚动、额外等待 13 秒、确认页码并返回（开书至回架 32–33 秒，搜索组约 31 秒）。三组分别运行一次，采样窗口内未抓图。
+
+| 组别（PID） | 基线至末次静置样本数 / 间隔中位、最大（ms） | 基线（MiB） | 热身、随后 8 轮回架中位（MiB） | 打开至回架最高采样（MiB） | 再等 60 秒末值 / 较基线（MiB） |
+| --- | --- | ---: | --- | ---: | ---: |
+| 09 逐轮新页（74783） | 4,457 / 107、116 | 41.92 | 79.61、106.63、143.60、179.60、210.19、239.67、266.38、316.22、343.28 | 482.72 | 343.21 / +301.28 |
+| 固定搜索（1262） | 4,471 / 107、120 | 40.77 | 80.91、130.58、159.75、187.30、213.25、235.28、267.67、318.07、368.46 | 510.00 | 368.39 / +327.63 |
+| 不打开搜索（2251） | 4,573 / 108、116 | 36.75 | 53.25、58.49、58.46、58.58、59.22、60.00、60.07、59.91、60.07 | 229.60 | 60.02 / +23.27 |
+
+- 以上差值按未舍入值算，09 样本数仅计基线开始至末次静置结束。两种搜索从热身回架至第 8 轮平均每轮增加 32.96、35.94 MiB，不搜索为 0.85 MiB。增长不需要逐轮访问新页；不能用这三次单跑判断新旧页面的精确差额，或将剩余的 23.27 MiB 全算成缓存。
+- 另起两个进程，各运行 5 次；第 1、3、5 次回架满 12 秒时各留 38 秒采图窗口。下表最后一列取自上面两个定量进程结束采样之后（第 9 次回架约 74 秒），不是同一 PID 的第 9 个点。`heap` 的 `All zones` 是已分配堆字节，不是物理占用。
+
+| 回架对象或指标 | 第 1 次 | 第 3 次 | 第 5 次 | 另进程第 9 次 |
+| --- | ---: | ---: | ---: | ---: |
+| 固定搜索（3250 → 另进程 1262）堆 MiB | 85.90 | 189.26 | 291.95 | 496.87 |
+| `PDFDocument` | 2 | 6 | 10 | 18 |
+| `PDFPage`、`CGPDFPageLayout` 各 | 160 | 480 | 800 | 1,440 |
+| `PDFSearch`、`PDFSearchState`、结果 `ForEachState`、对应闭包上下文各 | 1 | 3 | 5 | 9 |
+| `PDFControls`、`PDFMarkup`、`PDFDocumentView` 各 | 1 | 3 | 5 | 9 |
+| `PDFInkOverlay`、`PKCanvasView`、`PKMetalRenderer` 各 | 6 | 18 | 30 | 54 |
+| 不搜索（3934 → 另进程 2251）堆 MiB | 25.29 | 25.69 | 25.87 | 26.22 |
+| 不搜索组上述各类实例 | 0 | 0 | 0 | 0 |
+
+- 八张回架图均未见 `ContinuousPDFView` 和 `PDFPages.Coordinator`。固定搜索第 1、3 次的文档、搜索状态、结果闭包和画布地址在下一张图仍可见。09 的单轮进程 75736 在 09:20 和 15:27 的两张图也有相同的两份文档、搜索 actor 和结果闭包地址（期间未连续观测）。地址可复用，不单凭地址断言对象寿命。
+- 对照 `ReaderFile.pdf` → `PDFReader`（`PDFPages.swift:91`）→ `PDFSearchSheet`（`PDFSearch.swift:118–135`）。结果行使用 `select` 和 `dismiss`，上层选择回调访问阅读文档和控件；搜索 actor 另开文档。`leaks --traceTree` 按 `ForEachState<Array<PDFMatch>, …>` 的 `view + 16` 相邻闭包地址去重，不把 `.Item`、元数据、路径条数算成闭包。首次全树配对重复命中深层分支，改用 `direct.py` 限定入边深度并核对地址：第 9 次有 9 个不同的 160 字节上下文，分别关联一份阅读文档、一个 `PDFSearch`、一个 `PDFSearchState`，并经另一 448 字节上下文关联 `PDFControls` 和 `PDFMarkup`。9 个 actor 各有明确的 `__strong document` 指向另一份搜索文档。上游可见 SwiftUI 列表协调器；另有 `PDFDocumentView` 的 `_modalPreservedFirstResponder` 入边，不能将其当成实际阅读视图。
+- `PDFMarkup.swift:71–95` 在浏览态也创建带 `PKCanvasView` 的覆盖层，按页存入 `overlays`。固定搜索末图中 54 个覆盖层有 48 个在反向树中可沿字典追至 `PDFMarkup`，未确认其余 6 个路径。`heap --guessNonObjects` 对 `CGPDFPageLayout[…]` 与 `PKMetalRenderer._shared…` 的推测分配量分别约 176 和 186 MiB；只是堆内大块分配线索，不能相加解释物理增量。`leaks --list` 在两组末图分别报 740,592、798,928 字节，主要为系统类型，不能解释数百 MiB 的可达对象滞留。未知布局闭包和框架路径可能包含保守扫描；尚未证实完整强引用环、框架根因或搜索任务仍在运行。
+- 补充对照：各自启动新进程、各跑两次，不点结果，先点搜索栏 `Close` 再点「关闭」，核对仍在滚动后的页码。唯一命中（5379）、空查询（5729）、无命中（6145）两次回架末 5 秒中位分别为 54.00 → 54.47、51.75 → 52.33、53.78 → 54.35 MiB。第二次回架约 14 秒的图均未见文档、搜索 actor、搜索状态、结果列表状态、标注管理器或画布，仍有 1、2、0 个 `PDFPage`。仅是短对照，退出搜索焦点、查询变化、列表更新、跳页和关闭时序并未逐一隔离。
+- 验证与复现：新增探针与数据均在本地忽略目录 `build/pdf-09b.HGSBGX/`；沿用 `build/pdf-09.XiFV5J/` 的样本与采样器，不覆盖旧结果。在前者内用新后缀运行 `python3 run.py Fixed-next Browse-next GraphFixed-next GraphBrowse-next`、`python3 runclose2.py Hit-next Empty-next Miss-next`（仅在同一隔离容器、路径及构建仍匹配时）。驱动用 `xcodebuild test -scheme PDFLifecycleDriver -parallel-testing-enabled NO` 定向执行，完整命令见各组 `run.log`。首次补充组 `Hit` 在聚焦时找不到中文「关闭」而失败，保留失败包；按界面层级改为上述两步，仅采用 `Hit-2`、`Empty-2`、`Miss-2` 复跑。`xcrun xcresulttool get test-results summary` 核查最终 7 组各 1 通过、0 失败、0 跳过，`runtimeWarnings` 均为空；测试宿主日志另有系统辅助功能类重复提示。
+- `leaks --outputGraph=… --noContent` 采图，`heap --noContent`、`leaks --traceTree` 和 `vmmap -summary` 离线核查。`metrics.py`、`short.py` 对齐事件与 CSV，`inspect.py` 提取堆和反向树，`direct.py` 复核闭包，`overlays.py` 核查覆盖层。以 `all-metrics.txt`、`close-metrics.txt`、`direct-pairs.txt`、`browse-evolution.txt`、`verified.txt` 和各组原图、反向树为准。仅修改两份工作流文档，未重跑 `./scripts/verify.sh`；模拟器不能代表真机或长期内存压力。
+- **交接 09c，不在 09b 修复。** 优先收窄 `PDFSearchSheet` 结果行和 `PDFReader` 选择回调的捕获范围，检查点结果直接退出时是否仍需持有搜索会话。按相同流程验证业务对象不再逐轮累积、回架增量接近不搜索对照，并回归跳页选区、取消、再次搜索及笔迹保存。不要仅依据进程占用清框架缓存或改动标注保存策略。
