@@ -112,8 +112,31 @@ final class PDFSearchTests: XCTestCase {
         await task.value
         XCTAssertTrue(task.isCancelled)
         XCTAssertTrue(state.results.isEmpty)
+        XCTAssertNil(state.selection)
         XCTAssertFalse(state.truncated)
         XCTAssertFalse(state.searching)
+    }
+
+    func testChoosingResultEndsQueryBeforeLaterPageReturns() async throws {
+        let state = PDFSearchState()
+        state.isPresented = true
+        state.query = "x"
+        let first = PDFSearch.scan("x x", on: 0, query: "x", limit: 2)
+        let chosen = try XCTUnwrap(first.matches.last)
+        await state.find(pageCount: 3, debounce: .zero) { index, query, limit in
+            if index == 0 { return first }
+            XCTAssertEqual(index, 1, "选中后不应读取第三页")
+            XCTAssertEqual(state.results.last, chosen)
+            state.choose(chosen)
+            XCTAssertFalse(state.isPresented, "关闭面板前应退出系统搜索，而不只是移除焦点")
+            XCTAssertFalse(state.searching)
+            state.choose(first.matches[0])
+            return PDFSearch.scan(self.hits(501), on: index, query: query, limit: limit)
+        }
+        XCTAssertEqual(state.selection, chosen, "重复点击和晚到的页都不能替换选区")
+        XCTAssertTrue(state.term.isEmpty)
+        XCTAssertTrue(state.results.isEmpty)
+        XCTAssertFalse(state.truncated)
     }
 
     func testCancelledOldSearchCannotEndNewSearchWhileItIsLoading() async {

@@ -119,6 +119,44 @@ final class PDFReaderTests: XCTestCase {
         XCTAssertEqual(pdf.page(at: match.page)?.selection(for: match.range)?.string, "Page 3")
     }
 
+    func testRepeatedSearchSelectsReaderPagesAndPreservesInk() async throws {
+        let container = try ModelContainer(for: Book.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let book = Book(title: "样书", format: .pdf, storedFileName: "sample.pdf")
+        container.mainContext.insert(book)
+        let pdf = try document()
+        let view = ContinuousPDFView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        let markup = PDFMarkup()
+        markup.attach(to: view, book: book)
+        view.display(pdf)
+        view.layoutIfNeeded()
+
+        for index in [3, 1] {
+            let state = PDFSearchState()
+            state.query = "page \(index + 1)"
+            await state.find(pageCount: pdf.pageCount, debounce: .zero) { page, query, limit in
+                PDFSearch.scan((pdf.page(at: page)?.string ?? "") as NSString, on: page, query: query, limit: limit)
+            }
+            state.choose(try XCTUnwrap(state.results.first))
+            let match = try XCTUnwrap(state.selection)
+            XCTAssertTrue(view.select(match, animate: false))
+            let page = try XCTUnwrap(pdf.page(at: index))
+            XCTAssertTrue(view.currentSelection?.pages.first === page)
+            XCTAssertEqual(view.currentSelection?.string, "Page \(index + 1)")
+            if index == 3 {
+                markup.isEditing = true
+                let overlay = try XCTUnwrap(markup.pdfView(view, overlayViewFor: page) as? PDFInkOverlay)
+                overlay.canvas.drawing = inkDrawing()
+                markup.canvasViewDrawingDidChange(overlay.canvas)
+                markup.endEditing()
+            }
+        }
+        let other = ModelContext(container)
+        let restored = try XCTUnwrap(other.fetch(FetchDescriptor<Book>()).first)
+        XCTAssertEqual(restored.pdfInk.map(\.pageIndex), [3])
+        let data = try XCTUnwrap(restored.pdfInk.first?.data)
+        XCTAssertEqual(try PKDrawing(data: data).strokes.count, 1)
+    }
+
     func testSearchReturnsEveryOccurrenceOnSamePage() async throws {
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
         let data = renderer.pdfData { context in

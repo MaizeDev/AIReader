@@ -1,7 +1,7 @@
 import PDFKit
 import SwiftUI
 
-struct PDFMatch: Identifiable {
+struct PDFMatch: Identifiable, Equatable {
     let page: Int
     let range: NSRange
     let excerpt: String
@@ -85,6 +85,20 @@ final class PDFSearchState {
     private(set) var results: [PDFMatch] = []
     private(set) var truncated = false
     private(set) var searching = false
+    private(set) var selection: PDFMatch?
+    var isPresented = false
+
+    func choose(_ match: PDFMatch) {
+        guard selection == nil else { return }
+        // 点结果时可能还在逐页扫描。先结束本次查询，再让面板处理跳转和关闭。
+        generation += 1
+        searching = false
+        query = ""
+        results = []
+        truncated = false
+        selection = match
+        isPresented = false
+    }
 
     func find(pageCount: Int, debounce: Duration = .milliseconds(250),
               loadPage: (Int, String, Int) async -> PDFSearch.Page) async {
@@ -116,20 +130,20 @@ final class PDFSearchState {
 }
 
 struct PDFSearchSheet: View {
-    let document: PDFDocument
+    let url: URL?
+    let pageCount: Int
     let select: (PDFMatch) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var search = PDFSearch()
     @State private var state = PDFSearchState()
-    @FocusState private var focused: Bool
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(state.results) { match in
+                // 列表行可能比面板活得更久，不让它持有搜索会话或阅读器回调。
+                ForEach(state.results) { [weak state] match in
                     Button {
-                        select(match)
-                        dismiss()
+                        state?.choose(match)
                     } label: {
                         VStack(alignment: .leading, spacing: Spacing.xxs) {
                             Text(match.excerpt.isEmpty ? "第 \(match.page + 1) 页" : "第 \(match.page + 1) 页 · 第 \(match.occurrence + 1) 处").font(.headline)
@@ -167,12 +181,17 @@ struct PDFSearchSheet: View {
                     Button("关闭", systemImage: "xmark") { dismiss() }
                 }
             }
-            .searchable(text: $state.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索文中内容")
-            .searchFocused($focused)
-            .onAppear { focused = true }
+            .searchable(text: $state.query, isPresented: $state.isPresented,
+                        placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索文中内容")
+            .onAppear { state.isPresented = true }
+            .onChange(of: state.selection) { _, match in
+                guard let match else { return }
+                select(match)
+                dismiss()
+            }
             .task(id: state.term) {
-                guard let url = document.documentURL else { return }
-                await state.find(pageCount: document.pageCount) { index, term, remaining in
+                guard let url else { return }
+                await state.find(pageCount: pageCount) { index, term, remaining in
                     await search.matches(on: index, query: term, url: url, limit: remaining)
                 }
             }

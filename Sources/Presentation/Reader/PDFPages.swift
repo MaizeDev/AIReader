@@ -88,12 +88,10 @@ struct PDFReader: View {
                     if !voiceOver { showsTools = false }
                 }
             case .search:
-                PDFSearchSheet(document: document) { match in
-                    guard let page = document.page(at: match.page),
-                          let selection = page.selection(for: match.range) else { return }
-                    controls.view?.setCurrentSelection(selection, animate: !reduceMotion)
-                    controls.view?.go(to: selection)
-                    if !voiceOver { showsTools = false }
+                PDFSearchSheet(url: document.documentURL, pageCount: document.pageCount) {
+                    [weak view = controls.view, reduceMotion, voiceOver, tools = $showsTools] match in
+                    guard view?.select(match, animate: !reduceMotion) == true else { return }
+                    if !voiceOver { tools.wrappedValue = false }
                 }
             }
         }
@@ -258,6 +256,14 @@ private struct PDFActionStyle: ButtonStyle {
 }
 
 final class ContinuousPDFView: PDFView {
+    func select(_ match: PDFMatch, animate: Bool) -> Bool {
+        guard let page = document?.page(at: match.page),
+              let selection = page.selection(for: match.range) else { return false }
+        setCurrentSelection(selection, animate: animate)
+        go(to: selection)
+        return true
+    }
+
     func display(_ document: PDFDocument) {
         backgroundColor = .black
         displaysPageBreaks = true
