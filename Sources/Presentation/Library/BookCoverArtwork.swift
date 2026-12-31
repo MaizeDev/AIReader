@@ -123,17 +123,28 @@ final class CoverImageCache {
 }
 
 struct BookCoverThumbnail: View {
-    let book: Book
-    var side: CGFloat = 30
+    let title: String
+    let coverFileName: String?
+    let side: CGFloat
+
+    init(book: Book, side: CGFloat = 30) {
+        self.init(title: book.title, coverFileName: book.coverFileName, side: side)
+    }
+
+    init(title: String, coverFileName: String?, side: CGFloat) {
+        self.title = title
+        self.coverFileName = coverFileName
+        self.side = side
+    }
 
     private var coverImage: UIImage? {
-        guard let fileName = book.coverFileName else { return nil }
+        guard let fileName = coverFileName else { return nil }
         return CoverImageCache.shared.image(named: fileName)
     }
 
     var body: some View {
         RoundedRectangle(cornerRadius: side / 4, style: .continuous)
-            .fill(Palette.cover(forTitle: book.title))
+            .fill(Palette.cover(forTitle: title))
             .frame(width: side, height: side)
             .overlay {
                 if let coverImage {

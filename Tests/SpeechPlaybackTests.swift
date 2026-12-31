@@ -26,6 +26,88 @@ final class SpeechPlaybackTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func testSkipForwardUsesLocalTimeThenReusesNextWithoutResumingPause() async throws {
+        audio.heldRequests = [2]
+        let first = try await start()
+        try await waitUntil { audio.hasPendingRequest(2) }
+        XCTAssertEqual(reader.positionLabel(compact: true), "1/3 段")
+        first.currentTime = 7
+        reader.skipForward()
+        XCTAssertEqual(first.currentTime, 37)
+        XCTAssertEqual(reader.currentSegment, 0)
+        reader.pause()
+        reader.skipForward()
+        XCTAssertEqual(reader.state, .loading)
+        XCTAssertEqual(reader.loadingStage, .synthesizing)
+        XCTAssertEqual(progress, .init(segment: 1, location: 3))
+        reader.skipForward()
+        audio.finishRequest(2)
+        try await waitUntil { reader.state == .paused }
+        XCTAssertEqual(audio.players.last?.plays, 0)
+        XCTAssertEqual(audio.requests, ["甲。", "乙。"])
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(reader.currentSegment, 1)
+    }
+
+    func testSkipPastFinalSegmentEndsPlayback() async throws {
+        reader.startAfterConsent(.resumeProgress, text: "短句。", source: .fixture(id))
+        try await waitUntil { reader.isPlaying }
+        audio.players.first?.currentTime = 40
+        reader.skipForward()
+        XCTAssertNil(progress)
+        XCTAssertNil(reader.source)
+        XCTAssertEqual(reader.state, .idle)
+        try await assertReleased()
+    }
+
+    func testLoadingStagesAndRetryRequireMatchingFailedSource() async throws {
+        let source = SpeechSource.fixture(id)
+        audio.heldRequests = [1]
+        SpeechProgress.save(for: id, segment: 1, location: 3)
+        let extraction = reader.startExtractingAfterConsent(.resumeProgress, source: source, extract: {
+            EPUBSpeechContent(text: self.text, anchors: [])
+        }) { _ in
+            XCTAssertEqual(self.reader.loadingStage, .segmenting)
+        }
+        XCTAssertEqual(reader.loadingStage, .extracting)
+        await extraction.value
+        try await waitUntil { audio.hasPendingRequest(1) }
+        XCTAssertEqual(reader.loadingStage, .synthesizing)
+        reader.reopenAfterConsent(.resumeProgress, source: source, voice: "other")
+        XCTAssertNotEqual(reader.voice, "other")
+        audio.finishRequest(1, error: FishAudioError.timedOut)
+        try await waitUntil { !reader.isActive }
+        XCTAssertEqual(reader.state, .failed(FishAudioError.timedOut.localizedDescription))
+        XCTAssertEqual(reader.failureTitle, "语音服务响应超时")
+        XCTAssertFalse(reader.failureNeedsSettings)
+        XCTAssertEqual(reader.request(for: source), .confirm(.resumeProgress))
+        reader.reopenAfterConsent(.resumeProgress, source: .fixture(UUID()), voice: "other")
+        XCTAssertEqual(reader.source, source)
+        XCTAssertEqual(audio.requests, ["乙。"])
+        XCTAssertEqual(progress, .init(segment: 1, location: 3))
+        reader.stop()
+        reader.reopenAfterConsent(.resumeProgress, source: source, voice: "other")
+        XCTAssertEqual(reader.state, .idle)
+    }
+
+    func testServiceFailuresDistinguishPermissionAndSuppressTransportDetails() async throws {
+        audio.heldRequests = [1, 2]
+        let source = SpeechSource.fixture(id)
+        reader.startAfterConsent(.resumeProgress, text: text, source: source)
+        try await waitUntil { audio.hasPendingRequest(1) }
+        audio.finishRequest(1, error: FishAudioError.missingScope)
+        try await waitUntil { !reader.isActive }
+        XCTAssertTrue(reader.failureNeedsSettings)
+        XCTAssertEqual(reader.failureTitle, "缺少朗读权限")
+        reader.startAfterConsent(.resumeProgress, text: text, source: source)
+        try await waitUntil { audio.hasPendingRequest(2) }
+        audio.finishRequest(2, error: FishAudioError.transport("private"))
+        try await waitUntil { !reader.isActive }
+        XCTAssertFalse(reader.failureNeedsSettings)
+        XCTAssertEqual(reader.state, .failed("无法连接语音服务，请检查网络后重试。"))
+    }
+
     func testReentryControlsSameSessionButAnotherBookRequiresConsent() async throws {
         let first = try await start()
         try await waitUntil { self.audio.requests.count == 2 }
@@ -80,7 +162,7 @@ final class SpeechPlaybackTests: XCTestCase {
         let source = SpeechSource.fixture(id, format: .epub)
         let locator = Locator(href: URL(string: "one.xhtml")!, mediaType: .xhtml, title: "第一章")
         let anchor = EPUBSpeechAnchor(offset: 0, locator: locator)
-        let task = reader.startEPUBAfterConsent(.resumeProgress, source: source, extract: {
+        let task = reader.startExtractingAfterConsent(.resumeProgress, source: source, extract: {
             EPUBSpeechContent(text: "一章。", anchors: [anchor])
         })
         XCTAssertEqual(reader.source, source)
@@ -184,7 +266,7 @@ final class SpeechPlaybackTests: XCTestCase {
         let new = Locator(href: URL(string: "new.xhtml")!, mediaType: .xhtml)
         let reading = XCTestExpectation(description: "旧书首段已拼接，等待读取下一段")
         SpeechProgress.save(for: id, segment: 1, location: 4)
-        let first = reader.startEPUBAfterConsent(.restart, source: .fixture(id, format: .epub)) {
+        let first = reader.startExtractingAfterConsent(.restart, source: .fixture(id, format: .epub)) {
             let value = await EPUBSpeechContent.extract(from: ScriptedEPUBContent { @Sendable index in
                 if index == 1 {
                     reading.fulfill()
@@ -201,7 +283,7 @@ final class SpeechPlaybackTests: XCTestCase {
         } onContent: { _ in XCTFail("不能缓存旧正文或锚点") }
         await fulfillment(of: [reading], timeout: 3)
         var cached: EPUBSpeechContent?
-        let second = reader.startEPUBAfterConsent(.resumeProgress, source: .fixture(id, format: .epub)) {
+        let second = reader.startExtractingAfterConsent(.resumeProgress, source: .fixture(id, format: .epub)) {
             await EPUBSpeechContent.extract(from: ScriptedEPUBContent { @Sendable index in
                 guard index < 2 else { return nil }
                 return SVGContentElement(locator: new, svg: "<svg/>", caption: index == 0 ? "🎨。" : "新段。")
@@ -425,6 +507,7 @@ final class SpeechPlaybackTests: XCTestCase {
         reader.audioPlayerDidFinishPlaying(player, successfully: true)
         try await waitUntil { audio.prefetchCancelled }
         try await assertFailure()
+        XCTAssertEqual(reader.failureTitle, "音频解码失败")
         XCTAssertEqual(audio.requests, ["甲。", "乙。"])
         XCTAssertEqual(progress, .init(segment: 0, location: 0))
     }
@@ -868,6 +951,9 @@ private final class PlaybackStub: SpeechSynthesizing {
 
 /// 仅在主线程读写替身状态；模拟播放控制和回调身份，不打开音频硬件。
 private final class StubPlayer: AVAudioPlayer, @unchecked Sendable {
+    override var duration: TimeInterval { 60 }
+    private var elapsed: TimeInterval = 0
+    override var currentTime: TimeInterval { get { elapsed } set { elapsed = newValue } }
     var canPrepare = true
     var canPlay = true
     var stopped = false

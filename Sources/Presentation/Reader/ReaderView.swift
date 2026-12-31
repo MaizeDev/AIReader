@@ -9,6 +9,7 @@ private typealias PDFDocument = PDFKit.PDFDocument
 struct ReaderView: View {
     let book: Book
 
+    @Environment(\.readerVisible) private var readerVisible
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -45,14 +46,29 @@ struct ReaderView: View {
         VStack(spacing: 0) {
             if !isPDF { bar(isTop: true) }
             pages.frame(maxWidth: .infinity, maxHeight: .infinity)
-            if !isPDF { bar(isTop: false) }
+            if !isPDF {
+                bar(isTop: false)
+                    .overlay(alignment: .trailing) {
+                        if speechAvailable, speech.source?.matches(speechSource) != true {
+                            speechButton.padding(.horizontal, Spacing.md)
+                        }
+                    }
+            }
+            if speech.source != nil {
+                SpeechMiniPlayer(inReader: true)
+                    .padding(.vertical, Spacing.xxs)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.horizontal, Spacing.md)
+            }
         }
         .background(SwiftUI.Color(uiColor: .systemBackground).ignoresSafeArea())
         .toolbarVisibility(.hidden, for: .navigationBar, .tabBar)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsTools)
         .accessibilityAction(.escape) { dismiss() }
         .task { await open() }
+        .onAppear { readerVisible.wrappedValue = true }
         .onDisappear {
+            readerVisible.wrappedValue = false
             epubFollowTask?.cancel()
             epubFollowTask = nil
         }
@@ -66,13 +82,6 @@ struct ReaderView: View {
                 return
             }
             followEPUBIfNeeded()
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if speechAvailable {
-                speechButton
-                    .containerRelativeFrame(.horizontal, count: 3, span: 1, spacing: 0, alignment: .trailing)
-                    .padding(Spacing.md)
-            }
         }
         .sheet(isPresented: $showsEPUBContents) {
             EPUBContents(entries: epubContents) { link in
@@ -257,64 +266,25 @@ struct ReaderView: View {
         Button {
             speechPrompt = speech.request(for: speechSource)
         } label: {
-            HStack(spacing: Spacing.xs) {
-                Image(systemName: speechIcon)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .font(.title3.weight(.medium))
-                if speech.totalSegments > 1, speechLocation != nil {
-                    Text("\(speech.currentSegment + 1)/\(speech.totalSegments)")
-                        .font(.caption.monospacedDigit().weight(.medium))
-                        .lineLimit(2).minimumScaleFactor(0.4)
-                }
-            }
-            .padding(.horizontal, Spacing.xs)
-            .frame(minWidth: Spacing.minimumTouch, minHeight: Spacing.minimumTouch)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            Label("朗读本书", systemImage: "speaker.wave.2")
+                .labelStyle(.iconOnly)
+                .font(.title3.weight(.medium))
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(speechLabel)
-        .accessibilityValue(speech.totalSegments > 1 && speechLocation != nil ? "第 \(speech.currentSegment + 1) 段，共 \(speech.totalSegments) 段" : "")
+        .buttonStyle(ReaderToolStyle())
         .accessibilityHint("使用 Fish Audio 朗读本书")
         .contextMenu {
             Button("从头重读", systemImage: "backward.end.fill") {
                 speechPrompt = speech.request(.restart, for: speechSource)
             }
-            if speech.source?.matches(speechSource) == true {
-                Button("停止朗读", systemImage: "stop.fill") {
-                    if speech.source?.matches(speechSource) == true { speech.stop() }
-                }
-            }
         }
         .modifier(SpeechStartDialogs(speech: speech, prompt: $speechPrompt, source: speechSource, onConfirm: beginSpeech))
     }
 
-    private var speechIcon: String {
-        switch speech.state(for: speechSource) {
-        case .playing: "speaker.wave.2.fill"
-        case .loading: "hourglass"
-        case .paused: "speaker.slash"
-        case .idle, .failed: "speaker.wave.2"
-        }
-    }
-
-    private var speechLabel: String {
-        switch speech.state(for: speechSource) {
-        case .playing: "暂停朗读"
-        case .loading: "停止朗读"
-        case .paused: "继续朗读"
-        case .idle: "朗读本书"
-        case .failed: "朗读失败"
-        }
-    }
-
     private func beginSpeech(_ mode: SpeechReader.StartMode) {
         if book.format == .epub {
-            // 异步任务只捕获文件地址；退出阅读页不取消已经授权的提取。
-            let url = try? BookStorage.fileURL(named: book.storedFileName)
             let source = SpeechSource(book: book, chapterTitles: EPUBTOCEntry.chapterTitles(epubContents))
-            speech.startEPUBAfterConsent(mode, source: source, voice: speechVoice, extract: {
-                guard let url else { return nil }
-                return await ReadiumPublicationService().extractSpeechContent(at: url)
+            speech.startExtractingAfterConsent(mode, source: source, voice: speechVoice, extract: {
+                await source.extractContent()
             })
         } else {
             speech.startAfterConsent(mode, text: speechText, source: speechSource, voice: speechVoice)

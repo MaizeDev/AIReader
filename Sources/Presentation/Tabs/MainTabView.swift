@@ -1,11 +1,16 @@
 import SwiftData
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var readerVisible: Binding<Bool> = .constant(false)
+}
+
 /// App 的基础框架。书架负责书籍列表和导入，其余 Tab 先保留独立入口。
 struct MainTabView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(SpeechReader.self) private var speech
     @AppStorage("speech.rate") private var speechRate = 1.0
+    @State private var readerVisible = false
     @State private var router = AppRouter.shared
     @State private var didCheckSimulatorImport = false
 
@@ -19,6 +24,11 @@ struct MainTabView: View {
         }
         .tint(Palette.tabHighlight)
         .tabBarMinimizeBehavior(.onScrollDown)
+        // 隐藏 Tab 栏并不保证隐藏后来出现的 accessory，阅读页自行提供播放条。
+        .environment(\.readerVisible, $readerVisible)
+        .tabViewBottomAccessory(isEnabled: speech.source != nil && !readerVisible) {
+            SpeechMiniPlayer(inReader: false)
+        }
         .onChange(of: speechRate, initial: true) { speech.updateRate(Float(speechRate)) }
         .task { await importSimulatorBooksIfRequested() }
     }

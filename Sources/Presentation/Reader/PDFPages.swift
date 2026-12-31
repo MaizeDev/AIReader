@@ -162,16 +162,13 @@ struct PDFReader: View {
                     Button("搜索", systemImage: "magnifyingglass") {
                         sheet = .search
                     }
-                    Button(speechActionLabel, systemImage: speechIcon) {
-                        requestSpeech(.resumeProgress)
-                    }
-                    .contextMenu {
-                        Button("从头重读", systemImage: "backward.end.fill") {
-                            requestSpeech(.restart)
+                    if speech.source?.matches(speechSource) != true {
+                        Button("朗读当前页", systemImage: "speaker.wave.2") {
+                            requestSpeech(.resumeProgress)
                         }
-                        if speech.source?.matches(speechSource) == true {
-                            Button("停止朗读", systemImage: "stop.fill") {
-                                if speech.source?.matches(speechSource) == true { speech.stop() }
+                        .contextMenu {
+                            Button("从头重读", systemImage: "backward.end.fill") {
+                                requestSpeech(.restart)
                             }
                         }
                     }
@@ -202,25 +199,6 @@ struct PDFReader: View {
     private func requestSpeech(_ mode: SpeechReader.StartMode) {
         requestedPage = pageIndex
         speechPrompt = speech.request(mode, for: speechSource)
-    }
-
-    private var speechIcon: String {
-        switch speech.state(for: speechSource) {
-        case .playing: "speaker.wave.2.fill"
-        case .loading: "hourglass"
-        case .paused: "speaker.slash"
-        case .idle, .failed: "speaker.wave.2"
-        }
-    }
-
-    /// 按钮标签随播放状态变化：未朗读时为「朗读当前页」，播放中/暂停时切换为对应操作。
-    private var speechActionLabel: String {
-        switch speech.state(for: speechSource) {
-        case .playing: "暂停朗读"
-        case .paused: "继续朗读"
-        case .loading: "停止朗读"
-        case .idle, .failed: "朗读当前页"
-        }
     }
 }
 

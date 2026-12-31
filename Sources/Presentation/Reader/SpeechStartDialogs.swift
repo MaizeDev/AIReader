@@ -30,6 +30,7 @@ struct SpeechStartDialogs: ViewModifier {
     let speech: SpeechReader
     @Binding var prompt: SpeechReader.Prompt?
     let source: SpeechSource
+    var inReader = true
     let onConfirm: (SpeechReader.StartMode) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -44,25 +45,19 @@ struct SpeechStartDialogs: ViewModifier {
         Binding(get: { mode != nil }, set: { if !$0 { prompt = nil } })
     }
 
-    private var speechFailure: Binding<Bool> {
-        Binding(
-            get: { if case .failed = speech.state(for: source) { true } else { false } },
-            set: { if !$0 { if case .failed = speech.state(for: source) { speech.stop() } } }
-        )
-    }
-
-    /// 失败是否与 API Key 配置有关（无 Key、Key 失效、缺权限、额度不足），是则提供「前往设置」。
-    private var speechFailureNeedsSettings: Bool {
-        guard case .failed(let message) = speech.state(for: source) else { return false }
-        return message.contains("API Key") || message.contains("Key") || message.contains("tts:write") || message.contains("额度")
+    private var retryMessage: String? {
+        guard mode == .resumeProgress, case .failed(let message) = speech.state(for: source) else { return nil }
+        return message
     }
 
     private var consentMessage: String {
         let replacement = speech.isActive && speech.source?.matches(source) == false ? "确认后将停止当前朗读。" : ""
-        return replacement + "\(source.scope)会发送到 Fish Audio 进行语音合成。返回书架或切换标签后仍会继续，直到停止或读完。在设置中保存的 API Key 仅存于本机钥匙串。"
+        let failure = retryMessage.map { $0 + "\n\n" } ?? ""
+        return failure + replacement + "\(source.scope)会发送到 Fish Audio 进行语音合成。返回书架或切换标签后仍会继续，直到停止或读完。在设置中保存的 API Key 仅存于本机钥匙串。"
     }
 
     private func goToSettings() {
+        guard inReader else { AppRouter.shared.selectedTab = .settings; return }
         // 保持阅读器所在 Tab 可见，等导航栈完成返回后再切换，避免中断封面缩放转场。
         showSettingsAfterExit = true
         dismiss()
@@ -70,14 +65,6 @@ struct SpeechStartDialogs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("朗读失败", isPresented: speechFailure) {
-                if speechFailureNeedsSettings {
-                    Button("前往设置", action: goToSettings)
-                }
-                Button("好", role: .cancel) {}
-            } message: {
-                if case .failed(let message) = speech.state(for: source) { Text(message) }
-            }
             .alert("还没有填写朗读 API Key", isPresented: Binding(
                 get: { prompt == .missingKey },
                 set: { if !$0 { prompt = nil } }
@@ -89,7 +76,12 @@ struct SpeechStartDialogs: ViewModifier {
             }
             .confirmationDialog("使用 Fish Audio 朗读", isPresented: isConfirming,
                                 titleVisibility: .visible, presenting: mode) { mode in
-                Button(mode == .restart ? "同意并从头重读" : "同意并开始朗读") { onConfirm(mode) }
+                if retryMessage != nil, speech.failureNeedsSettings {
+                    Button("前往设置", action: goToSettings)
+                }
+                Button(mode == .restart ? "同意并从头重读" : (retryMessage == nil ? "同意并开始朗读" : "同意并重试")) {
+                    onConfirm(mode)
+                }
                 Button("取消", role: .cancel) {}
             } message: { _ in
                 Text(consentMessage)

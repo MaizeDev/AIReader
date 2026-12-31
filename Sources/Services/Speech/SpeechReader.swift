@@ -22,6 +22,24 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         case failed(String)
     }
 
+    enum LoadingStage: String {
+        case extracting = "正在提取文字"
+        case segmenting = "正在分段"
+        case synthesizing = "正在生成语音"
+        case preparing = "正在准备播放"
+    }
+
+    private(set) var loadingStage = LoadingStage.extracting
+    private(set) var loadingSince = ContinuousClock.now
+    private(set) var failureTitle = "朗读失败"
+    private(set) var failureNeedsSettings = false
+
+    private func beginLoading(_ stage: LoadingStage) {
+        loadingStage = stage
+        loadingSince = .now
+        state = .loading
+    }
+
     enum StartMode { case resumeProgress, restart }
 
     enum Prompt: Equatable {
@@ -160,13 +178,18 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         return EPUBSpeechAnchor.at(currentLocation, in: epubAnchors)
     }
 
-    var positionLabel: String {
+    var positionLabel: String { positionLabel(compact: false) }
+
+    func positionLabel(compact: Bool) -> String {
         if let page = source?.pageIndex { return "第 \(page + 1) 页" }
         if let locator = currentAnchor?.locator {
             if let title = locator.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { return title }
             if let title = source?.chapterTitles[locator.href.removingFragment().string] { return title }
         }
-        if totalSegments > 0 { return "第 \(currentSegment + 1) 段，共 \(totalSegments) 段" }
+        if totalSegments > 0 {
+            if compact { return "\(currentSegment + 1)/\(totalSegments) 段" }
+            return "第 \(currentSegment + 1) 段，共 \(totalSegments) 段"
+        }
         return source?.format.displayName ?? ""
     }
 
@@ -196,9 +219,20 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         return .confirm(mode)
     }
 
+    /// 用户再次确认后只重开原文件（PDF 只取原页），不会持有阅读页或已失败的正文。
+    func reopenAfterConsent(_ mode: StartMode, source target: SpeechSource, voice: String) {
+        guard source == target else { return }
+        if mode == .resumeProgress {
+            guard case .failed = state else { return }
+        }
+        startExtractingAfterConsent(mode, source: target, voice: voice, extract: {
+            await target.extractContent()
+        })
+    }
+
     /// 确认时同步登记提取任务，让全局停止、移除书籍和下一次确认都能立即取消它。
     @discardableResult
-    func startEPUBAfterConsent(
+    func startExtractingAfterConsent(
         _ mode: StartMode, source: SpeechSource, voice: String? = nil,
         extract: @escaping @MainActor () async -> EPUBSpeechContent?,
         onContent: @escaping @MainActor (EPUBSpeechContent) -> Void = { _ in }
@@ -206,7 +240,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         stop()
         self.source = source
         if let voice { self.voice = voice }
-        state = .loading
+        beginLoading(.extracting)
         let task = Task { [weak self] in
             guard !Task.isCancelled else { return }
             let content = await extract()
@@ -233,16 +267,16 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     private func startPrepared(_ mode: StartMode, text: String, source: SpeechSource) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            state = .failed("没有可朗读的内容。")
+            fail("没有可朗读的内容。", title: "没有可朗读的文字")
             return
         }
         guard let key = loadKey(), !key.isEmpty else {
-            state = .failed(FishAudioError.missingKey.localizedDescription)
+            failService(.missingKey)
             return
         }
         // 仅明确确认重读且正文、Key 均有效时，才主动重置旧断点。
         if mode == .restart { SpeechProgress.clear(for: source.bookID) }
-        state = .loading
+        beginLoading(.segmenting)
 
         // 长文本的全文分段在后台执行，避免阻塞主线程；完成后回主线程配置断点与开始播放。
         // 缩短首段请求，其余分段使用常规上限；停止时能取消在途分段或合成。
@@ -296,11 +330,10 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         pausedByInterruption = false
         guard let player else {
             guard segments.indices.contains(currentSegment), let key = continuationKey() else { return }
-            state = .loading
             enqueueSegment(currentSegment, apiKey: key)
             return
         }
-        state = .loading
+        beginLoading(.preparing)
         loadTask = Task { [weak self] in
             await self?.play(player, apiKey: nil)
         }
@@ -350,7 +383,6 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         // jump 后当前分段与位置切换到目标，state 置 .loading 表示等待目标段合成。
         currentSegment = index
         currentLocation = offset
-        state = .loading
         enqueueSegment(index, apiKey: key)
     }
 
@@ -384,7 +416,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
 
     private func continuationKey() -> String? {
         guard let key = loadKey(), !key.isEmpty else {
-            fail("暂时无法读取 Fish Audio API Key，请稍后重试或前往「设置」检查。")
+            fail("暂时无法读取 Fish Audio API Key，请稍后重试或前往「设置」检查。", title: "无法读取 API Key", settings: true)
             return nil
         }
         return key
@@ -419,7 +451,28 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         Task { [session] in await session.release(sessionID) }
     }
 
-    private func fail(_ message: String) {
+    private func failService(_ error: FishAudioError) {
+        let title: String
+        switch error {
+        case .missingKey: title = "未填写 API Key"
+        case .invalidKey: title = "API Key 无效"
+        case .missingScope: title = "缺少朗读权限"
+        case .insufficientCredit: title = "额度不足"
+        case .timedOut: title = "语音服务响应超时"
+        case .rateLimited: title = "请求过于频繁"
+        case .server: title = "语音服务不可用"
+        case .emptyAudio: title = "未收到音频"
+        case .transport:
+            fail("无法连接语音服务，请检查网络后重试。", title: "连接失败")
+            return
+        }
+        fail(error.localizedDescription, title: title,
+             settings: [.missingKey, .invalidKey, .missingScope, .insufficientCredit].contains(error))
+    }
+
+    private func fail(_ message: String, title: String = "朗读失败", settings: Bool = false) {
+        failureTitle = title
+        failureNeedsSettings = settings
         releasePlayback()
         state = .failed(message)
     }
@@ -438,6 +491,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     }
 
     private func enqueueSegment(_ index: Int, apiKey: String, reusing prepared: Task<Data, Error>? = nil) {
+        beginLoading(.synthesizing)
         // 先登记转交的句柄；即使加载任务还没开始，停止也能取消这条请求。
         synthesisTask = prepared
         loadTask = Task { [weak self] in
@@ -451,7 +505,6 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             fail("没有可朗读的内容。")
             return
         }
-        state = .loading
         if currentSegment != index || currentLocation < segments[index].location {
             currentSegment = index
             currentLocation = segments[index].location
@@ -474,7 +527,12 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             }
             guard !Task.isCancelled else { return }
             synthesisTask = nil
-            let next = try makePlayer(data)
+            beginLoading(.preparing)
+            let next: AVAudioPlayer
+            do { next = try makePlayer(data) } catch {
+                fail("朗读音频解码失败，请重试。", title: "音频解码失败")
+                return
+            }
             player = next
             next.delegate = self
             next.enableRate = true
@@ -483,7 +541,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         } catch {
             // 仅主动取消的旧任务可以静默退出。请求本身也可能单独返回取消错误。
             guard !Task.isCancelled else { return }
-            fail(error.localizedDescription)
+            if let failure = error as? FishAudioError { failService(failure) }
+            else { fail("未能生成语音，请稍后重试。", title: "语音生成失败") }
         }
     }
 
@@ -537,31 +596,46 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             }
             // 段尾同时暂停时保留播放器，不能推进或清除断点。
             guard self.state == .playing else { return }
-            let next = self.currentSegment + 1
-            guard next < self.segments.count else {
-                if let source { SpeechProgress.clear(for: source.bookID) }
-                self.stop()
-                return
-            }
-            // 本段确已播完。即使下一段暂时无法合成，也应从未读段开始续读。
-            self.saveProgress(segment: next, location: self.segments[next].location)
-            guard let key = self.continuationKey() else { return }
-            let prepared = self.prefetch.flatMap { entry in
-                entry.index == next && entry.voice == self.voice ? entry.task : nil
-            }
-            if prepared != nil { self.prefetch = nil }
-            self.cancelSegment()
-            self.currentSegment = next
-            self.currentLocation = self.segments[next].location
-            self.state = .loading
-            self.enqueueSegment(next, apiKey: key, reusing: prepared)
+            self.advanceAfterSegment()
         }
+    }
+
+    /// 仅当前段有可靠时长。超出时到下一段开头，不推算或合成更多段；暂停时保持静音。
+    func skipForward() {
+        guard state == .playing || state == .paused, let player else { return }
+        let target = player.currentTime + 30
+        if target < player.duration {
+            player.currentTime = target
+        } else {
+            pauseWhenReady = state == .paused
+            advanceAfterSegment()
+        }
+    }
+
+    private func advanceAfterSegment() {
+        let next = currentSegment + 1
+        guard next < segments.count else {
+            if let source { SpeechProgress.clear(for: source.bookID) }
+            stop()
+            return
+        }
+        // 自然播完或用户主动跳过本段后，即使下一段暂时无法合成，也应从未读段开始续读。
+        saveProgress(segment: next, location: segments[next].location)
+        guard let key = continuationKey() else { return }
+        let prepared = prefetch.flatMap { entry in
+            entry.index == next && entry.voice == voice ? entry.task : nil
+        }
+        if prepared != nil { prefetch = nil }
+        cancelSegment()
+        currentSegment = next
+        currentLocation = segments[next].location
+        enqueueSegment(next, apiKey: key, reusing: prepared)
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
         Task { @MainActor [weak self] in
             guard let self, self.player === player else { return }
-            self.fail("朗读音频解码失败，请重试。")
+            self.fail("朗读音频解码失败，请重试。", title: "音频解码失败")
         }
     }
 }

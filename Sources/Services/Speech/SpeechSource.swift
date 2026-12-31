@@ -1,4 +1,5 @@
 import Foundation
+import PDFKit
 
 /// 播放器只保留值快照，不持有 SwiftData 对象、阅读器或 PDF 文档。
 struct SpeechSource: Equatable {
@@ -25,6 +26,23 @@ struct SpeechSource: Equatable {
 
     func matches(_ other: SpeechSource) -> Bool {
         bookID == other.bookID && pageIndex == other.pageIndex
+    }
+
+    @MainActor
+    func extractContent() async -> EPUBSpeechContent? {
+        guard let url = try? BookStorage.fileURL(named: storedFileName) else { return nil }
+        switch format {
+        case .epub:
+            return await ReadiumPublicationService().extractSpeechContent(at: url)
+        case .txt:
+            guard let text = try? await ReaderFile.text(at: url) else { return nil }
+            return EPUBSpeechContent(text: text as String, anchors: [])
+        case .pdf:
+            guard let pageIndex, let document = try? await ReaderFile.pdf(at: url),
+                  (0..<document.pageCount).contains(pageIndex),
+                  let text = document.page(at: pageIndex)?.string else { return nil }
+            return EPUBSpeechContent(text: text, anchors: [])
+        }
     }
 
     var scope: String {

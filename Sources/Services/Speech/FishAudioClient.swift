@@ -8,6 +8,7 @@ enum FishAudioError: LocalizedError, Equatable, Sendable {
     case missingScope
     case rateLimited
     case server(Int)
+    case timedOut
     case emptyAudio
     case transport(String, retryable: Bool = true)
 
@@ -25,6 +26,8 @@ enum FishAudioError: LocalizedError, Equatable, Sendable {
             "语音服务请求过于频繁，请稍后再试。"
         case .server(let code):
             "语音服务暂时不可用（HTTP \(code)），请稍后再试。"
+        case .timedOut:
+            "等待语音服务响应超时，请检查网络或稍后重试。"
         case .emptyAudio:
             "语音服务返回了空音频，请稍后再试。"
         case .transport(let message, _):
@@ -148,6 +151,8 @@ final class FishAudioClient: @unchecked Sendable {
             throw CancellationError()
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
+        } catch let error as URLError where error.code == .timedOut {
+            throw FishAudioError.timedOut
         } catch {
             if Task.isCancelled {
                 throw CancellationError()
@@ -178,7 +183,7 @@ extension FishAudioError {
         switch self {
         case .missingKey, .invalidKey, .insufficientCredit, .missingScope, .emptyAudio:
             return false
-        case .rateLimited:
+        case .rateLimited, .timedOut:
             return true
         case .server(let code):
             return (500..<600).contains(code)

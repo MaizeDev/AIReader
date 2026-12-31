@@ -67,7 +67,7 @@ final class BookRemovalServiceTests: XCTestCase {
         let fixture = try Fixture([a, b])
         let reader = SpeechReader(loadKey: { XCTFail("已取消的提取不应读取凭据"); return nil })
         defer { reader.stop() }
-        let task = reader.startEPUBAfterConsent(.resumeProgress, source: SpeechSource(book: a), extract: { nil })
+        let task = reader.startExtractingAfterConsent(.resumeProgress, source: SpeechSource(book: a), extract: { nil })
         var service = fixture.service
         service.onRemoved = reader.stopIfRemoved
         let id = a.id
