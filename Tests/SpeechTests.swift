@@ -301,7 +301,9 @@ final class SpeechTests: XCTestCase {
         SpeechProgress.save(for: id, segment: 1, location: 6)
         let speech = SpeechReader(loadKey: { "sk-test" })
         var prompt: SpeechReader.Prompt?
-        let dialogs = SpeechStartDialogs(prompt: Binding(get: { prompt }, set: { prompt = $0 }), scope: "书籍文字") { _ in
+        let dialogs = SpeechStartDialogs(
+            speech: speech, prompt: Binding(get: { prompt }, set: { prompt = $0 }), scope: "书籍文字"
+        ) { _ in
             XCTFail("取消不得准备或发送正文")
         }
         for state in [SpeechReader.State.idle, .failed("模拟失败"), .playing, .paused, .loading] {

@@ -2,10 +2,13 @@ import SwiftUI
 
 /// 取消或点按弹窗外部仅丢弃请求。只有明确同意后才准备正文并启动合成。
 struct SpeechStartDialogs: ViewModifier {
+    let speech: SpeechReader
     @Binding var prompt: SpeechReader.Prompt?
     let scope: String
     let onConfirm: (SpeechReader.StartMode) -> Void
     @Environment(\.dismiss) private var dismiss
+
+    @State private var showSettingsAfterExit = false
 
     private var mode: SpeechReader.StartMode? {
         if case .confirm(let mode) = prompt { return mode }
@@ -16,16 +19,40 @@ struct SpeechStartDialogs: ViewModifier {
         Binding(get: { mode != nil }, set: { if !$0 { prompt = nil } })
     }
 
+    private var speechFailure: Binding<Bool> {
+        Binding(
+            get: { if case .failed = speech.state { true } else { false } },
+            set: { if !$0 { if case .failed = speech.state { speech.state = .idle } } }
+        )
+    }
+
+    /// 失败是否与 API Key 配置有关（无 Key、Key 失效、缺权限、额度不足），是则提供「前往设置」。
+    private var speechFailureNeedsSettings: Bool {
+        guard case .failed(let message) = speech.state else { return false }
+        return message.contains("API Key") || message.contains("Key") || message.contains("tts:write") || message.contains("额度")
+    }
+
+    private func goToSettings() {
+        // 保持阅读器所在 Tab 可见，等导航栈完成返回后再切换，避免中断封面缩放转场。
+        showSettingsAfterExit = true
+        dismiss()
+    }
+
     func body(content: Content) -> some View {
         content
+            .alert("朗读失败", isPresented: speechFailure) {
+                if speechFailureNeedsSettings {
+                    Button("前往设置", action: goToSettings)
+                }
+                Button("好", role: .cancel) {}
+            } message: {
+                if case .failed(let message) = speech.state { Text(message) }
+            }
             .alert("还没有填写朗读 API Key", isPresented: Binding(
                 get: { prompt == .missingKey },
                 set: { if !$0 { prompt = nil } }
             )) {
-                Button("前往设置") {
-                    AppRouter.shared.selectedTab = .settings
-                    dismiss()
-                }
+                Button("前往设置", action: goToSettings)
                 Button("取消", role: .cancel) {}
             } message: {
                 Text("朗读需要 Fish Audio API Key。前往「设置」填写并测试后，回到这本书再点朗读即可。")
@@ -36,6 +63,11 @@ struct SpeechStartDialogs: ViewModifier {
                 Button("取消", role: .cancel) {}
             } message: { _ in
                 Text("\(scope)会发送到 Fish Audio 进行语音合成。API Key 只保存在本机钥匙串。")
+            }
+            .onDisappear {
+                guard showSettingsAfterExit else { return }
+                showSettingsAfterExit = false
+                AppRouter.shared.selectedTab = .settings
             }
     }
 }

@@ -727,3 +727,10 @@
 - `python3 reopen.py Reopen-1`（13549）同一次阅读内，搜到第 7 页后取消并关闭，确认仍在第 1 页；再两次打开搜索，无旧结果，分别跳至第 52、25 页，回架末图目标对象为 0。`xcrun xcresulttool get test-results summary` 核查最终构建的 6 组 UI 结果包（含短跑及重开）各 1 通过、0 失败、0 跳过、0 运行时警告。独立构建日志有未依赖 AppIntents 而跳过元数据提取的提示。
 - `PDFSearchTests` 新增扫描中选中、重复点击与迟到页的回归，扩展任务取消断言；`PDFReaderTests` 新增同一阅读视图两次搜索的 PDFKit 选区及内存 SwiftData 跨上下文读回笔迹。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 通过。`xcrun xcresulttool get test-results summary`、`tests`、`get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_17-03-46-+0800.xcresult`：198 项通过（PDF 搜索 10、阅读器 16），0 失败、0 跳过，结果包无运行时、测试或构建警告。命令行仍提示通用模拟器占位设备缺少系统版本。
 - **交接 10 TXT 生命周期测量（未开始）**。09b 的业务对象逐轮滞留在本次模拟器序列未再复现。UI 驱动核对的是页码，选区内容和笔迹由离线测试覆盖，未验证真机高亮视觉、手写操作、长期内存和其他系统版本。
+
+
+## 2026-12-31 · 真机反馈：朗读前往设置后重开 EPUB 崩溃
+
+- 读取用户 Xcode 已暂停进程的 `process status`、`bt 90`：主线程 `EXC_BREAKPOINT`，UIKit 自定义转场在导航布局时启动。原路径同时切 Tab 和 dismiss。EPUB/TXT 与 PDF 的缺 Key 和朗读失败提示统一由 `SpeechStartDialogs` 处理，先登记跳转并 dismiss，消失后才切设置，不加延迟、不移除书架缩放。
+- `xcrun simctl list devices available` 后复用 iPhone 18 Pro / iOS 27.2。隔离包、自造 EPUB、`build/reopen.Z7RZQi/` 内 `bash build.sh`、`bash ui.sh`（从仓库根调用脚本路径，传入各轮名称）：初次键盘遮挡 Tab，改为输入占位文字、点清除并取消以收键盘。修复前 `before2` 第一次重开即崩溃，模拟器报告与真机同为 `UIViewControllerTransitioningRunCustomTransitionWithRequest` 调用栈。修复后 `route` 同一 UI 用例连续 3 轮开书 → 朗读 → 前往设置 → 输入并收键盘 → 回架重开 → 正常返回，1 项通过，0 运行时警告。未保存占位文字、未联网。
+- `SIMULATOR_UDID=725F4E92-009C-4BEA-B3B8-0A35F159FBAA ./scripts/verify.sh` 通过。`xcrun xcresulttool get test-results summary` 核对 18:11:19 结果包，198 通过、0 失败、0 跳过、无运行时警告。构建仍提示通用模拟器占位缺系统版本。用户真机修复后验证及真实保存与合成未执行。

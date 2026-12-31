@@ -101,18 +101,7 @@ struct PDFReader: View {
         .alert("无法保存笔迹", isPresented: $markup.saveFailed) {
             Button("好", role: .cancel) {}
         }
-        .alert("朗读失败", isPresented: speechFailure) {
-            if speechFailureNeedsSettings {
-                Button("前往设置") {
-                    AppRouter.shared.selectedTab = .settings
-                    dismiss()
-                }
-            }
-            Button("好", role: .cancel) {}
-        } message: {
-            if case .failed(let message) = speech.state { Text(message) }
-        }
-        .modifier(SpeechStartDialogs(prompt: $speechPrompt, scope: "当前页文字") { mode in
+        .modifier(SpeechStartDialogs(speech: speech, prompt: $speechPrompt, scope: "当前页文字") { mode in
             let text = document.page(at: pageIndex)?.string ?? ""
             speech.updateRate(Float(speechRate))
             speech.voice = speechVoice
@@ -225,18 +214,6 @@ struct PDFReader: View {
         case .loading: "停止"
         case .idle, .failed: "朗读当前页"
         }
-    }
-
-    private var speechFailure: Binding<Bool> {
-        Binding(
-            get: { if case .failed = speech.state { true } else { false } },
-            set: { if !$0 { if case .failed = speech.state { speech.state = .idle } } }
-        )
-    }
-
-    private var speechFailureNeedsSettings: Bool {
-        guard case .failed(let message) = speech.state else { return false }
-        return message.contains("API Key") || message.contains("Key") || message.contains("tts:write") || message.contains("额度")
     }
 }
 
