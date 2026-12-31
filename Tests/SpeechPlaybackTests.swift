@@ -1,4 +1,5 @@
 import AVFoundation
+import ReadiumShared
 import Synchronization
 import UIKit
 import XCTest
@@ -39,6 +40,44 @@ final class SpeechPlaybackTests: XCTestCase {
         XCTAssertEqual(reader.currentLocation, prefix.utf16.count)
         XCTAssertEqual(progress, .init(segment: 2, location: prefix.utf16.count))
         XCTAssertEqual(audio.requests, ["尾。", "下一句。"])
+    }
+
+    func testRestartWhileReadingEPUBOnlyCachesAndPlaysNewExtraction() async throws {
+        let old = Locator(href: URL(string: "old.xhtml")!, mediaType: .xhtml)
+        let new = Locator(href: URL(string: "new.xhtml")!, mediaType: .xhtml)
+        let reading = XCTestExpectation(description: "旧书首段已拼接，等待读取下一段")
+        SpeechProgress.save(for: id, segment: 1, location: 4)
+        let first = reader.startEPUBAfterConsent(.restart, bookId: id) {
+            let value = await EPUBSpeechContent.extract(from: ScriptedEPUBContent { @Sendable index in
+                if index == 1 {
+                    reading.fulfill()
+                    // 模拟取消时仍交付当前元素的迭代器。
+                    try? await Task.sleep(for: .seconds(5))
+                } else if index > 1 {
+                    XCTFail("取消后不应再读下一段")
+                    return nil
+                }
+                return SVGContentElement(locator: old, svg: "<svg/>", caption: "旧段。")
+            })
+            XCTAssertNil(value)
+            return value
+        } onContent: { _ in XCTFail("不能缓存旧正文或锚点") }
+        await fulfillment(of: [reading], timeout: 3)
+        var cached: EPUBSpeechContent?
+        let second = reader.startEPUBAfterConsent(.resumeProgress, bookId: id) {
+            await EPUBSpeechContent.extract(from: ScriptedEPUBContent { @Sendable index in
+                guard index < 2 else { return nil }
+                return SVGContentElement(locator: new, svg: "<svg/>", caption: index == 0 ? "🎨。" : "新段。")
+            })
+        } onContent: { cached = $0 }
+        await first.value
+        await second.value
+        try await waitUntil { reader.isPlaying }
+        XCTAssertTrue(first.isCancelled)
+        XCTAssertEqual(cached?.text, "🎨。\n新段。")
+        XCTAssertEqual(cached?.anchors, [.init(offset: 0, locator: new), .init(offset: 4, locator: new)])
+        XCTAssertEqual(audio.requests, ["新段。"])
+        XCTAssertEqual(progress, .init(segment: 1, location: 4))
     }
 
     func testOnlySuccessfulFinalSegmentClearsProgressWithoutKeyCheck() async throws {

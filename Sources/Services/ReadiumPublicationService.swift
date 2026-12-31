@@ -70,20 +70,11 @@ struct ReadiumPublicationService {
     }
 
     /// 提取 EPUB 朗读文本，并返回每个内容元素在全书文本中的 UTF-16 偏移及章节定位。
-    /// 文本组合方式与 `text(separator: "\n")` 保持一致，偏移可直接与朗读分段位置比较。
     @concurrent func extractSpeechContent(at fileURL: URL) async -> EPUBSpeechContent? {
-        guard let publication = try? await openEPUB(at: fileURL),
+        guard !Task.isCancelled, let publication = try? await openEPUB(at: fileURL),
+              !Task.isCancelled,
               let content = publication.content(from: nil) else { return nil }
-        let elements = await content.elements()
-        var text = ""
-        var anchors: [EPUBSpeechAnchor] = []
-        for element in elements {
-            guard let piece = (element as? TextualContentElement)?.text, !piece.isEmpty else { continue }
-            if !text.isEmpty { text += "\n" }
-            anchors.append(EPUBSpeechAnchor(offset: text.utf16.count, locator: element.locator))
-            text += piece
-        }
-        return EPUBSpeechContent(text: text, anchors: anchors)
+        return await EPUBSpeechContent.extract(from: content)
     }
 }
 
@@ -123,6 +114,31 @@ struct EPUBSpeechAnchor: Equatable, Sendable {
 struct EPUBSpeechContent: Sendable {
     let text: String
     let anchors: [EPUBSpeechAnchor]
+
+    /// 只保留正文和锚点。直接使用可抛错的迭代器，避免 Readium 的 sequence() 捕获取消后继续读取。
+    static func extract(from content: any Content) async -> EPUBSpeechContent? {
+        let iterator = content.iterator()
+        var text = ""
+        var anchors: [EPUBSpeechAnchor] = []
+        var offset = 0
+        do {
+            while !Task.isCancelled, let element = try await iterator.next() {
+                guard !Task.isCancelled else { return nil }
+                guard let piece = (element as? TextualContentElement)?.text, !piece.isEmpty else { continue }
+                if !text.isEmpty {
+                    text += "\n"
+                    offset += 1
+                }
+                anchors.append(EPUBSpeechAnchor(offset: offset, locator: element.locator))
+                text += piece
+                offset += piece.utf16.count
+            }
+        } catch {
+            return nil
+        }
+        guard !Task.isCancelled else { return nil }
+        return EPUBSpeechContent(text: text, anchors: anchors)
+    }
 
     /// 返回距离给定文本偏移最近（不超过该偏移）的章节定位。
     func anchor(at offset: Int) -> EPUBSpeechAnchor? {

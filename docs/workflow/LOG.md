@@ -615,3 +615,22 @@
 - 新增 `Tests/SpeechSegmenterTests.swift` 10 项和 `Tests/SpeechPlaybackTests.swift` 1 项，覆盖混合换行和空白、句子合并、混合字素及 UTF-16 位置、硬切尾段续读、多段、预取消、扫描/裁剪/硬切/最终返回取消及停止后快速重启。使用自造文本和播放替身，未接触真实密钥、私人书籍或联网合成。
 - `xcrun simctl list devices available` 无已启动设备，复用 iPhone Air / iOS 27.2。`xcodebuild test` 首轮新增定向 9 项通过，补两项后 `SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 构建及全量通过。`xcrun xcresulttool get test-results summary`、`tests` 和 `get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_07-41-51-+0800.xcresult`：181 通过、0 失败、0 跳过，含分段 10、播放 24 和原 `SpeechTests` 34 项，无运行时、测试及构建警告；构建命令仍有通用模拟器占位设备缺少系统版本的工具提示。未实测真机朗读、整机内存及续播体验。
 - 交接 **07 EPUB 提取**（未开始）：核查一次收集全部元素和反复计算正文 UTF-16 长度的代价，用自造内容验证锚点、取消及峰值；保留 02 的过期任务拦截和 06 的分段偏移与取消行为。保留本地基准和非本项改动，整轮收口前不推送。
+
+## 2026-12-31 · 07 EPUB 朗读正文提取
+
+- 起点 `62f7fd1`。`ReaderView` 确认后经 `SpeechReader.startEPUBAfterConsent` 调用 `ReadiumPublicationService.extractSpeechContent`。旧版 `content.elements()` 经 Readium 3.11.1 的 `sequence().reduce` 留下全书元素数组，每次插入锚点又计算已拼接正文的 `utf16.count`。02 会挡住过期发布，但不停止这些计算。
+- 改为 `EPUBSpeechContent.extract(from:)` 直接逐个读取 `ContentIterator.next()`，只跳过非文本、nil 或空串；保留纯空白、原始换行、章节和段落 locator。元素之间另加一个 LF，按 LF 和每段的 UTF-16 长度累加。打开前后、每次读取前后和返回时检查取消。Readium 的 `sequence()` 捕获迭代错误后会再次读取；现在取消或迭代抛错均返回 nil，不发布前缀，非取消失败沿用现有无内容提示和重新确认入口。未改 02 的发布防护、06 的分段逻辑或其他提取入口。
+- 独立探针：复用 iPhone Air / iOS 27.2，`xcrun --sdk iphonesimulator swiftc -swift-version 6 -O` 编译，链接同一批项目 Debug 模拟器 Readium 对象。用 `xcrun simctl spawn` 各跑 3 个独立进程，分别取进程内单调时钟耗时和返回时 `TASK_VM_INFO.ledger_phys_footprint_peak` 字节中位数，峰值包含进程自身。代码、生成器、自造 EPUB、`compare.sh` 和 `results.txt` 留在本地忽略目录 `build/epub-07.xBnIoZ/`，未改原基准。
+- 元素探针从起点源码抽取旧拼接循环，对照仅累加偏移但保留数组的版本和最终实现。按需生成每章 250 个 Readium 元素，含多片段中文、Latin、组合符、非 BMP、ZWJ 表情、CRLF、纯空白、带或不带说明的 SVG；计时含生成，不含开书及 XHTML 解析。另用自造 12 章 EPUB（每章标题和 250 个混排段落）直接调用新旧 `extractSpeechContent(at:)`，含打开与解析。正常组新旧正文 UTF-8 与锚点偏移的滚动校验值一致；文件组均返回 12 个不同章节 href。
+
+| 自造输入 | UTF-16 单元 / 锚点 | 旧 → 新耗时（秒） | 旧 → 新进程峰值（字节） |
+| --- | ---: | ---: | ---: |
+| 无元素 | 0 / 0 | 0.00155 → 0.00152 | 5,081,200 → 5,097,584 |
+| 20 章，5,000 元素 | 139,111 / 4,500 | 0.662 → 0.019 | 10,619,016 → 6,359,176 |
+| 48 章，12,000 元素 | 336,711 / 10,800 | 3.698 → 0.038 | 19,826,848 → 9,521,288 |
+| 12 章 EPUB 文件 | 97,730 / 3,012 | 0.814 → 0.483 | 12,093,624 → 10,651,832 |
+
+- 48 章只改偏移时为 0.040 秒、19,663,008 字节，说明该输入的耗时改善主要来自避免重复计长，峰值改善主要来自不收集整本元素。另在该组第 251 次读取时让任务自取消：旧版仍返回全部正文和 10,800 个锚点，新版返回 nil；从提取开始到返回为 3.705 → 0.00554 秒、峰值 19,826,848 → 5,376,136 字节，并非取消后的响应时延。Readium 仍会解析并缓存当前 XHTML 资源，正在打开、解析或处理单个超大元素时不保证立即停止，完整正文和锚点仍占内存。未量测 App、真机或长期内存。
+- `Tests/EPUBSpeechContentTests.swift` 新增 5 项，覆盖混排顺序、空白、逐单元正文、章节/段落锚点与分段对应、过滤、预取消、结尾取消及迭代错误。`Tests/SpeechPlaybackTests.swift` 新增 1 项，旧提取读到第二个元素时快速重启，验证仅新内容写缓存、按原断点播放且旧任务不再读取。仅用自造内容和离线替身，未使用私人书籍、真实密钥或联网合成。
+- `xcrun simctl list devices available` 无已启动设备，复用已有 iPhone Air。`SIMULATOR_UDID=42E34684-F1C0-44C3-A80E-B4DBBD7E6C17 ./scripts/verify.sh` 首次测试编译报主线程测试闭包跨隔离域错误，显式指定两处 `@Sendable` 后重跑，构建和全量测试通过。`xcrun xcresulttool get test-results summary`、`tests` 及 `get object --legacy --format json` 核查 `Test-AIReader-2026.12.31_08-00-11-+0800.xcresult`：187 通过、0 失败、0 跳过，含提取 5、锚点 4、分段 10、播放 25、`SpeechTests` 34 项，无运行时、测试或构建警告。构建命令仍有通用模拟器占位设备缺少系统版本的工具提示。
+- 交接 **08 PDF 搜索**（未开始）：核查单页全部匹配后才截取剩余配额的路径；用自造密集匹配页验证提前停止、跨页配额、500 与 501 条边界及取消。保留既有基准和非本项改动，整轮收口前不推送。
