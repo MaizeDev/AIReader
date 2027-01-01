@@ -174,7 +174,7 @@ struct BookImportService {
             }
 
         case .txt:
-            break
+            _ = try await ReaderFile.text(at: destinationURL)
         }
         try Task.checkCancellation()
 

@@ -32,7 +32,11 @@ struct BookBatchImporter {
         func remove(_ value: String) { values.remove(value) }
     }
 
-    private let service = BookImportService()
+    private let service: BookImportService
+
+    init(service: BookImportService = BookImportService()) {
+        self.service = service
+    }
 
     /// 返回与 `urls` 同样顺序的结果。`onProgress` 每完成一本调用一次，参数是已完成数量。
     func run(

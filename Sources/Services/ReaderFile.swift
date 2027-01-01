@@ -17,8 +17,10 @@ enum ReaderFile {
         let encodings: [String.Encoding] = hasBOM ? [.utf16] : [.utf8, gb18030]
         for encoding in encodings {
             guard let text = NSString(data: data, encoding: encoding.rawValue) else { continue }
-            // 内容须含非空白字符，纯空白文件不进入阅读页。
-            guard text.rangeOfCharacter(from: .whitespacesAndNewlines.inverted).location != NSNotFound else { continue }
+            // 已成功解码的纯空白直接失败，不能回退其他编码把空白误读为正文。
+            guard text.rangeOfCharacter(from: .whitespacesAndNewlines.inverted).location != NSNotFound else {
+                throw CocoaError(.fileReadInapplicableStringEncoding)
+            }
             // 无 BOM 时优先保留合法 UTF-8；与 GB18030 重叠的字节无法仅凭内容消歧。
             return text
         }
