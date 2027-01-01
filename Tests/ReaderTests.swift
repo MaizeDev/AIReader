@@ -6,6 +6,95 @@ import XCTest
 
 @MainActor
 final class ReaderTests: XCTestCase {
+    func testTextRelayoutDiscardsHistoryForFontAndViewportChanges() throws {
+        let text = String(repeating: "　　雨后👩🏽‍💻，Café e\u{301}。\r\n下一段正文，继续阅读。\n", count: 300) as NSString
+        let originalSize = CGSize(width: 280, height: 420)
+        let changes: [(CGSize, CGFloat)] = [
+            (originalSize, 34), (originalSize, 16),
+            (CGSize(width: 180, height: 420), 23), (CGSize(width: 280, height: 680), 23)
+        ]
+        var original = try XCTUnwrap(TextPage(text: text, start: 0, size: originalSize, fontSize: 23))
+        var history = [original.range.location]
+        for _ in 0..<4 {
+            original = try XCTUnwrap(TextPage(text: text, start: NSMaxRange(original.range),
+                                              size: originalSize, fontSize: 23))
+            history.append(original.range.location)
+        }
+        for (size, font) in changes {
+            var starts = history
+            let page = try XCTUnwrap(TextPage.relayout(
+                text: text, current: original, initialOffset: 0, starts: &starts, size: size, fontSize: font
+            ))
+            XCTAssertEqual(page.range.location, original.range.location)
+            XCTAssertEqual(starts, [page.range.location])
+            XCTAssertEqual(page.range, text.rangeOfComposedCharacterSequences(for: page.range))
+            let next = try XCTUnwrap(TextPage.following(
+                NSMaxRange(page.range), text: text, current: page, starts: &starts, size: size, fontSize: font
+            ))
+            XCTAssertEqual(next.range.location, NSMaxRange(page.range))
+            let back = try XCTUnwrap(TextPage.following(
+                page.range.location, text: text, current: next, starts: &starts, size: size, fontSize: font
+            ))
+            XCTAssertEqual(back.range, page.range)
+            XCTAssertEqual(starts, [page.range.location])
+            let previous = try XCTUnwrap(TextPage.previousStart(
+                text: text, currentStart: page.range.location, currentLength: page.range.length,
+                size: size, fontSize: font
+            ))
+            let earlier = try XCTUnwrap(TextPage(text: text, start: previous, size: size, fontSize: font))
+            XCTAssertLessThan(earlier.range.location, page.range.location)
+            // 恢复位置的反向估算可重叠，但必须覆盖当前锚点，不能留下旧布局的空洞。
+            XCTAssertGreaterThanOrEqual(NSMaxRange(earlier.range), page.range.location)
+        }
+    }
+
+    func testTextRelayoutPreservesActualOffsetAfterRestoreAndSpeechFollow() throws {
+        let text = (String(repeating: "甲", count: 99) + "👩🏽‍💻"
+                    + String(repeating: "　段落 e\u{301}，继续朗读。\r\n", count: 400)) as NSString
+        let size = CGSize(width: 220, height: 320)
+        var starts = [0]
+        let restored = try XCTUnwrap(TextPage.relayout(
+            text: text, current: nil, initialOffset: 102, starts: &starts, size: size, fontSize: 23
+        ))
+        XCTAssertEqual(restored.range.location, 99)
+        XCTAssertEqual(starts, [99])
+        let followed = try XCTUnwrap(TextPage.following(
+            4000, text: text, current: restored, starts: &starts, size: size, fontSize: 23
+        ))
+        XCTAssertGreaterThan(starts.count, 1)
+        let changed = try XCTUnwrap(TextPage.relayout(
+            text: text, current: followed, initialOffset: 102, starts: &starts, size: size, fontSize: 30
+        ))
+        XCTAssertEqual(changed.range.location, followed.range.location)
+        XCTAssertEqual(starts, [changed.range.location])
+        let early = try XCTUnwrap(TextPage.following(
+            102, text: text, current: changed, starts: &starts, size: size, fontSize: 30
+        ))
+        XCTAssertEqual(early.range.location, 99)
+        let repeated = try XCTUnwrap(TextPage.relayout(
+            text: text, current: early, initialOffset: 4000, starts: &starts, size: size, fontSize: 23
+        ))
+        XCTAssertEqual(repeated.range.location, 99)
+        XCTAssertEqual(starts, [99])
+    }
+
+    func testTextRelayoutFailurePreservesHistoryUntilValidSizeReturns() throws {
+        let text = String(repeating: "用于窗口尺寸暂时无效的自造正文。\n", count: 400) as NSString
+        let size = CGSize(width: 220, height: 320)
+        let current = try XCTUnwrap(TextPage(text: text, start: 4000, size: size, fontSize: 23))
+        var starts = [0, 1000, current.range.location]
+        let history = starts
+        XCTAssertNil(TextPage.relayout(
+            text: text, current: current, initialOffset: 0, starts: &starts, size: .zero, fontSize: 23
+        ))
+        XCTAssertEqual(starts, history)
+        let recovered = try XCTUnwrap(TextPage.relayout(
+            text: text, current: current, initialOffset: 0, starts: &starts, size: size, fontSize: 30
+        ))
+        XCTAssertEqual(recovered.range.location, current.range.location)
+        XCTAssertEqual(starts, [current.range.location])
+    }
+
     func testTextPageBoundariesPreserveUnicodeAndParagraphs() throws {
         let text = String(repeating: "　　雨后，🌧️河面很平静。👨‍👩‍👦 Café e\u{301}。\r\n\n下一段...", count: 190) as NSString
         var offset = 0

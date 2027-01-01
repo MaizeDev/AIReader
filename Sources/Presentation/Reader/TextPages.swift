@@ -52,6 +52,24 @@ struct TextPage {
         }
     }
 
+    /// 重排保留实际阅读起点；旧布局的历史偏移不能用于新布局的回退。
+    static func relayout(
+        text: NSString, current: TextPage?, initialOffset: Int?, starts: inout [Int],
+        size: CGSize, fontSize: CGFloat
+    ) -> TextPage? {
+        let start: Int
+        if let current {
+            start = current.range.location
+        } else if let initialOffset, initialOffset > 0, initialOffset < text.length {
+            start = initialOffset
+        } else {
+            start = starts.last ?? 0
+        }
+        guard let next = TextPage(text: text, start: start, size: size, fontSize: fontSize) else { return nil }
+        starts = [next.range.location]
+        return next
+    }
+
     /// 从记忆位置打开后页栈只有当前页，向前翻页时推算上一页的起始偏移：
     /// 以当前页长度回退估算，再做少量前向修正，找到一页使其覆盖到当前页起点之前。
     static func previousStart(
@@ -179,11 +197,13 @@ struct TextPages: View {
                 if edge == .trailing || edge == .leading { turn(forward: edge == .trailing, size: size) }
             }
             .onChange(of: [size.width, size.height, fontSize], initial: true) {
-                if page == nil, let initialOffset, initialOffset > 0, initialOffset < text.length {
-                    // 首次布局时恢复上次阅读位置；之后尺寸/字号变化沿用当前页起点。
-                    starts = [initialOffset]
-                }
-                show(start: starts.last ?? 0, size: size)
+                guard let next = TextPage.relayout(
+                    text: text, current: page, initialOffset: initialOffset, starts: &starts,
+                    size: size, fontSize: fontSize
+                ) else { return }
+                page = next
+                onPosition(.page(starts.count, total: NSMaxRange(next.range) == text.length ? starts.count : nil))
+                onOffsetChange?(next.range.location)
             }
             .onChange(of: speechLocation) { oldValue, newValue in
                 guard followSpeech, let location = newValue else { return }
