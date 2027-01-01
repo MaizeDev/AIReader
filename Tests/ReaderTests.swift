@@ -6,6 +6,88 @@ import XCTest
 
 @MainActor
 final class ReaderTests: XCTestCase {
+    func testSpeechLongDistanceJumpUsesTargetAnchorAndCanContinue() throws {
+        let text = String(repeating: "自造长篇正文，检查远距离跳段响应与定位。\n", count: 25_000) as NSString
+        let size = CGSize(width: 220, height: 320)
+        let first = try XCTUnwrap(TextPage(text: text, start: 0, size: size, fontSize: 23))
+        for location in [text.length / 10, text.length - 1] {
+            var starts = [first.range.location]
+            let began = ProcessInfo.processInfo.systemUptime
+            let target = try XCTUnwrap(TextPage.following(
+                location, text: text, current: first, starts: &starts, size: size, fontSize: 23
+            ))
+            let elapsed = ProcessInfo.processInfo.systemUptime - began
+            print("R2-10 jump utf16=\(text.length) target=\(location) start=\(target.range.location) length=\(target.range.length) history=\(starts.count) seconds=\(elapsed)")
+            XCTAssertTrue(NSLocationInRange(location, target.range))
+            XCTAssertEqual(target.range.location, location)
+            XCTAssertEqual(starts, [target.range.location])
+            XCTAssertLessThanOrEqual(NSMaxRange(target.range), text.length)
+            if NSMaxRange(target.range) < text.length {
+                let next = try XCTUnwrap(TextPage.following(
+                    NSMaxRange(target.range), text: text, current: target, starts: &starts, size: size, fontSize: 23
+                ))
+                XCTAssertEqual(starts, [target.range.location, next.range.location])
+                let back = try XCTUnwrap(TextPage.following(
+                    target.range.location, text: text, current: next, starts: &starts, size: size, fontSize: 23
+                ))
+                XCTAssertEqual(back.range, target.range)
+            }
+            let early = try XCTUnwrap(TextPage.following(
+                0, text: text, current: target, starts: &starts, size: size, fontSize: 23
+            ))
+            XCTAssertEqual(early.range, first.range)
+            XCTAssertEqual(starts, [0])
+        }
+    }
+
+    func testSpeechDistantUnicodeJumpKeepsWholeCharacterAndRelayoutAnchor() throws {
+        let prefix = String(repeating: "甲", count: 5000)
+        let size = CGSize(width: 180, height: 200)
+        for character in ["😀", "e\u{301}", "👩🏽‍💻", "🇨🇳", "\r\n"] {
+            let text = (prefix + character + String(repeating: "乙，继续阅读。", count: 100)) as NSString
+            let first = try XCTUnwrap(TextPage(text: text, start: 0, size: size, fontSize: 23))
+            for inside in 1..<character.utf16.count {
+                var starts = [0]
+                let location = prefix.utf16.count + inside
+                let target = try XCTUnwrap(TextPage.following(
+                    location, text: text, current: first, starts: &starts, size: size, fontSize: 23
+                ))
+                XCTAssertEqual(target.range.location, prefix.utf16.count)
+                XCTAssertTrue(NSLocationInRange(location, target.range))
+                XCTAssertEqual(target.range, text.rangeOfComposedCharacterSequences(for: target.range))
+                XCTAssertEqual(starts, [target.range.location])
+                let changed = try XCTUnwrap(TextPage.relayout(
+                    text: text, current: target, initialOffset: 0, starts: &starts, size: size, fontSize: 30
+                ))
+                XCTAssertEqual(changed.range.location, target.range.location)
+                XCTAssertEqual(starts, [changed.range.location])
+            }
+        }
+    }
+
+    func testSpeechForwardFollowKeepsAdjacentHistoryAndFailedJumpLeavesItUnchanged() throws {
+        let text = String(repeating: "短距离跟随保留已经访问的页。\n", count: 500) as NSString
+        let size = CGSize(width: 180, height: 200)
+        let first = try XCTUnwrap(TextPage(text: text, start: 0, size: size, fontSize: 23))
+        let expectedNext = try XCTUnwrap(TextPage(text: text, start: NSMaxRange(first.range), size: size, fontSize: 23))
+        var starts = [0]
+        let next = try XCTUnwrap(TextPage.following(
+            NSMaxRange(expectedNext.range) - 1, text: text, current: first, starts: &starts, size: size, fontSize: 23
+        ))
+        XCTAssertEqual(next.range, expectedNext.range)
+        XCTAssertEqual(starts, [0, next.range.location])
+        let history = starts
+        XCTAssertNil(TextPage.following(
+            text.length - 1, text: text, current: next, starts: &starts, size: .zero, fontSize: 23
+        ))
+        XCTAssertEqual(starts, history)
+        let back = try XCTUnwrap(TextPage.following(
+            first.range.location, text: text, current: next, starts: &starts, size: size, fontSize: 23
+        ))
+        XCTAssertEqual(back.range, first.range)
+        XCTAssertEqual(starts, [0])
+    }
+
     func testTextRelayoutDiscardsHistoryForFontAndViewportChanges() throws {
         let text = String(repeating: "　　雨后👩🏽‍💻，Café e\u{301}。\r\n下一段正文，继续阅读。\n", count: 300) as NSString
         let originalSize = CGSize(width: 280, height: 420)
@@ -59,7 +141,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(restored.range.location, 99)
         XCTAssertEqual(starts, [99])
         let followed = try XCTUnwrap(TextPage.following(
-            4000, text: text, current: restored, starts: &starts, size: size, fontSize: 23
+            NSMaxRange(restored.range), text: text, current: restored, starts: &starts, size: size, fontSize: 23
         ))
         XCTAssertGreaterThan(starts.count, 1)
         let changed = try XCTUnwrap(TextPage.relayout(
@@ -225,7 +307,7 @@ final class ReaderTests: XCTestCase {
         let size = CGSize(width: 180, height: 200)
         let restored = try XCTUnwrap(TextPage(text: text, start: 4000, size: size, fontSize: 23))
         var starts = [restored.range.location]
-        let advanced = try XCTUnwrap(TextPage.following(5000, text: text, current: restored,
+        let advanced = try XCTUnwrap(TextPage.following(NSMaxRange(restored.range), text: text, current: restored,
                                                        starts: &starts, size: size, fontSize: 23))
         XCTAssertGreaterThan(starts.count, 1)
         let target = try XCTUnwrap(TextPage.following(102, text: text, current: advanced,
@@ -248,7 +330,7 @@ final class ReaderTests: XCTestCase {
         let size = CGSize(width: 180, height: 200)
         let restored = try XCTUnwrap(TextPage(text: text, start: 4000, size: size, fontSize: 23))
         var starts = [restored.range.location]
-        let advanced = try XCTUnwrap(TextPage.following(5000, text: text, current: restored,
+        let advanced = try XCTUnwrap(TextPage.following(NSMaxRange(restored.range), text: text, current: restored,
                                                        starts: &starts, size: size, fontSize: 23))
         let history = starts
         let same = try XCTUnwrap(TextPage.following(advanced.range.location + 1, text: text, current: advanced,

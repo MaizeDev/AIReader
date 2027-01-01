@@ -102,14 +102,16 @@ struct TextPage {
         if NSLocationInRange(location, current.range) { return current }
         var page = current
         if location >= NSMaxRange(current.range) {
-            var start = NSMaxRange(current.range)
-            while start < text.length,
-                  let next = TextPage(text: text, start: start, size: size, fontSize: fontSize) {
-                starts.append(start)
-                page = next
-                if NSLocationInRange(location, next.range) { break }
-                start = NSMaxRange(next.range)
+            guard let next = TextPage(text: text, start: NSMaxRange(current.range),
+                                     size: size, fontSize: fontSize) else { return nil }
+            if NSLocationInRange(location, next.range) {
+                starts.append(next.range.location)
+                return next
             }
+            // 远距离跳段直接从目标排版，不在主线程逐页重建中间历史。
+            guard let target = TextPage(text: text, start: location, size: size, fontSize: fontSize) else { return nil }
+            starts = [target.range.location]
+            return target
         } else {
             while starts.count > 1, let last = starts.last, location < last {
                 starts.removeLast()
@@ -148,8 +150,7 @@ struct TextPages: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // 页起始偏移栈：starts.count 同时被当作页码显示，后退翻页依赖 removeLast() 弹栈。
-    // 朗读 follow 前向时只追加不裁剪：removeFirst() 会让页码从 1 重新计数并破坏后退语义，
-    // 极端长书（数千页）时每个元素仅 8 字节，内存增长可接受，故保留写入。
+    // 相邻页跟随保留历史；远距离跳段与恢复位置一样重建栈底，后退时再估算上一页。
     @State private var starts = [0]
     @State private var page: TextPage?
     @State private var isForward = true
