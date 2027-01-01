@@ -291,7 +291,7 @@ private struct SegmentProgress: View {
 
 /// SwiftUI 定时刷新时拖动结束回调可能丢失。使用系统滑块的非连续模式，
 /// 拖动只预览，松手或通过辅助功能调整时才提交，不向服务逐段发请求。
-private struct PlayerSlider: UIViewRepresentable {
+struct PlayerSlider: UIViewRepresentable {
     let value: Double
     let bounds: ClosedRange<Double>
     @Binding var preview: Double?
@@ -340,6 +340,9 @@ private struct PlayerSlider: UIViewRepresentable {
         init(_ parent: PlayerSlider) { self.parent = parent }
 
         private func target(_ slider: UISlider) -> Double {
+            // UISlider 用 Float 存值，端点还原原始 Double，避免段尾被向下舍入。
+            if slider.value == slider.minimumValue { return parent.bounds.lowerBound }
+            if slider.value == slider.maximumValue { return parent.bounds.upperBound }
             let value = Double(slider.value)
             return parent.discrete ? value.rounded() : value
         }
