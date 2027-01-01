@@ -421,7 +421,8 @@ final class SpeechTests: XCTestCase {
 
     @MainActor
     func testEPUBStopBeforeExtractionStarts() async {
-        let speech = SpeechReader(loadKey: { XCTFail("停止后不应读取 Key"); return nil })
+        var keyReads = 0
+        let speech = SpeechReader(loadKey: { keyReads += 1; return "sk-test" })
         let task = speech.startExtractingAfterConsent(.resumeProgress, source: .fixture(UUID(), format: .epub)) {
             XCTFail("停止后不应开始提取")
             return nil
@@ -430,6 +431,7 @@ final class SpeechTests: XCTestCase {
         speech.stop()
         await task.value
         XCTAssertEqual(speech.state, .idle)
+        XCTAssertEqual(keyReads, 1, "已确认时同步取Key，立即停止后不再读取")
     }
 
     @MainActor
@@ -438,7 +440,8 @@ final class SpeechTests: XCTestCase {
         defer { SpeechProgress.clear(for: id) }
         SpeechProgress.save(for: id, segment: 1, location: 6)
         for useMainButton in [true, false] {
-            let speech = SpeechReader(loadKey: { XCTFail("旧任务不应复查 Key 或合成"); return nil })
+            var keyReads = 0
+            let speech = SpeechReader(loadKey: { keyReads += 1; return "sk-test" })
             let delayed = DelayedEPUBExtraction()
             let task = speech.startExtractingAfterConsent(.restart, source: .fixture(id, format: .epub), extract: delayed.extract) { _ in
                 XCTFail("停止后不应更新正文或锚点")
@@ -452,6 +455,7 @@ final class SpeechTests: XCTestCase {
             delayed.finish("旧正文。")
             await task.value
             XCTAssertEqual(speech.state, .idle)
+            XCTAssertEqual(keyReads, 1, "仅确认后提取前读取，迟到任务不再读取")
             XCTAssertEqual(SpeechProgress.load(for: id), .init(segment: 1, location: 6))
         }
     }
@@ -460,7 +464,7 @@ final class SpeechTests: XCTestCase {
     func testEPUBLateFailureCannotDisplaceConfirmedRestart() async {
         let id = UUID()
         var keyReads = 0
-        let speech = SpeechReader(loadKey: { keyReads += 1; return keyReads == 1 ? "sk-test" : nil })
+        let speech = SpeechReader(loadKey: { keyReads += 1; return "sk-test" })
         let first = DelayedEPUBExtraction()
         let old = speech.startExtractingAfterConsent(.resumeProgress, source: .fixture(id, format: .epub), extract: first.extract) { _ in
             XCTFail("旧请求不应更新缓存")
@@ -480,7 +484,7 @@ final class SpeechTests: XCTestCase {
         XCTAssertTrue(restart.isCancelled, "旧任务返回不能清除新任务的取消句柄")
         second.finish("新正文。")
         await restart.value
-        XCTAssertEqual(keyReads, 1)
+        XCTAssertEqual(keyReads, 3, "两次确认后的提取与重读预检各读取一次")
         XCTAssertEqual(speech.state, .idle)
     }
 
@@ -515,7 +519,7 @@ final class SpeechTests: XCTestCase {
         await fulfillment(of: [sent], timeout: 5)
         first.finish("旧书首段。")
         await old.value
-        XCTAssertEqual(keyReads, 2, "只有新请求的确认和合成前复查")
+        XCTAssertEqual(keyReads, 3, "两次确认后的提取各一次，加新请求预检一次")
         XCTAssertEqual(cached, "新书首段。\n新书次段。")
         XCTAssertEqual(speech.currentSegment, 1)
         XCTAssertEqual(SpeechProgress.load(for: id), .init(segment: 1, location: 6))

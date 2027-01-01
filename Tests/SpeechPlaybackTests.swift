@@ -1,6 +1,7 @@
 import AVFoundation
 import ReadiumShared
 import Synchronization
+import Security
 import UIKit
 import XCTest
 
@@ -418,30 +419,110 @@ final class SpeechPlaybackTests: XCTestCase {
         XCTAssertEqual(system.calls, [true, false])
     }
 
-    func testKeyUnavailableAfterSuccessKeepsNextUnreadSegmentAndRequiresConfirmation() async throws {
-        let player = try await start()
+    func testLockedKeychainKeepsAuthorizedPrefetchAndFurtherSegmentsPlaying() async throws {
+        let first = try await start()
         try await waitUntil { audio.requests.count == 2 }
         audio.key = nil
-        reader.audioPlayerDidFinishPlaying(player, successfully: true)
-        try await waitUntil { !reader.isActive }
-        try await assertFailure()
-        XCTAssertEqual(audio.requests, ["甲。", "乙。"])
-        XCTAssertEqual(reader.request(), .missingKey)
-        audio.key = "test"
-        XCTAssertEqual(reader.request(), .confirm(.resumeProgress))
-        reader.stop()
+        reader.audioPlayerDidFinishPlaying(first, successfully: true)
+        try await waitUntil { reader.isPlaying && reader.currentSegment == 1 && audio.requests.count == 3 }
         XCTAssertEqual(progress, .init(segment: 1, location: 3))
+        reader.audioPlayerDidFinishPlaying(try XCTUnwrap(audio.players.last), successfully: true)
+        try await waitUntil { reader.isPlaying && reader.currentSegment == 2 }
+        XCTAssertEqual(audio.keyReads, 1)
+        XCTAssertEqual(audio.keys, ["test", "test", "test"])
+        reader.audioPlayerDidFinishPlaying(try XCTUnwrap(audio.players.last), successfully: true)
+        try await waitUntil { reader.state == .idle }
+        XCTAssertNil(progress)
+        assertCredentialReleased()
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
+        XCTAssertEqual(reader.state, .failed(FishAudioError.missingKey.localizedDescription))
+        XCTAssertEqual(audio.requests.count, 3)
     }
 
-    func testBlankKeyCannotPlayPrefetchedSegment() async throws {
-        let player = try await start()
+    func testBlankKeychainDoesNotRevokeAuthorizedPausedJumpOrVoiceChange() async throws {
+        _ = try await start()
         try await waitUntil { audio.requests.count == 2 }
         audio.key = " \n"
-        reader.audioPlayerDidFinishPlaying(player, successfully: true)
-        try await waitUntil { !reader.isActive }
-        try await assertFailure()
-        XCTAssertEqual(audio.players.count, 1)
-        XCTAssertEqual(progress?.segment, 1)
+        reader.pause()
+        reader.pageTurn(to: 6, for: .fixture(id))
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(progress?.segment, 0)
+        reader.voice = "changed-voice"
+        reader.resume()
+        try await waitUntil { reader.isPlaying && reader.currentSegment == 2 }
+        XCTAssertEqual(audio.keyReads, 1)
+        XCTAssertEqual(audio.keys.last, "test")
+        XCTAssertEqual(audio.voices.last, "changed-voice")
+        XCTAssertEqual(progress, .init(segment: 2, location: 6))
+    }
+
+    func testExtractionCapturesAuthorizedKeyBeforeDeviceLocks() async throws {
+        let extraction = reader.startExtractingAfterConsent(.resumeProgress, source: .fixture(id, format: .epub)) {
+            XCTAssertEqual(self.audio.keyReads, 1)
+            await Task.yield()
+            return EPUBSpeechContent(text: self.text, anchors: [])
+        }
+        // 确认返回即锁屏，提取任务尚未有机会开始。
+        XCTAssertEqual(audio.keyReads, 1)
+        audio.key = nil
+        await extraction.value
+        try await waitUntil { reader.isPlaying && audio.requests.count == 2 }
+        XCTAssertEqual(audio.keyReads, 1)
+        XCTAssertEqual(audio.keys, ["test", "test"])
+    }
+
+    func testStopAndRemovalReleaseCredentialAndCannotAuthorizeAnotherSession() async throws {
+        for remove in [false, true] {
+            audio.key = "test"
+            reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
+            try await waitUntil { reader.isPlaying }
+            XCTAssertTrue(hasSessionCredential)
+            if remove { reader.stopIfRemoved(id) } else { reader.stop() }
+            assertCredentialReleased()
+            let count = audio.requests.count
+            audio.key = nil
+            reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
+            XCTAssertEqual(reader.state, .failed(FishAudioError.missingKey.localizedDescription))
+            XCTAssertEqual(audio.requests.count, count)
+            assertCredentialReleased()
+        }
+    }
+
+    func testClearingKeyStopsAuthorizedSessionOnlyAfterSuccessfulDeletion() async throws {
+        _ = try await start()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "speech-clear-\(UUID().uuidString)"))
+        let failed = SpeechKeySettings(keychain: SpeechKeychain(defaults: defaults, remove: { _ in errSecAuthFailed }))
+        failed.clear()
+        if failed.status == .cleared { reader.stop() }
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertTrue(hasSessionCredential)
+        let cleared = SpeechKeySettings(keychain: SpeechKeychain(defaults: defaults, remove: { _ in errSecSuccess }))
+        cleared.clear()
+        XCTAssertEqual(cleared.status, .cleared)
+        if cleared.status == .cleared { reader.stop() }
+        XCTAssertEqual(reader.state, .idle)
+        assertCredentialReleased()
+    }
+
+    func testStoppedExtractionCannotRestoreCredentialOrOverwriteNewSession() async throws {
+        let started = XCTestExpectation(description: "提取已开始")
+        var finish: CheckedContinuation<EPUBSpeechContent?, Never>?
+        let old = reader.startExtractingAfterConsent(.resumeProgress, source: .fixture(id, format: .epub)) {
+            started.fulfill()
+            return await withCheckedContinuation { finish = $0 }
+        }
+        await fulfillment(of: [started], timeout: 3)
+        XCTAssertTrue(hasSessionCredential)
+        reader.stop()
+        assertCredentialReleased()
+        audio.key = "replacement"
+        reader.startAfterConsent(.resumeProgress, text: "新段。", source: .fixture(id))
+        try await waitUntil { reader.isPlaying }
+        finish?.resume(returning: EPUBSpeechContent(text: "旧段。", anchors: []))
+        await old.value
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertEqual(audio.requests, ["新段。"])
+        XCTAssertEqual(audio.keys, ["replacement"])
     }
 
     func testFailedFinalSegmentDoesNotClearOrAdvance() async throws {
@@ -1065,6 +1146,19 @@ final class SpeechPlaybackTests: XCTestCase {
         ])
     }
 
+    // 只检查私有可选值是否为空，不读取或输出凭据内容。
+    private var hasSessionCredential: Bool {
+        guard let field = Mirror(reflecting: reader).children.first(where: { $0.label == "sessionKey" }) else {
+            XCTFail("凭据生命周期检查未找到对应字段")
+            return false
+        }
+        return !Mirror(reflecting: field.value).children.isEmpty
+    }
+
+    private func assertCredentialReleased(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(hasSessionCredential, "结束会话必须释放持有的凭据", file: file, line: line)
+    }
+
     private var progress: SpeechProgress.Record? { SpeechProgress.load(for: id) }
 
     private func start() async throws -> StubPlayer {
@@ -1077,6 +1171,7 @@ final class SpeechPlaybackTests: XCTestCase {
 
     private func assertFailure() async throws {
         guard case .failed = reader.state else { return XCTFail("未报告播放失败") }
+        assertCredentialReleased()
         try await assertReleased()
     }
 
@@ -1105,6 +1200,7 @@ private final class PlaybackStub: SpeechSynthesizing {
     var requests: [String] = []
     var voices: [String] = []
     var models: [String] = []
+    var keys: [String] = []
     var heldRequests: Set<Int> = []
     var cancelledRequests: Set<Int> = []
     private var pending: [Int: CheckedContinuation<Void, Error>] = [:]
@@ -1131,6 +1227,7 @@ private final class PlaybackStub: SpeechSynthesizing {
 
     func synthesize(text: String, apiKey: String, voiceID: String, model: String) async throws -> Data {
         requests.append(text)
+        keys.append(apiKey)
         voices.append(voiceID)
         models.append(model)
         let number = requests.count

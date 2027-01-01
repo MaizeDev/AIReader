@@ -65,7 +65,8 @@ final class BookRemovalServiceTests: XCTestCase {
         let a = Book(title: "甲", format: .epub, storedFileName: "local.epub")
         let b = Book(title: "乙", format: .txt, storedFileName: text)
         let fixture = try Fixture([a, b])
-        let reader = SpeechReader(loadKey: { XCTFail("已取消的提取不应读取凭据"); return nil })
+        var keyReads = 0
+        let reader = SpeechReader(loadKey: { keyReads += 1; return "sk-test" })
         defer { reader.stop() }
         let task = reader.startExtractingAfterConsent(.resumeProgress, source: SpeechSource(book: a), extract: { nil })
         var service = fixture.service
@@ -77,6 +78,7 @@ final class BookRemovalServiceTests: XCTestCase {
         _ = try service.remove([id], in: fixture.context)
         XCTAssertTrue(task.isCancelled)
         XCTAssertNil(reader.source)
+        XCTAssertEqual(keyReads, 1, "确认时取凭据；移除及取消后不再读取")
     }
 
     func testBatchRemovesSharedCopiesOnceWhenLastReferencesAreGone() throws {
