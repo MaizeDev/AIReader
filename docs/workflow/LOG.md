@@ -939,3 +939,12 @@
 - 先列出现有设备，复用已有iPhone 18 Pro / iOS 27.2（725F4E92-009C-4BEA-B3B8-0A35F159FBAA），未新建、重置或删除设备。原生宿主build/r2/r2-04/native/prepared-05c46b5e6f42的native/run.py红版仅运行锁屏暂停跳段和提取锁屏两行为用例，2失败；绿版完整SpeechPlaybackTests 64通过、0失败/跳过/结果包运行时警告。相关生命周期产品源逐字复制，Readium元数据、文件打开和默认网络客户端为离线替身，不代表正式阅读器界面验证。
 - 完整验证调用未修改的scripts/verify.sh，使用独立bundle、DerivedData、现有锁定依赖缓存副本和专用存储沙盒。首轮build/r2/r2-04/validation/run-bdbd48db-7080-4992-956d-c612495509a5/run-verify.sh构建通过、247过1失败，唯一失败是BookRemovalServiceTests旧夹具假设确认不读取Key；补占位凭据与次数断言，未改产品。独立补审并冻结新快照后执行bash build/r2/r2-04/validation/run-e37d6a4b-f76c-4897-8efd-5f38002ffd32/run-verify.sh：构建通过，仍有既有通用模拟器占位设备版本提示。python3 build/r2/r2-04/validation/audit.py对新run核对实际名称和次数：276项中选入248项全部通过，0失败/测试内跳过/预期失败/结果包运行时警告；28项直接文件删除测试明确排除，非全量。prepare-rerun.py check核对快照完整，除存储隔离外产品源码与主树逐字一致，旧快照和失败证据保留。
 - 原有工程、指纹测试尾空白、资源和设计目录未纳入。未使用真实Key、联网合成、传真实书籍或付费；网络单测为替身，无OS级断网保证。未做正式界面、截图、真机锁屏或音频路由实测。本项仅本地提交，整个24小时请求收口前不推送；下一聊天接手R2-05。
+
+
+## 2027-01-01 · 第二轮 R2-05：TXT 从中间恢复后的反向朗读跟随
+
+- 确认恢复页栈只有中间页时，原反向跟随只能弹栈，无法越过栈底；从头重读、上一段或更早跳段仍显示并保存旧起点。提取原生产布局路径为TextPage.following供内存回归；目标早于栈底时直接从目标布局并以规范化的实际字素起点重建页栈。保留已有历史弹栈、页内不动及前向逐页策略，不扩入字号重排或长距离跳段性能。非法偏移不改变状态。
+- 新增4项纯内存ReaderTests，覆盖从头重读、真实SpeechSegmenter分段的上一段/更早段、多项历史越过栈底、组合字素内部目标、旧分支清理后继续往返、已有历史/页内目标及越界。TextPages共用onPosition/onOffsetChange仍取目标页实际range.location，ReaderView保存该值，且跟随不调用onPageTurn，独立静态审查确认无跳段回环。保存接线为静态核对，新增测试未直接执行SwiftUI回调或持久保存交互。
+- 先列出现有设备，复用已有iPhone 18 Pro / iOS 27.2（725F4E92-009C-4BEA-B3B8-0A35F159FBAA），未新建、抹除或删除设备。初次原生宿主prepared-2ea05a65b07d因准备脚本占位误改PRODUCT_BUNDLE_IDENTIFIER键，红/绿均安装失败、0实际测试；保留现场，不计产品回归。修正独占占位并用plutil核对生成配置后，在全新build/r2/r2-05/native/prepared-38783317d96c依次执行python3 build/r2/r2-05/native/run.py <该目录> red及green：旧布局逻辑7过3失败，修复后10过0败，均0跳过/结果包运行时警告。TextPage整体与SpeechSegmenter为产品逐字复制，旧版仅使用忠实提取的旧跟随分支；最小宿主不含正式阅读器UI。实际用例名/次数及输入哈希核对保留audit-result.json。
+- 执行bash build/r2/r2-05/validation/run-cb2d6299-24bf-40c8-b12d-72b23a63ba71/run-verify.sh，在独立bundle、DerivedData、现有锁定依赖缓存副本及专用存储沙盒中调用未改scripts/verify.sh。构建通过，仍有既有通用模拟器占位设备版本提示。python3 build/r2/r2-05/validation/audit.py <该目录>核对280项中选入252项全部通过，0失败/测试内跳过/预期失败/结果包运行时警告；28项直接文件删除测试明确排除，非全量验证。prepare.py check核对快照完整，除存储隔离外产品源码与主树逐字一致，精确用例清单及次数一致。
+- 原有工程、指纹测试尾空白、资源和设计目录保持原样，未纳入提交。未使用真实Key、联网合成、传真实书籍或付费；网络单测使用替身，无OS级断网保证。未做正式阅读器UI、截图、持久保存交互或真机实测。本项仅本地提交，整个24小时请求收口前不推送；下一聊天接手R2-06。

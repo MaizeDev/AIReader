@@ -75,6 +75,41 @@ struct TextPage {
         }
         return best
     }
+    /// 根据朗读偏移选择正文页；页栈与返回页共用实际布局起点。
+    static func following(
+        _ location: Int, text: NSString, current: TextPage, starts: inout [Int],
+        size: CGSize, fontSize: CGFloat
+    ) -> TextPage? {
+        guard location >= 0, location < text.length, !starts.isEmpty else { return nil }
+        if NSLocationInRange(location, current.range) { return current }
+        var page = current
+        if location >= NSMaxRange(current.range) {
+            var start = NSMaxRange(current.range)
+            while start < text.length,
+                  let next = TextPage(text: text, start: start, size: size, fontSize: fontSize) {
+                starts.append(start)
+                page = next
+                if NSLocationInRange(location, next.range) { break }
+                start = NSMaxRange(next.range)
+            }
+        } else {
+            while starts.count > 1, let last = starts.last, location < last {
+                starts.removeLast()
+            }
+            // 从中间恢复的栈底未覆盖更早正文：直接从目标排版，并丢弃旧分支。
+            if let first = starts.first, location < first {
+                guard let target = TextPage(text: text, start: location, size: size, fontSize: fontSize) else { return nil }
+                starts = [target.range.location]
+                return target
+            }
+            if let last = starts.last,
+               let target = TextPage(text: text, start: last, size: size, fontSize: fontSize) {
+                page = target
+            }
+        }
+        return page
+    }
+
 }
 
 struct TextPages: View {
@@ -197,26 +232,11 @@ struct TextPages: View {
     private func follow(_ location: Int, size: CGSize) {
         guard let current = page else { return }
         if NSLocationInRange(location, current.range) { return }
-        if location >= NSMaxRange(current.range) {
-            isForward = true
-            var start = NSMaxRange(current.range)
-            while start < text.length,
-                  let next = TextPage(text: text, start: start, size: size, fontSize: fontSize) {
-                starts.append(start)
-                page = next
-                if NSLocationInRange(location, next.range) { break }
-                start = NSMaxRange(next.range)
-            }
-        } else {
-            while starts.count > 1, let last = starts.last, location < last {
-                starts.removeLast()
-                isForward = false
-            }
-            if let last = starts.last,
-               let target = TextPage(text: text, start: last, size: size, fontSize: fontSize) {
-                page = target
-            }
-        }
+        guard let target = TextPage.following(
+            location, text: text, current: current, starts: &starts, size: size, fontSize: fontSize
+        ) else { return }
+        isForward = location >= NSMaxRange(current.range)
+        page = target
         if let newPage = page {
             onPosition(.page(starts.count, total: NSMaxRange(newPage.range) == text.length ? starts.count : nil))
             onOffsetChange?(newPage.range.location)

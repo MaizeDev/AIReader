@@ -103,6 +103,78 @@ final class ReaderTests: XCTestCase {
         XCTAssertGreaterThan(NSMaxRange(page.range), previous)
     }
 
+    func testSpeechRereadFromRestoredMiddleDisplaysBeginning() throws {
+        let text = String(repeating: "这是一段自造的朗读正文，验证正文与朗读位置一致。\n", count: 400) as NSString
+        let size = CGSize(width: 328, height: 640)
+        let current = try XCTUnwrap(TextPage(text: text, start: 4000, size: size, fontSize: 23))
+        var starts = [current.range.location]
+        let target = try XCTUnwrap(TextPage.following(0, text: text, current: current,
+                                                     starts: &starts, size: size, fontSize: 23))
+        XCTAssertEqual(target.range.location, 0)
+        XCTAssertTrue(NSLocationInRange(0, target.range))
+        XCTAssertEqual(starts, [0])
+    }
+
+    func testSpeechPreviousSegmentBeforeRestoredStackDisplaysTarget() throws {
+        let text = String(repeating: "这是用于上一段和跳段的自造正文。\n", count: 500) as NSString
+        let size = CGSize(width: 180, height: 200)
+        let segments = SpeechSegmenter.details(of: text as String, firstMaxLength: 100)
+        let index = try XCTUnwrap(segments.indices.first { segments[$0].location > 4000 })
+        let current = try XCTUnwrap(TextPage(text: text, start: segments[index].location, size: size, fontSize: 23))
+        for location in [segments[index - 1].location, segments[2].location] {
+            var starts = [current.range.location]
+            let target = try XCTUnwrap(TextPage.following(location, text: text, current: current,
+                                                         starts: &starts, size: size, fontSize: 23))
+            XCTAssertTrue(NSLocationInRange(location, target.range))
+            XCTAssertEqual(starts, [target.range.location])
+            XCTAssertLessThanOrEqual(target.range.location, location)
+        }
+    }
+
+    func testSpeechJumpBeforeRestoredHistoryDiscardsOldBranchAndCanContinue() throws {
+        let text = (String(repeating: "甲", count: 99) + "👩🏽‍💻" + String(repeating: "正文，继续朗读。", count: 1000)) as NSString
+        let size = CGSize(width: 180, height: 200)
+        let restored = try XCTUnwrap(TextPage(text: text, start: 4000, size: size, fontSize: 23))
+        var starts = [restored.range.location]
+        let advanced = try XCTUnwrap(TextPage.following(5000, text: text, current: restored,
+                                                       starts: &starts, size: size, fontSize: 23))
+        XCTAssertGreaterThan(starts.count, 1)
+        let target = try XCTUnwrap(TextPage.following(102, text: text, current: advanced,
+                                                     starts: &starts, size: size, fontSize: 23))
+        XCTAssertEqual(target.range.location, 99)
+        XCTAssertTrue(NSLocationInRange(102, target.range))
+        XCTAssertEqual(starts, [99])
+        let nextLocation = NSMaxRange(target.range)
+        let next = try XCTUnwrap(TextPage.following(nextLocation, text: text, current: target,
+                                                   starts: &starts, size: size, fontSize: 23))
+        XCTAssertEqual(next.range.location, nextLocation)
+        let back = try XCTUnwrap(TextPage.following(99, text: text, current: next,
+                                                   starts: &starts, size: size, fontSize: 23))
+        XCTAssertEqual(back.range, target.range)
+        XCTAssertEqual(starts, [99])
+    }
+
+    func testSpeechFollowKeepsKnownPageAndRejectsInvalidOffsets() throws {
+        let text = String(repeating: "自造正文，验证已知历史和页内朗读。", count: 400) as NSString
+        let size = CGSize(width: 180, height: 200)
+        let restored = try XCTUnwrap(TextPage(text: text, start: 4000, size: size, fontSize: 23))
+        var starts = [restored.range.location]
+        let advanced = try XCTUnwrap(TextPage.following(5000, text: text, current: restored,
+                                                       starts: &starts, size: size, fontSize: 23))
+        let history = starts
+        let same = try XCTUnwrap(TextPage.following(advanced.range.location + 1, text: text, current: advanced,
+                                                   starts: &starts, size: size, fontSize: 23))
+        XCTAssertEqual(same.range, advanced.range)
+        XCTAssertEqual(starts, history)
+        XCTAssertNil(TextPage.following(-1, text: text, current: advanced, starts: &starts, size: size, fontSize: 23))
+        XCTAssertNil(TextPage.following(text.length, text: text, current: advanced, starts: &starts, size: size, fontSize: 23))
+        XCTAssertEqual(starts, history)
+        let back = try XCTUnwrap(TextPage.following(4001, text: text, current: advanced,
+                                                   starts: &starts, size: size, fontSize: 23))
+        XCTAssertEqual(back.range, restored.range)
+        XCTAssertEqual(starts, [4000])
+    }
+
     func testTextDecodingAndBlankFile() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).txt")
         defer { try? FileManager.default.removeItem(at: url) }
