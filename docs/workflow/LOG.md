@@ -910,3 +910,12 @@
 - 执行 `bash build/r2/verification/run-6e05e990-2b5d-469c-bee2-08643e84fe67/run-verify.sh`，在独立bundle、DerivedData和现有锁定依赖的缓存副本中调用未改的 `scripts/verify.sh`。正式TextPages与快照逐字一致；仅快照将BookStorage和测试临时路径重定向到本次专用沙盒。前两次准备执行分别受缓存副本alternates权限、外层沙盒与SwiftPM内层冲突阻断；仅修正新副本和验证环境，旧现场保留，未绕过产品检查。
 - 最终隔离构建通过（仍有既有通用模拟器占位设备版本提示）。`xcrun xcresulttool get test-results summary --path build/r2/verification/run-6e05e990-2b5d-469c-bee2-08643e84fe67/unit.xcresult` 核对：263项中选入235项全部通过，0失败、0测试内跳过、0结果包警告。为遵守删除规则，明确排除28个会直接删除文件的方法，清单为该目录 `excluded.txt`，非全量通过。冻结快照完整性检查通过，原有工程及指纹测试差异哈希不变，未纳入本任务。
 - 未使用真实Key、在线合成、上传真实书籍或付费；网络单测使用替身，但没有OS级断网保证。未做正式阅读器UI、截图或真机实测。全部现场保留，未主动删除文件。本项仅本地提交，不推送；下一项按约定在新聊天接手R2-02。
+
+
+## 2027-01-01 · 第二轮 R2-02：PDF 末笔回调延迟时撤销
+
+- 复核到 undo/redo 原先直接读取旧历史，而实际画布可能已经包含尚未送达回调的末笔。第一笔已登记、第二笔回调延迟时，旧撤销可能一次清掉两笔；旧重做也可能覆盖新笔迹。抽取现有画布差异登记逻辑，由撤销、重做和flush复用，在读历史前补齐，不增加额外的保存步骤。
+- 新增 PDFMarkupHistoryTests 四项内存测试，使用自造PKStroke和PDFPage，覆盖同页末笔、跨页末笔、保存失败后依次重做恢复全部笔迹、新笔迹废弃旧重做分支，并用新ModelContext与覆盖层验证重开状态、迟到通知不重复入栈。独立静态审查无阻断项；未改历史容量策略（后续R2-14单独检查）。
+- 先列出现有设备，继续复用已有 iPhone 18 Pro / iOS 27.2（725F4E92-009C-4BEA-B3B8-0A35F159FBAA），没有新建或重置设备。原生最小宿主的准备先后遇到缺USER、私有TMPDIR导致swiftc版本探测失败、摘取遗漏展示模型依赖和bundle字段占位替换问题；逐项定位修正并保留现场，未修改正式工程配置。最终旧实现结果为4项失败（red-ready.xcresult），修复后4项通过、0失败/跳过/结果包运行时警告（green.xcresult），位于 build/r2/r2-02/native-c2660be007cf/，完整命令保留在对应日志。
+- 执行 bash build/r2/r2-02/validation/run-c15715ea-3b9e-43cf-8250-681448a933ce/run-verify.sh，独立bundle、DerivedData、锁定依赖缓存与专用存储沙盒中调用未改的 scripts/verify.sh。构建通过；仍有既有通用模拟器占位设备版本提示。python3 build/r2/r2-02/audit.py build/r2/r2-02/validation/run-c15715ea-3b9e-43cf-8250-681448a933ce 核对结果包：267项中选入239项全部通过，0失败、0测试内跳过、0预期失败、0结果包运行时警告。明确排除28项直接文件删除测试，非全量验证。首轮用例名审计发现旧文件BookMetadataTests声明类名为BookDisplayMetadataTests；校正审计映射后实际名称与次数完全匹配，无须重跑产品测试。
+- python3 build/r2/r2-02/validation/prepare.py check build/r2/r2-02/validation/run-c15715ea-3b9e-43cf-8250-681448a933ce 核对最终源码快照完整、PDFMarkup与主树逐字一致。原有工程和指纹测试差异哈希保持不变，原资源/设计目录未触碰。未使用真实Key、合成、传书或付费；没有OS级断网保证，网络测试使用替身。未做正式手写UI、截图或真机输入验收。本项仅本地提交，整个24小时请求收口前不推送；下一聊天接手R2-03。

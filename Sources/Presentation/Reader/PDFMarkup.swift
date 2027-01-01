@@ -120,6 +120,7 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
     }
 
     func undo() {
+        capturePendingDrawings()
         guard let edit = undoStack.last, store(edit.before, at: edit.page) else { return }
         // 撤销立即写盘：已落盘的操作在保存失败时仍可撤销。
         guard save() else { return }
@@ -128,6 +129,7 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
     }
 
     func redo() {
+        capturePendingDrawings()
         guard let edit = redoStack.last, store(edit.after, at: edit.page) else { return }
         // 重做立即写盘：保存失败则整页回滚并留在重做栈，不进入撤销。
         guard save() else { return }
@@ -144,9 +146,13 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
     /// 立即持久化所有待保存笔迹并取消防抖任务。
     /// 退出手写（endEditing）、页面 overlay 即将消失和阅读器拆卸时调用。
     func flush() {
-        // 换页或退出可能早于 PencilKit 的最后一次回调，按实际画布补齐差异。
-        for overlay in overlays.values { canvasViewDrawingDidChange(overlay.canvas) }
+        capturePendingDrawings()
         _ = save()
+    }
+
+    private func capturePendingDrawings() {
+        // 撤销、重做、换页或退出都可能早于最后一次回调，先按实际画布补齐历史。
+        for overlay in overlays.values { canvasViewDrawingDidChange(overlay.canvas) }
     }
 
     private func ink(at index: Int) -> PDFInk? {
