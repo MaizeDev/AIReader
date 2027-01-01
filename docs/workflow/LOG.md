@@ -900,3 +900,13 @@
 - `xcrun simctl list devices available` 后复用 iPhone 18 Pro / iOS 27.2。独立树执行 `bash build/voice8/final-check.sh`，从 `36f6209` 导出快照，核对 Sources、Tests 与预演一致，使用隔离包、已有依赖缓存和指定模拟器执行 `bash scripts/verify.sh`。构建通过，有通用模拟器占位设备版本提示。为遵守废纸篓规则，测试命令用 `-skip-testing:` 排除 28 个会直接删除文件的方法（本地清单 `build/voice8/excluded.txt`）。`python3 build/voice8/audit.py build/voice8/final.xcresult` 核对共 260 项，选入的 232 项全部通过，0 失败、0 测试内跳过、0 结果包警告；非全量验证。
 - 隔离包用自造 TXT、EPUB、占位凭据、假目录和静音音频。首次 EPUB 用例未找到自动收起的返回按钮，调整测试等待与唤起工具栏操作后复测通过。`VOICE_TREE=build/voice8/trial bash build/voice-ui/run.sh -disableAutomaticPackageResolution -skipPackageUpdates -resultBundlePath build/voice-ui/ui8c.xcresult` 预演 7 项通过，覆盖等待、取消、重新授权重试、迷你条、展开控制、回架切换标签、音色搜索分页、试听与保存、缺凭据跳设置后重开 EPUB、TXT 暂停翻页。复核浅深色和较大字号截图。接入后以 `VOICE_TREE=build/voice8/final` 定向重测 `OfflineUI/EPUBVoiceTests` 和 `OfflineUI/PausedTurnTests`，2 项通过（`ui8d.xcresult`）。两轮分别出现 5 条、2 条音频激活或停用可能阻塞主线程的警告，尚未定位来源。
 - 未实测 iPhone 首播等待与听感、后台和锁屏表现、拔耳机或来电、VoiceOver 播报及 PDF 换页界面；未接入系统锁屏播放控制。未推送：本任务 8 项之前另有 26 个待推提交（审查 23 个及 `bd6ef9d`、`de0b6f3`、`ae77dfd`），需用户确认替代验证和全部 34 个提交的推送范围。未部署或发布。
+
+
+## 2027-01-01 · 第二轮 R2-01：TXT Unicode 分页越界
+
+- 自造99个汉字、Emoji和尾字共102个UTF-16单元的文本，旧版反向估算落入代理对后返回范围 `{100,3}`，超出原文。页起点先对齐完整组合字符，并兼容iOS Foundation对CR/LF的边界差异；公开范围使用实际布局窗口起点，反向估算与页栈同步到该位置。未修改字号重排或长距离跳段策略，后续独立检查。
+- 新增3项ReaderTests，覆盖代理对、组合附标、肤色/ZWJ、旗帜、CRLF内部恢复、朗读尾段反向分页及恢复后连续分页重建。静态差异审查通过。离线Mac摘取复现了旧越界；Mac XCTest宿主配置失败，停止该路径，不作为产品测试结果。
+- 列出现有模拟器后复用 iPhone 18 Pro / iOS 27.2（725F4E92-009C-4BEA-B3B8-0A35F159FBAA），没有新建设备。原生最小iOS宿主首次5过1败，定位CRLF差异并修复；最终 `build/r2/r2-01/native-81c9a0a597/crlf-final.xcresult` 为6通过、0失败、0跳过、0结果包警告。
+- 执行 `bash build/r2/verification/run-6e05e990-2b5d-469c-bee2-08643e84fe67/run-verify.sh`，在独立bundle、DerivedData和现有锁定依赖的缓存副本中调用未改的 `scripts/verify.sh`。正式TextPages与快照逐字一致；仅快照将BookStorage和测试临时路径重定向到本次专用沙盒。前两次准备执行分别受缓存副本alternates权限、外层沙盒与SwiftPM内层冲突阻断；仅修正新副本和验证环境，旧现场保留，未绕过产品检查。
+- 最终隔离构建通过（仍有既有通用模拟器占位设备版本提示）。`xcrun xcresulttool get test-results summary --path build/r2/verification/run-6e05e990-2b5d-469c-bee2-08643e84fe67/unit.xcresult` 核对：263项中选入235项全部通过，0失败、0测试内跳过、0结果包警告。为遵守删除规则，明确排除28个会直接删除文件的方法，清单为该目录 `excluded.txt`，非全量通过。冻结快照完整性检查通过，原有工程及指纹测试差异哈希不变，未纳入本任务。
+- 未使用真实Key、在线合成、上传真实书籍或付费；网络单测使用替身，但没有OS级断网保证。未做正式阅读器UI、截图或真机实测。全部现场保留，未主动删除文件。本项仅本地提交，不推送；下一项按约定在新聊天接手R2-02。

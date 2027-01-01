@@ -29,6 +29,64 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(page.range.length, text.length)
     }
 
+    func testRestoredTextPageStartKeepsWholeComposedCharacter() throws {
+        let prefix = String(repeating: "甲", count: 99)
+        let size = CGSize(width: 328, height: 640)
+        for character in ["😀", "e\u{301}", "👩🏽‍💻", "🇨🇳", "\r\n"] {
+            let suffix = character + "乙"
+            let text = (prefix + suffix) as NSString
+            for inside in 1..<character.utf16.count {
+                let page = try XCTUnwrap(TextPage(text: text, start: prefix.utf16.count + inside,
+                                                size: size, fontSize: 23))
+                XCTAssertEqual(page.range.location, prefix.utf16.count)
+                XCTAssertLessThanOrEqual(NSMaxRange(page.range), text.length)
+                guard NSMaxRange(page.range) <= text.length else { continue }
+                XCTAssertEqual(page.range, text.rangeOfComposedCharacterSequences(for: page.range))
+                XCTAssertEqual(text.substring(with: page.range), suffix)
+            }
+        }
+    }
+
+    func testPreviousPageFromSpeechTailKeepsEmojiInsideTextBounds() throws {
+        let text = (String(repeating: "甲", count: 99) + "😀乙") as NSString
+        let size = CGSize(width: 328, height: 640)
+        let segments = SpeechSegmenter.details(of: text as String, firstMaxLength: 100)
+        let restored = try XCTUnwrap(segments.last).location
+        XCTAssertEqual(restored, 101)
+        let current = try XCTUnwrap(TextPage(text: text, start: restored, size: size, fontSize: 23))
+        let previous = try XCTUnwrap(TextPage.previousStart(text: text, currentStart: restored,
+                                                          currentLength: current.range.length,
+                                                          size: size, fontSize: 23))
+        XCTAssertEqual(previous, 99)
+        let page = try XCTUnwrap(TextPage(text: text, start: previous, size: size, fontSize: 23))
+        XCTAssertEqual(page.range.location, previous)
+        XCTAssertLessThanOrEqual(NSMaxRange(page.range), text.length)
+        guard NSMaxRange(page.range) <= text.length else { return }
+        XCTAssertEqual(page.range, text.rangeOfComposedCharacterSequences(for: page.range))
+        XCTAssertEqual(text.substring(with: page.range), "😀乙")
+    }
+
+    func testPagingForwardAfterRestoringInsideCharacterPreservesRemainingText() throws {
+        let prefix = String(repeating: "甲", count: 99)
+        let remaining = "👩🏽‍💻" + String(repeating: "　雨后，🌧️河面。e\u{301}🇨🇳\r\n", count: 50)
+        let text = (prefix + remaining) as NSString
+        let size = CGSize(width: 180, height: 200)
+        var offset = prefix.utf16.count + 3
+        var reconstructed = ""
+        while offset < text.length {
+            let page = try XCTUnwrap(TextPage(text: text, start: offset, size: size, fontSize: 23))
+            XCTAssertLessThanOrEqual(NSMaxRange(page.range), text.length)
+            guard NSMaxRange(page.range) <= text.length else { return }
+            XCTAssertEqual(page.range, text.rangeOfComposedCharacterSequences(for: page.range))
+            reconstructed += text.substring(with: page.range)
+            let next = NSMaxRange(page.range)
+            XCTAssertGreaterThan(next, offset)
+            guard next > offset else { return }
+            offset = next
+        }
+        XCTAssertEqual(reconstructed, remaining)
+    }
+
     func testPreviousStartBacksUpFromRestoredMiddlePosition() throws {
         // 从中间偏移恢复时，向前翻页应能找到覆盖当前页起点的上一页。
         let text = String(repeating: "这是一段用于验证回退分页的中文正文内容。", count: 400) as NSString

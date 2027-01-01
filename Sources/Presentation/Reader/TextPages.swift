@@ -8,6 +8,12 @@ struct TextPage {
 
     init?(text: NSString, start: Int, size: CGSize, fontSize: CGFloat) {
         guard start >= 0, start < text.length, size.width > 0, size.height > 0 else { return nil }
+        // 恢复位置或反向估算可能落在代理对、组合字素内部，布局和公开范围必须共用同一起点。
+        var pageStart = text.rangeOfComposedCharacterSequence(at: start).location
+        // Foundation 在 iOS 上可能分开返回 CR 与 LF，恢复时仍将 CRLF 作为完整换行。
+        if pageStart > 0, text.character(at: pageStart) == 0x0A, text.character(at: pageStart - 1) == 0x0D {
+            pageStart -= 1
+        }
         let style = NSMutableParagraphStyle()
         style.lineSpacing = fontSize * 0.52
         style.paragraphSpacing = fontSize * 0.7
@@ -18,13 +24,13 @@ struct TextPage {
             NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
         ]
         let path = CGPath(rect: CGRect(origin: .zero, size: size), transform: nil)
-        var length = min(4096, text.length - start)
+        var length = min(4096, text.length - pageStart)
         // 倍增窗口的最大轮次：超长文本下防止反复对越来越大的窗口做全文布局而陷入死循环。
         // 正常分页在达到上限前已收敛；达到上限后返回当前可见范围作为一页，翻页仍可继续推进。
         let maxRounds = 8
         var rounds = 0
         while true {
-            let window = text.rangeOfComposedCharacterSequences(for: NSRange(location: start, length: length))
+            let window = text.rangeOfComposedCharacterSequences(for: NSRange(location: pageStart, length: length))
             let source = NSAttributedString(string: text.substring(with: window), attributes: attributes)
             let setter = CTFramesetterCreateWithAttributedString(source)
             let layout = CTFramesetterCreateFrame(setter, CFRange(), path, nil)
@@ -32,17 +38,17 @@ struct TextPage {
             guard count > 0 else { return nil }
             if count < window.length || NSMaxRange(window) == text.length {
                 frame = layout
-                range = NSRange(location: start, length: count)
+                range = NSRange(location: window.location, length: count)
                 return
             }
             rounds += 1
             guard rounds < maxRounds else {
                 // 达到最大倍增轮次仍未收敛：用当前可见范围作为一页返回，保证翻页能继续推进，不死循环。
                 frame = layout
-                range = NSRange(location: start, length: count)
+                range = NSRange(location: window.location, length: count)
                 return
             }
-            length = min(length * 2, text.length - start)
+            length = min(length * 2, text.length - pageStart)
         }
     }
 
@@ -63,7 +69,7 @@ struct TextPage {
             attempts += 1
             guard let page = TextPage(text: text, start: candidate, size: size, fontSize: fontSize) else { break }
             let end = NSMaxRange(page.range)
-            best = candidate
+            best = page.range.location
             if end >= currentStart { break }
             candidate = end
         }
@@ -180,6 +186,7 @@ struct TextPages: View {
     @discardableResult
     private func show(start: Int, size: CGSize) -> Int? {
         guard let next = TextPage(text: text, start: start, size: size, fontSize: fontSize) else { return nil }
+        starts[starts.count - 1] = next.range.location
         page = next
         onPosition(.page(starts.count, total: NSMaxRange(next.range) == text.length ? starts.count : nil))
         onOffsetChange?(next.range.location)
