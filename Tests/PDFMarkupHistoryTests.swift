@@ -150,4 +150,146 @@ final class PDFMarkupHistoryTests: XCTestCase {
         reader.markup.undo()
         XCTAssertEqual(reader.overlay.canvas.drawing.strokes.count, 1)
     }
+
+    private func overlays(_ reader: Reader) throws -> [PDFInkOverlay] {
+        let page = try XCTUnwrap(reader.pdf.page(at: 1))
+        return [reader.overlay, try XCTUnwrap(reader.markup.pdfView(reader.view, overlayViewFor: page) as? PDFInkOverlay)]
+    }
+
+    private func assertDrawings(_ expected: [PKDrawing], reader: Reader, overlays: [PDFInkOverlay],
+                                persisted: Bool = false,
+                                file: StaticString = #filePath, line: UInt = #line) throws {
+        for index in expected.indices {
+            assertDrawing(overlays[index].canvas.drawing, equals: expected[index],
+                          message: "画布页 \(index)", file: file, line: line)
+        }
+        if persisted {
+            // 每步核画布，关键检查点再用独立上下文核持久状态，避免反复重建PDF覆盖层。
+            try autoreleasepool {
+                let context = ModelContext(reader.container)
+                let book = try XCTUnwrap(context.fetch(FetchDescriptor<Book>()).first)
+                for index in expected.indices {
+                    let data = book.pdfInk.first { $0.pageIndex == index }?.data
+                    let saved = try data.map { try PKDrawing(data: $0) } ?? PKDrawing()
+                    assertDrawing(saved, equals: expected[index], message: "独立上下文已保存页 \(index)",
+                                  file: file, line: line)
+                }
+            }
+        }
+    }
+
+    private func assertDrawing(_ actual: PKDrawing, equals expected: PKDrawing, message: String,
+                               file: StaticString, line: UInt) {
+        // PencilKit重建的零笔画绘图可能带不同标识；空白语义只由是否有笔画决定。
+        if expected.strokes.isEmpty {
+            XCTAssertTrue(actual.strokes.isEmpty, message, file: file, line: line)
+        } else {
+            XCTAssertEqual(actual, expected, message, file: file, line: line)
+        }
+    }
+
+    func testSavedHistoryLimitAt49And50And51Edits() throws {
+        for count in [49, 50, 51] {
+            let reader = try reader()
+            let pages = try overlays(reader)
+            var states = [pages.map { $0.canvas.drawing }]
+            for edit in 0..<count {
+                appendStroke(to: pages[edit % 2], markup: reader.markup)
+                reader.markup.flush()
+                states.append(pages.map { $0.canvas.drawing })
+            }
+            let retained = min(count, 50)
+            for step in 1...retained {
+                XCTAssertTrue(reader.markup.canUndo)
+                reader.markup.undo()
+                try assertDrawings(states[count - step], reader: reader, overlays: pages)
+            }
+            XCTAssertFalse(reader.markup.canUndo, "已保存历史最多保留50步")
+            reader.markup.undo()
+            try assertDrawings(states[count - retained], reader: reader, overlays: pages, persisted: true)
+            for step in 1...retained {
+                reader.markup.redo()
+                try assertDrawings(states[count - retained + step], reader: reader, overlays: pages)
+            }
+            XCTAssertFalse(reader.markup.canRedo)
+            try assertDrawings(states[count], reader: reader, overlays: pages, persisted: true)
+            reader.markup.endEditing()
+        }
+    }
+
+    private func assertFailedBatchRecovery(count: Int, acrossPages: Bool, hasSavedInk: Bool,
+                                           attemptsUndo: Bool = false) throws {
+        enum SaveError: Error { case expected }
+        let reader = try reader()
+        let pages = try overlays(reader)
+        if hasSavedInk {
+            for page in pages { appendStroke(to: page, markup: reader.markup, yOffset: 100) }
+            reader.markup.flush()
+        }
+        var states = [pages.map { $0.canvas.drawing }]
+        for edit in 0..<count {
+            // 跨页时仅第一笔写A页，其余全写B页，防止丢失首笔被同页后续快照掩盖。
+            let page = acrossPages && edit > 0 ? 1 : 0
+            appendStroke(to: pages[page], markup: reader.markup,
+                         deliversCallback: !(attemptsUndo && edit == count - 1))
+            states.append(pages.map { $0.canvas.drawing })
+        }
+        reader.markup.saveContext = { _ in throw SaveError.expected }
+        if attemptsUndo { reader.markup.undo() } else { reader.markup.flush() }
+        XCTAssertTrue(reader.markup.saveFailed)
+        try assertDrawings(states[0], reader: reader, overlays: pages, persisted: true)
+        XCTAssertTrue(reader.markup.canRedo)
+        // 再次失败不能消耗最早一条重做，或把中间笔迹留到下一次保存。
+        reader.markup.redo()
+        try assertDrawings(states[0], reader: reader, overlays: pages, persisted: true)
+        reader.markup.saveContext = nil
+        reader.markup.redo()
+        try assertDrawings(states[1], reader: reader, overlays: pages, persisted: true)
+        reader.markup.undo()
+        try assertDrawings(states[0], reader: reader, overlays: pages, persisted: true)
+        reader.markup.redo()
+        for edit in 2...count {
+            reader.markup.redo()
+            try assertDrawings(states[edit], reader: reader, overlays: pages)
+        }
+        XCTAssertFalse(reader.markup.canRedo, "全部未保存编辑均应可按原页恢复")
+        try assertDrawings(states[count], reader: reader, overlays: pages, persisted: true)
+        // 重做本身成功保存，随后撤销仍受50步上限约束。
+        for step in 1...min(count, 50) {
+            reader.markup.undo()
+            try assertDrawings(states[count - step], reader: reader, overlays: pages)
+        }
+        if count >= 50 {
+            XCTAssertFalse(reader.markup.canUndo)
+            reader.markup.undo()
+            try assertDrawings(states[count - 50], reader: reader, overlays: pages, persisted: true)
+        } else {
+            try assertDrawings(states[0], reader: reader, overlays: pages, persisted: true)
+        }
+        reader.markup.endEditing()
+    }
+
+    func testFailed49And50EditBatchesRestoreSavedBaseline() throws {
+        for count in [49, 50] {
+            for acrossPages in [false, true] {
+                try assertFailedBatchRecovery(count: count, acrossPages: acrossPages, hasSavedInk: true)
+            }
+        }
+    }
+
+    func testFailed51EditBatchOnOnePageCanRedoAndUndoFromPersistentBaseline() throws {
+        for hasSavedInk in [false, true] {
+            try assertFailedBatchRecovery(count: 51, acrossPages: false, hasSavedInk: hasSavedInk)
+        }
+    }
+
+    func testFailed51EditBatchAcrossPagesRetainsFirstPageEdit() throws {
+        for hasSavedInk in [false, true] {
+            try assertFailedBatchRecovery(count: 51, acrossPages: true, hasSavedInk: hasSavedInk)
+        }
+    }
+
+    func testFailedUndoOf51PendingEditsIncludesDelayedLastStrokeAcrossPages() throws {
+        try assertFailedBatchRecovery(count: 51, acrossPages: true, hasSavedInk: true, attemptsUndo: true)
+    }
 }

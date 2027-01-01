@@ -112,8 +112,9 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
         }
         overlay.lastDrawing = after
         undoStack.append(Edit(page: index, before: before, after: after))
-        if undoStack.count > 50 { undoStack.removeFirst() }
-        pendingEditCount = min(pendingEditCount + 1, undoStack.count)
+        // 未保存批次必须完整保留，失败回滚后才能从真实持久基线逐笔重做。
+        // 成功保存后再裁剪历史，避免容量上限截断同页或跨页的恢复链。
+        pendingEditCount += 1
         redoStack.removeAll()
         // 内存里逐笔记录（undoStack），SwiftData 保存延迟到停笔后，避免连续书写反复落盘。
         scheduleDebouncedSave()
@@ -134,7 +135,12 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
         // 重做立即写盘：保存失败则整页回滚并留在重做栈，不进入撤销。
         guard save() else { return }
         undoStack.append(redoStack.removeLast())
+        trimUndoHistory()
         overlays[edit.page]?.setDrawing(edit.after)
+    }
+
+    private func trimUndoHistory() {
+        if undoStack.count > 50 { undoStack.removeFirst(undoStack.count - 50) }
     }
 
     /// 退出手写模式并立即落盘（不等防抖窗口）。
@@ -197,6 +203,7 @@ final class PDFMarkup: NSObject, @MainActor PDFPageOverlayViewProvider, PKCanvas
                 try context.save()
             }
             pendingEditCount = 0
+            trimUndoHistory()
             pendingPages.removeAll()
             return true
         } catch {
