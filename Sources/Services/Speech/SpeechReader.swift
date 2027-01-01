@@ -398,7 +398,17 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         guard location(for: target) != nil, !pauseWhenReady, !pausedByInterruption else { return }
         // TXT 仅上报主动翻页。EPUB 还会上报导航器校正，不让它覆盖暂停位置。
         guard state != .paused || target.format == .txt else { return }
-        jump(toOffset: offset)
+        var location = offset
+        if target.format == .epub {
+            // EPUB 锚点位于元素原文起点，可能早于裁剪缩进后的首个朗读分段。
+            // 向后找该元素的可读起点，并保存实际分段位置，避免恢复时退回上一段。
+            guard offset >= 0 else { return }
+            var index = segmentIndex(containing: offset) ?? 0
+            if segments.indices.contains(index), segments[index].location < offset { index += 1 }
+            guard segments.indices.contains(index) else { return }
+            location = segments[index].location
+        }
+        jump(toOffset: location)
     }
 
     /// 用户手动翻页时，跳到新页对应的分段继续朗读。

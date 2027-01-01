@@ -948,3 +948,12 @@
 - 先列出现有设备，复用已有iPhone 18 Pro / iOS 27.2（725F4E92-009C-4BEA-B3B8-0A35F159FBAA），未新建、抹除或删除设备。初次原生宿主prepared-2ea05a65b07d因准备脚本占位误改PRODUCT_BUNDLE_IDENTIFIER键，红/绿均安装失败、0实际测试；保留现场，不计产品回归。修正独占占位并用plutil核对生成配置后，在全新build/r2/r2-05/native/prepared-38783317d96c依次执行python3 build/r2/r2-05/native/run.py <该目录> red及green：旧布局逻辑7过3失败，修复后10过0败，均0跳过/结果包运行时警告。TextPage整体与SpeechSegmenter为产品逐字复制，旧版仅使用忠实提取的旧跟随分支；最小宿主不含正式阅读器UI。实际用例名/次数及输入哈希核对保留audit-result.json。
 - 执行bash build/r2/r2-05/validation/run-cb2d6299-24bf-40c8-b12d-72b23a63ba71/run-verify.sh，在独立bundle、DerivedData、现有锁定依赖缓存副本及专用存储沙盒中调用未改scripts/verify.sh。构建通过，仍有既有通用模拟器占位设备版本提示。python3 build/r2/r2-05/validation/audit.py <该目录>核对280项中选入252项全部通过，0失败/测试内跳过/预期失败/结果包运行时警告；28项直接文件删除测试明确排除，非全量验证。prepare.py check核对快照完整，除存储隔离外产品源码与主树逐字一致，精确用例清单及次数一致。
 - 原有工程、指纹测试尾空白、资源和设计目录保持原样，未纳入提交。未使用真实Key、联网合成、传真实书籍或付费；网络单测使用替身，无OS级断网保证。未做正式阅读器UI、截图、持久保存交互或真机实测。本项仅本地提交，整个24小时请求收口前不推送；下一聊天接手R2-06。
+
+
+## 2027-01-01 · 第二轮 R2-06：EPUB 缩进锚点映射
+
+- 确认元素原始锚点在缩进之前，分段起点裁掉前导空白，直接用原锚点向前查找会退到上一段，首段之前则查不到。仅在SpeechReader.pageTurn的EPUB分支复用二分结果选取不早于锚点的首个分段，并使用真实location跳转和保存；空白元素选择后续可读段，负偏移与尾部没有后段时忽略。保留原始正文/UTF-16锚点、通用segmentIndex与TXT行为、暂停/同书守卫。ReaderView既有generation/isProgrammatic/lastAnchor防回环无需改动，独立静态复审无阻断。
+- 新增3项SpeechPlaybackTests，通过ScriptedEPUBContent和自造SVG文字元素实际执行EPUBSpeechContent.extract，播放/音频会话/凭据均为替身。覆盖全角空格、空格/制表符、CRLF、emoji、首段、跨空白元素、尾部空白、负偏移/Int.max、重复回调无重复加载/播放器、真实偏移保存后停止重开、暂停和不同书籍限制。重复回调测试检查仍playing，并从首段核对尾锚不会错误钳制到末段；没有直接执行Readium导航器或SwiftUI回调。
+- 先列出现有设备，复用iPhone 18 Pro / iOS 27.2（725F4E92-009C-4BEA-B3B8-0A35F159FBAA），未新建、抹除或删除设备。native/prepared-74e37b6b2049/red编译发现新增helper闭包需@Sendable，0测试，不计产品红版。修正闭包仅捕获[String]，在闭包内创建Readium元素；未给替身类型添加Sendable掩盖真实类型差异。全部旧快照和失败现场保留。最终依次执行python3 build/r2/r2-06/native/run.py build/r2/r2-06/native/prepared-72b1414505ab red（3新增用例）及green（完整播放测试）：旧实现3项全部失败，修复后67项全部通过，0跳过/结果包运行时警告；精确用例名/次数及当前输入哈希已核对，audit-result.json与audited-tests证据保留。相关播放产品源逐字复制，Readium元数据/元素类型及默认文件入口为离线替身，不代表真实EPUB解析或UI验证。
+- 执行bash build/r2/r2-06/validation/run-a9d58909-db1e-48ba-b00d-3bf062a59e27/run-verify.sh，使用独立bundle、DerivedData、现有锁定依赖缓存副本和专用存储沙盒调用未改的scripts/verify.sh。构建通过，仍有既有通用模拟器占位设备版本提示。python3 build/r2/r2-06/validation/audit.py对该run核对283项中选入255项全部通过，0失败/测试内跳过/预期失败/结果包运行时警告；28项直接文件删除测试明确排除，非全量。prepare.py check核对最终快照完整，除隔离存储外产品源码与主树逐字一致，实际用例名称及次数一致。各次测试断言与并发夹具修正均独立审批新哈希/新run，不复用或放宽旧快照。
+- 原有工程、指纹测试尾空白、资源和设计目录保持原样，未纳入。未使用真实Key、联网合成、传真实书籍或付费；网络单测为替身，无OS级断网保证。未做正式阅读器导航UI、截图或真机实测；晚到回调防回环完成模型幂等回归与静态接线核对，不冒充实机导航验证。本项仅本地提交，整个24小时请求收口前不推送；下一聊天接手R2-07。

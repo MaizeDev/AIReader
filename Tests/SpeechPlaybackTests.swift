@@ -282,6 +282,115 @@ final class SpeechPlaybackTests: XCTestCase {
         try await assertReleased()
     }
 
+    func testEPUBIndentedAnchorsSelectTheirOwnSegmentAndRestoreActualLocation() async throws {
+        let source = SpeechSource.fixture(id, format: .epub)
+        let pieces = ["　第一段。", "前一段。", " \t　👩🏽‍💻尾段。"]
+        let content = try await epubContent(pieces)
+        let segments = SpeechSegmenter.details(of: content.text, firstMaxLength: 100)
+        XCTAssertEqual(segments.count, 3)
+        XCTAssertEqual(segments[0].location, 1)
+        XCTAssertEqual(segments[2].location, content.anchors[2].offset + 3)
+        await reader.startExtractingAfterConsent(.restart, source: source, extract: { content }).value
+        try await waitUntil { reader.isPlaying && audio.requests.count == 2 }
+        reader.jump(toSegment: 1)
+        try await waitUntil { reader.isPlaying && reader.currentSegment == 1 }
+
+        reader.pageTurn(to: content.anchors[2].offset, for: source)
+        try await waitUntil { reader.state != .loading }
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertEqual(reader.currentSegment, 2)
+        XCTAssertEqual(reader.currentLocation, segments[2].location)
+        XCTAssertEqual(reader.currentAnchor, content.anchors[2])
+        XCTAssertEqual(progress, .init(segment: 2, location: segments[2].location))
+        XCTAssertEqual(audio.requests.last, "👩🏽‍💻尾段。")
+
+        reader.stop()
+        await reader.startExtractingAfterConsent(.resumeProgress, source: source, extract: { content }).value
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(reader.currentSegment, 2)
+        XCTAssertEqual(reader.currentLocation, segments[2].location)
+        reader.pageTurn(to: content.anchors[0].offset, for: source)
+        try await waitUntil { reader.state != .loading }
+        XCTAssertEqual(reader.currentSegment, 0)
+        XCTAssertEqual(reader.currentLocation, 1)
+        XCTAssertEqual(reader.currentAnchor, content.anchors[0])
+        XCTAssertEqual(progress, .init(segment: 0, location: 1))
+    }
+
+    func testEPUBBlankAnchorsSkipForwardAndRepeatedCallbacksStayOnSameSegment() async throws {
+        let source = SpeechSource.fixture(id, format: .epub)
+        let content = try await epubContent([" \t　", "　甲。", " \t　", "\r\n　乙。", " \t　"])
+        let segments = SpeechSegmenter.details(of: content.text, firstMaxLength: 100)
+        XCTAssertEqual(segments.count, 2)
+        await reader.startExtractingAfterConsent(.restart, source: source, extract: { content }).value
+        try await waitUntil { reader.isPlaying && audio.requests.count == 2 }
+
+        reader.pageTurn(to: content.anchors[2].offset, for: source)
+        try await waitUntil { reader.state != .loading }
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertEqual(reader.currentSegment, 1)
+        XCTAssertEqual(reader.currentLocation, segments[1].location)
+        XCTAssertEqual(reader.currentAnchor, content.anchors[3])
+        let requests = audio.requests
+        let players = audio.players.count
+        // 模拟空白锚点及纠正跟随的迟到/重复位置回调；尾部空白没有下一可读段。
+        for offset in [content.anchors[2].offset, content.anchors[3].offset,
+                       content.anchors[4].offset, -1, Int.max] {
+            reader.pageTurn(to: offset, for: source)
+        }
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertEqual(reader.currentSegment, 1)
+        XCTAssertEqual(reader.currentLocation, segments[1].location)
+        XCTAssertEqual(audio.requests, requests)
+        XCTAssertEqual(audio.players.count, players)
+        XCTAssertEqual(progress, .init(segment: 1, location: segments[1].location))
+
+        reader.pageTurn(to: content.anchors[0].offset, for: source)
+        try await waitUntil { reader.state != .loading }
+        XCTAssertEqual(reader.currentSegment, 0)
+        XCTAssertEqual(reader.currentLocation, segments[0].location)
+        XCTAssertEqual(reader.currentAnchor, content.anchors[1])
+        let firstProgress = progress
+        for offset in [content.anchors[4].offset, Int.max] {
+            reader.pageTurn(to: offset, for: source)
+        }
+        XCTAssertTrue(reader.isPlaying)
+        XCTAssertEqual(reader.currentSegment, 0)
+        XCTAssertEqual(reader.currentLocation, segments[0].location)
+        XCTAssertEqual(progress, firstProgress)
+    }
+
+    func testEPUBIndentedNavigationKeepsPauseAndSourceGuards() async throws {
+        let source = SpeechSource.fixture(id, format: .epub)
+        let content = try await epubContent(["　甲。", "　乙。"])
+        await reader.startExtractingAfterConsent(.restart, source: source, extract: { content }).value
+        try await waitUntil { reader.isPlaying && audio.requests.count == 2 }
+        reader.pageTurn(to: content.anchors[1].offset, for: .fixture(UUID(), format: .epub))
+        XCTAssertEqual(reader.currentSegment, 0)
+        reader.pause()
+        let requests = audio.requests
+        reader.pageTurn(to: content.anchors[1].offset, for: source)
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(reader.currentSegment, 0)
+        XCTAssertEqual(audio.requests, requests)
+        XCTAssertEqual(progress, .init(segment: 0, location: 1))
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        reader.pageTurn(to: content.anchors[1].offset, for: source)
+        try await waitUntil { reader.state != .loading }
+        XCTAssertEqual(reader.currentSegment, 1)
+        XCTAssertEqual(reader.currentLocation, content.anchors[1].offset + 1)
+    }
+
+    private func epubContent(_ pieces: [String]) async throws -> EPUBSpeechContent {
+        let content = await EPUBSpeechContent.extract(from: ScriptedEPUBContent { @Sendable index in
+            guard pieces.indices.contains(index) else { return nil }
+            return SVGContentElement(locator: Locator(href: URL(string: "chapter\(index).xhtml")!, mediaType: .xhtml),
+                                     svg: "<svg/>", caption: pieces[index])
+        })
+        return try XCTUnwrap(content)
+    }
+
     func testHeadphoneDisconnectPreventsAutomaticInterruptionResume() async throws {
         let player = try await start()
         NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
