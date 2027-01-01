@@ -260,6 +260,146 @@ final class SpeechPlaybackTests: XCTestCase {
         }
     }
 
+    func testOtherPDFPageRestartFailuresPreserveBookmarkAndOldPageResume() async throws {
+        let old = SpeechSource.fixture(id, format: .pdf, page: 0)
+        let next = SpeechSource.fixture(id, format: .pdf, page: 1)
+        let saved = SpeechProgress.Record(segment: 1, location: 3, pageIndex: 0)
+        for failure in [PlaybackStub.Failure.synthesize, .cancelRequest, .invalidData, .prepare, .play] {
+            SpeechProgress.save(for: id, segment: saved.segment, location: saved.location, pageIndex: saved.pageIndex)
+            audio.failure = failure
+            let count = audio.requests.count
+            XCTAssertEqual(reader.request(.restart, for: next), .confirm(.restart))
+            XCTAssertEqual(audio.requests.count, count)
+            XCTAssertEqual(progress, saved)
+            reader.startAfterConsent(.restart, text: text, source: next)
+            try await waitUntil { reader.state != .loading }
+            try await assertFailure()
+            XCTAssertEqual(Array(audio.requests.dropFirst(count)), ["甲。"])
+            XCTAssertEqual(progress, saved, "异页重读失败：\(failure)")
+            XCTAssertEqual(reader.request(for: next), .confirm(.resumeProgress))
+            XCTAssertEqual(audio.requests.count, count + 1)
+            XCTAssertEqual(progress, saved)
+            reader.stop()
+            audio.failure = nil
+            XCTAssertEqual(reader.request(for: old), .confirm(.resumeProgress))
+            reader.startAfterConsent(.resumeProgress, text: text, source: old)
+            try await waitUntil { reader.isPlaying }
+            XCTAssertEqual(reader.currentSegment, 1)
+            XCTAssertEqual(reader.currentLocation, 3)
+            XCTAssertEqual(progress, saved)
+            reader.stop()
+            try await assertReleased()
+        }
+    }
+
+    func testOtherPDFPageRestartActivationFailurePreservesBookmark() async throws {
+        SpeechProgress.save(for: id, segment: 1, location: 3, pageIndex: 0)
+        let saved = progress
+        let next = SpeechSource.fixture(id, format: .pdf, page: 1)
+        system.fail(on: 1)
+        reader.startAfterConsent(.restart, text: text, source: next)
+        try await waitUntil { reader.state != .loading }
+        try await assertFailure()
+        XCTAssertEqual(audio.requests, ["甲。"])
+        XCTAssertEqual(audio.players.map(\.plays), [0])
+        XCTAssertEqual(progress, saved)
+        XCTAssertEqual(reader.request(for: next), .confirm(.resumeProgress))
+        XCTAssertEqual(audio.requests, ["甲。"])
+        XCTAssertEqual(progress, saved)
+    }
+
+    func testStoppedOtherPDFPageRestartIgnoresLateAudioAndKeepsBookmark() async throws {
+        SpeechProgress.save(for: id, segment: 1, location: 3, pageIndex: 0)
+        let saved = progress
+        let next = SpeechSource.fixture(id, format: .pdf, page: 1)
+        audio.heldRequests = [1]
+        // 请求确认后不确认，等同取消弹窗，不应读取正文或发出合成。
+        XCTAssertEqual(reader.request(.restart, for: next), .confirm(.restart))
+        XCTAssertEqual(reader.state, .idle)
+        XCTAssertTrue(audio.requests.isEmpty)
+        XCTAssertEqual(progress, saved)
+        reader.startAfterConsent(.restart, text: text, source: next)
+        try await waitUntil { audio.hasPendingRequest(1) }
+        XCTAssertEqual(progress, saved)
+        reader.stop()
+        XCTAssertEqual(progress, saved)
+        audio.finishRequest(1)
+        try await waitUntil { audio.cancelledRequests.contains(1) }
+        XCTAssertTrue(audio.players.isEmpty)
+        XCTAssertEqual(reader.state, .idle)
+        XCTAssertNil(reader.source)
+        XCTAssertEqual(progress, saved)
+    }
+
+    func testOtherPDFPageRestartReplacesSingleBookmarkOnlyAfterSuccessfulPlay() async throws {
+        SpeechProgress.save(for: id, segment: 1, location: 3, pageIndex: 0)
+        let saved = progress
+        let next = SpeechSource.fixture(id, format: .pdf, page: 1)
+        audio.heldRequests = [1]
+        reader.startAfterConsent(.restart, text: text, source: next)
+        try await waitUntil { audio.hasPendingRequest(1) }
+        XCTAssertEqual(reader.currentSegment, 0)
+        XCTAssertEqual(reader.currentLocation, 0)
+        XCTAssertEqual(progress, saved)
+        audio.finishRequest(1)
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(progress, .init(segment: 0, location: 0, pageIndex: 1))
+        reader.stop()
+        try await assertReleased()
+        let old = SpeechSource.fixture(id, format: .pdf, page: 0)
+        let count = audio.requests.count
+        XCTAssertEqual(reader.request(for: old), .confirm(.resumeProgress))
+        XCTAssertEqual(audio.requests.count, count)
+        reader.startAfterConsent(.resumeProgress, text: text, source: old)
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(reader.currentSegment, 0, "每书仅保留一页断点，旧页不应另存历史")
+        XCTAssertEqual(progress, .init(segment: 0, location: 0, pageIndex: 0))
+    }
+
+    func testOtherPDFPageResumeFailureAndConfirmedRetryKeepSingleBookmark() async throws {
+        SpeechProgress.save(for: id, segment: 1, location: 3, pageIndex: 0)
+        let saved = progress
+        let next = SpeechSource.fixture(id, format: .pdf, page: 1)
+        audio.failure = .synthesize
+        reader.startAfterConsent(.resumeProgress, text: text, source: next)
+        try await waitUntil { reader.state != .loading }
+        try await assertFailure()
+        XCTAssertEqual(progress, saved)
+        XCTAssertEqual(reader.request(for: next), .confirm(.resumeProgress))
+        XCTAssertEqual(audio.requests, ["甲。"])
+        audio.failure = nil
+        audio.heldRequests = [2]
+        reader.startAfterConsent(.resumeProgress, text: text, source: next)
+        try await waitUntil { audio.hasPendingRequest(2) }
+        XCTAssertEqual(progress, saved)
+        audio.finishRequest(2)
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(reader.currentSegment, 0)
+        XCTAssertEqual(progress, .init(segment: 0, location: 0, pageIndex: 1))
+    }
+
+    func testSameScopeConfirmedRestartStillClearsBookmarkBeforeFirstPlay() async throws {
+        for format in [BookFormat.pdf, .txt, .epub] {
+            let page = format == .pdf ? 0 : nil
+            let source = SpeechSource.fixture(id, format: format, page: page)
+            SpeechProgress.save(for: id, segment: 1, location: 3, pageIndex: page)
+            let saved = progress
+            let number = audio.requests.count + 1
+            audio.heldRequests = [number]
+            XCTAssertEqual(reader.request(.restart, for: source), .confirm(.restart))
+            XCTAssertEqual(progress, saved)
+            reader.startAfterConsent(.restart, text: text, source: source)
+            try await waitUntil { audio.hasPendingRequest(number) }
+            XCTAssertNil(progress)
+            XCTAssertEqual(reader.currentSegment, 0)
+            audio.finishRequest(number, error: FishAudioError.invalidKey)
+            try await waitUntil { reader.state != .loading }
+            try await assertFailure()
+            XCTAssertNil(progress)
+            reader.stop()
+        }
+    }
+
     func testEPUBSessionKeepsAnchorsAfterExtractionAndDropsThemAtEnd() async throws {
         let source = SpeechSource.fixture(id, format: .epub)
         let locator = Locator(href: URL(string: "one.xhtml")!, mediaType: .xhtml, title: "第一章")

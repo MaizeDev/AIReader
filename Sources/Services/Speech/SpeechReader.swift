@@ -290,8 +290,13 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             return
         }
         guard sessionKey != nil || captureSessionKey() else { return }
-        // 仅明确确认重读且正文、Key 均有效时，才主动重置旧断点。
-        if mode == .restart { SpeechProgress.clear(for: source.bookID) }
+        if mode == .restart {
+            // 异页 PDF 首播成功前保留上一页断点；成功起播仍按每书单页覆盖。
+            let savedPage = SpeechProgress.load(for: source.bookID)?.pageIndex
+            let keepsOtherPage = source.format == .pdf && source.pageIndex != nil
+                && savedPage != nil && savedPage != source.pageIndex
+            if !keepsOtherPage { SpeechProgress.clear(for: source.bookID) }
+        }
         beginLoading(.segmenting)
 
         // 长文本的全文分段在后台执行，避免阻塞主线程；完成后回主线程配置断点与开始播放。
@@ -307,7 +312,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
                 // 旧 PDF 断点没有页码，不能将其套用到另一页。TXT/EPUB 旧断点仍有效。
                 let saved = SpeechProgress.load(for: source.bookID).flatMap { $0.pageIndex == source.pageIndex ? $0 : nil }
                 // 首段变短会改变旧段号；按原文位置找回包含断点的分段。
-                let startIndex = saved.flatMap { self.segmentIndex(containing: $0.location) } ?? 0
+                let startIndex = mode == .restart ? 0 : (saved.flatMap { self.segmentIndex(containing: $0.location) } ?? 0)
                 self.currentSegment = startIndex
                 self.currentLocation = segments.indices.contains(startIndex) ? segments[startIndex].location : 0
                 self.enqueueSegment(startIndex)
