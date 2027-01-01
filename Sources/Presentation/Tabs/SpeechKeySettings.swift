@@ -20,6 +20,8 @@ final class SpeechKeySettings {
         }
     }
     private(set) var status: Status = .idle
+    private(set) var configuration: SpeechKeychain.Configuration = .unavailable
+    var canClear: Bool { configuration != .missing }
     var canSave: Bool {
         status != .testing && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -34,6 +36,10 @@ final class SpeechKeySettings {
     ) {
         self.keychain = keychain
         self.inspect = inspect
+    }
+
+    func refreshConfiguration() {
+        configuration = keychain.configuration()
     }
 
     @discardableResult
@@ -54,6 +60,7 @@ final class SpeechKeySettings {
                     status = .failed("连接成功，但未能保存到本机钥匙串。请重试。")
                     return
                 }
+                configuration = .saved
                 let type = info.keyType == "scoped" ? "Scoped（仅限当前范围）" : "Classic（完整权限）"
                 status = .saved("已保存 \(type) Key · 可朗读")
             } catch {
@@ -77,6 +84,7 @@ final class SpeechKeySettings {
             return
         }
         apiKey = ""
+        configuration = .missing
         status = .cleared
     }
 }

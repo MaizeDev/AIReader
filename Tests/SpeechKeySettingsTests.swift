@@ -1,4 +1,5 @@
 import Security
+import LocalAuthentication
 import XCTest
 
 @testable import AIReader
@@ -173,7 +174,204 @@ final class SpeechKeySettingsTests: XCTestCase {
         guard case .saved = model.status else { return XCTFail("过期失败覆盖了新状态") }
     }
 
+    func testConfigurationIsUnknownUntilExplicitRefreshAndNeverFillsDraft() {
+        store.value = "original"
+        XCTAssertEqual(settings.configuration, .unavailable)
+        XCTAssertTrue(settings.canClear)
+        XCTAssertEqual(store.queries, 0)
+        settings.refreshConfiguration()
+        XCTAssertEqual(settings.configuration, .saved)
+        XCTAssertTrue(settings.apiKey.isEmpty)
+        settings.apiKey = "  replacement draft\n"
+        settings.refreshConfiguration()
+        XCTAssertEqual(settings.apiKey, "  replacement draft\n")
+        XCTAssertEqual(settings.status, .idle)
+        XCTAssertEqual(store.queries, 2)
+        XCTAssertTrue(store.calls.isEmpty)
+    }
+
+    func testEmptyDraftAndReappearanceKeepSavedConfigurationAndClearEntry() {
+        store.value = "original"
+        settings.refreshConfiguration()
+        settings.apiKey = "candidate"
+        for blank in ["", " \n"] {
+            settings.apiKey = blank
+            settings.refreshConfiguration()
+            XCTAssertEqual(settings.apiKey, blank)
+            XCTAssertEqual(settings.configuration, .saved)
+            XCTAssertTrue(settings.canClear)
+            XCTAssertFalse(settings.canSave)
+            XCTAssertNil(settings.saveAndTest())
+        }
+        XCTAssertEqual(store.value, "original")
+        XCTAssertTrue(store.calls.isEmpty)
+    }
+
+    func testOnlyMissingStatusReportsNoConfigurationAndErrorsNeverUseDebugFallback() {
+        store.environment = ["AIREADER_FISH_API_KEY": "local-test"]
+        for result in [errSecInteractionNotAllowed, errSecAuthFailed, errSecNotAvailable, errSecDecode] {
+            store.queryResult = result
+            settings.refreshConfiguration()
+            XCTAssertEqual(settings.configuration, .unavailable)
+            XCTAssertTrue(settings.canClear)
+        }
+        XCTAssertEqual(store.environmentReads, 0)
+        store.queryResult = errSecSuccess
+        settings.refreshConfiguration()
+        XCTAssertEqual(settings.configuration, .saved)
+        XCTAssertEqual(store.environmentReads, 0)
+        store.environment = [:]
+        store.queryResult = errSecItemNotFound
+        settings.refreshConfiguration()
+        XCTAssertEqual(settings.configuration, .missing)
+        XCTAssertFalse(settings.canClear)
+        XCTAssertTrue(settings.apiKey.isEmpty)
+    }
+
+    func testSavingAndClearingChangeConfigurationOnlyAfterSuccessfulStoreOperation() async {
+        store.value = "original"
+        settings.refreshConfiguration()
+        store.updateStatus = errSecAuthFailed
+        settings.apiKey = "candidate"
+        await settings.saveAndTest()?.value
+        XCTAssertEqual(settings.configuration, .saved)
+        XCTAssertEqual(settings.apiKey, "candidate")
+        store.updateStatus = errSecSuccess
+        await settings.saveAndTest()?.value
+        XCTAssertEqual(settings.configuration, .saved)
+        settings.apiKey = ""
+        store.removeStatus = errSecInteractionNotAllowed
+        settings.clear()
+        XCTAssertEqual(settings.configuration, .saved)
+        XCTAssertTrue(settings.canClear)
+        XCTAssertEqual(store.value, "candidate")
+        store.removeStatus = errSecSuccess
+        settings.clear()
+        XCTAssertEqual(settings.configuration, .missing)
+        XCTAssertFalse(settings.canClear)
+        settings.refreshConfiguration()
+        XCTAssertEqual(settings.configuration, .missing)
+        XCTAssertTrue(settings.apiKey.isEmpty)
+    }
+
+    func testFirstSaveFailureAndSuccessDoNotDependOnDraftAsConfiguration() async {
+        settings.refreshConfiguration()
+        XCTAssertEqual(settings.configuration, .missing)
+        store.addStatus = errSecInteractionNotAllowed
+        settings.apiKey = "candidate"
+        await settings.saveAndTest()?.value
+        XCTAssertEqual(settings.configuration, .missing)
+        XCTAssertEqual(settings.apiKey, "candidate")
+        store.addStatus = errSecSuccess
+        await settings.saveAndTest()?.value
+        XCTAssertEqual(settings.configuration, .saved)
+        settings.apiKey = ""
+        XCTAssertEqual(settings.configuration, .saved)
+        XCTAssertTrue(settings.canClear)
+    }
+
+    func testValidationFailuresLeaveExistingConfigurationAndDraftIntact() async {
+        store.value = "original"
+        for failsPermission in [true, false] {
+            let model = SpeechKeySettings(keychain: store.keychain) { _ in
+                if !failsPermission { throw FishAudioError.invalidKey }
+                return FishAudioKeyInfo(keyType: "scoped", effectiveScopes: [])
+            }
+            model.refreshConfiguration()
+            model.apiKey = "candidate"
+            await model.saveAndTest()?.value
+            XCTAssertEqual(model.configuration, .saved)
+            XCTAssertTrue(model.canClear)
+            XCTAssertEqual(model.apiKey, "candidate")
+            XCTAssertEqual(store.value, "original")
+        }
+        XCTAssertTrue(store.calls.isEmpty)
+    }
+
+    func testEditedCancelledValidationCannotWriteOrDisplaceRefreshedConfiguration() async throws {
+        store.value = "original"
+        let started = XCTestExpectation(description: "等待旧验证")
+        var pending: CheckedContinuation<FishAudioKeyInfo, Never>?
+        let model = SpeechKeySettings(keychain: store.keychain) { _ in
+            await withCheckedContinuation { pending = $0; started.fulfill() }
+        }
+        model.refreshConfiguration()
+        model.apiKey = "candidate"
+        let task = try XCTUnwrap(model.saveAndTest())
+        await fulfillment(of: [started], timeout: 5)
+        model.apiKey = ""
+        store.queryResult = errSecInteractionNotAllowed
+        model.refreshConfiguration()
+        pending?.resume(returning: valid)
+        await task.value
+        XCTAssertEqual(model.configuration, .unavailable)
+        XCTAssertEqual(model.status, .idle)
+        XCTAssertTrue(model.apiKey.isEmpty)
+        XCTAssertTrue(model.canClear)
+        XCTAssertEqual(store.value, "original")
+        XCTAssertTrue(store.calls.isEmpty)
+    }
+
+    func testLateValidationFailureAfterClearCannotRestoreConfiguration() async throws {
+        store.value = "original"
+        let started = XCTestExpectation(description: "等待失败返回")
+        var pending: CheckedContinuation<Void, Never>?
+        let model = SpeechKeySettings(keychain: store.keychain) { _ in
+            await withCheckedContinuation { pending = $0; started.fulfill() }
+            throw FishAudioError.invalidKey
+        }
+        model.refreshConfiguration()
+        model.apiKey = "candidate"
+        let task = try XCTUnwrap(model.saveAndTest())
+        await fulfillment(of: [started], timeout: 5)
+        model.clear()
+        pending?.resume()
+        await task.value
+        XCTAssertEqual(model.configuration, .missing)
+        XCTAssertEqual(model.status, .cleared)
+        XCTAssertTrue(model.apiKey.isEmpty)
+        XCTAssertEqual(store.calls, [.remove])
+    }
+
+    func testRefreshDuringValidationKeepsDraftAndAllowsSuccessfulSaveToSetConfiguration() async throws {
+        let started = XCTestExpectation(description: "刷新时仍在验证")
+        var pending: CheckedContinuation<FishAudioKeyInfo, Never>?
+        let model = SpeechKeySettings(keychain: store.keychain) { _ in
+            await withCheckedContinuation { pending = $0; started.fulfill() }
+        }
+        model.apiKey = "  candidate\n"
+        let task = try XCTUnwrap(model.saveAndTest())
+        await fulfillment(of: [started], timeout: 5)
+        model.refreshConfiguration()
+        XCTAssertEqual(model.status, .testing)
+        XCTAssertEqual(model.configuration, .missing)
+        XCTAssertEqual(model.apiKey, "  candidate\n")
+        pending?.resume(returning: valid)
+        await task.value
+        XCTAssertEqual(model.configuration, .saved)
+        XCTAssertEqual(model.apiKey, "  candidate\n")
+        XCTAssertEqual(store.value, "candidate")
+    }
+
     #if DEBUG
+    func testConfigurationDebugSourceRequiresMissingItemAndHonorsSuccessfulClear() {
+        store.environment = ["AIREADER_FISH_API_KEY": "  local-test\n"]
+        settings.refreshConfiguration()
+        XCTAssertEqual(settings.configuration, .debugDefault)
+        XCTAssertTrue(settings.apiKey.isEmpty)
+        XCTAssertTrue(settings.canClear)
+        store.removeStatus = errSecAuthFailed
+        settings.clear()
+        settings.refreshConfiguration()
+        XCTAssertEqual(settings.configuration, .debugDefault)
+        store.removeStatus = errSecItemNotFound
+        settings.clear()
+        settings.refreshConfiguration()
+        XCTAssertEqual(settings.configuration, .missing)
+        XCTAssertFalse(settings.canClear)
+        XCTAssertEqual(store.environmentReads, 2)
+    }
+
     func testDebugDefaultOnlyFillsMissingKey() {
         let environment = ["AIREADER_FISH_API_KEY": "  local-test\n"]
         func load(_ status: OSStatus, _ value: String? = nil) -> String? {
@@ -224,6 +422,10 @@ private final class KeychainStub {
     var updateStatus: OSStatus = errSecSuccess
     var addStatus: OSStatus = errSecSuccess
     var removeStatus: OSStatus = errSecSuccess
+    var queryResult: OSStatus?
+    var queries = 0
+    var environment: [String: String] = [:]
+    var environmentReads = 0
 
     var keychain: SpeechKeychain {
         SpeechKeychain(defaults: defaults, update: { [self] _, attributes in
@@ -241,6 +443,20 @@ private final class KeychainStub {
             calls.append(.remove)
             if removeStatus == errSecSuccess { value = nil }
             return removeStatus
+        }, queryStatus: { [self] query in
+            queries += 1
+            let attributes = query as NSDictionary
+            XCTAssertNil(attributes[kSecReturnData])
+            XCTAssertNil(attributes[kSecReturnAttributes])
+            XCTAssertNil(attributes[kSecReturnRef])
+            XCTAssertNil(attributes[kSecReturnPersistentRef])
+            XCTAssertNil(attributes[kSecValueData])
+            XCTAssertEqual(attributes[kSecMatchLimit] as? String, kSecMatchLimitOne as String)
+            XCTAssertEqual((attributes[kSecUseAuthenticationContext] as? LAContext)?.interactionNotAllowed, true)
+            return queryResult ?? (value == nil ? errSecItemNotFound : errSecSuccess)
+        }, configurationEnvironment: { [self] in
+            environmentReads += 1
+            return environment
         })
     }
 

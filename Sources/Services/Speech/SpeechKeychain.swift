@@ -1,8 +1,16 @@
 import Foundation
+import LocalAuthentication
 import Security
 
 /// 将 Fish Audio API Key 保存在系统 Keychain，不写入 UserDefaults 或源码。
 struct SpeechKeychain {
+    enum Configuration: Equatable {
+        case saved
+        case debugDefault
+        case missing
+        case unavailable
+    }
+
     private static var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
@@ -15,17 +23,41 @@ struct SpeechKeychain {
     private let add: (CFDictionary) -> OSStatus
     private let defaults: UserDefaults
     private let remove: (CFDictionary) -> OSStatus
+    private let queryStatus: (CFDictionary) -> OSStatus
+    private let configurationEnvironment: () -> [String: String]
 
     init(
         defaults: UserDefaults = .standard,
         update: @escaping (CFDictionary, CFDictionary) -> OSStatus = SecItemUpdate,
         add: @escaping (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) },
-        remove: @escaping (CFDictionary) -> OSStatus = SecItemDelete
+        remove: @escaping (CFDictionary) -> OSStatus = SecItemDelete,
+        queryStatus: @escaping (CFDictionary) -> OSStatus = { SecItemCopyMatching($0, nil) },
+        configurationEnvironment: @escaping () -> [String: String] = { ProcessInfo.processInfo.environment }
     ) {
         self.defaults = defaults
         self.update = update
         self.add = add
         self.remove = remove
+        self.queryStatus = queryStatus
+        self.configurationEnvironment = configurationEnvironment
+    }
+
+    /// 只检查配置来源，不请求密钥或属性，也不允许弹出认证界面。
+    func configuration() -> Configuration {
+        var query = Self.query
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        query[kSecUseAuthenticationContext as String] = context
+        let status = queryStatus(query as CFDictionary)
+        if status == errSecSuccess { return .saved }
+        guard status == errSecItemNotFound else { return .unavailable }
+        #if DEBUG
+        if !defaults.bool(forKey: Self.disabledFlag),
+           let key = configurationEnvironment()["AIREADER_FISH_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !key.isEmpty { return .debugDefault }
+        #endif
+        return .missing
     }
 
     static func load() -> String? {

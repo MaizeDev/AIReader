@@ -15,6 +15,16 @@ struct SettingsTabView: View {
         NavigationStack {
             Form {
                 Section {
+                    switch keySettings.configuration {
+                    case .saved:
+                        Label("已保存 API Key", systemImage: "key.fill")
+                    case .debugDefault:
+                        Label("使用本机 Debug 配置（未保存）", systemImage: "key")
+                    case .missing:
+                        Label("未配置 API Key", systemImage: "key.slash")
+                    case .unavailable:
+                        Label("暂时无法确认已保存配置", systemImage: "lock")
+                    }
                     if showsKey {
                         TextField("sk-fish-…", text: $keySettings.apiKey)
                             .textInputAutocapitalization(.never)
@@ -33,7 +43,7 @@ struct SettingsTabView: View {
                         keySettings.saveAndTest()
                     }
                     .disabled(!keySettings.canSave)
-                    if !keySettings.apiKey.isEmpty {
+                    if keySettings.canClear {
                         Button("清除 API Key", role: .destructive) {
                             isKeyFieldFocused = false
                             showsClearConfirmation = true
@@ -42,13 +52,13 @@ struct SettingsTabView: View {
                 } header: {
                     Text("Fish Audio API Key")
                 } footer: {
-                    Text("朗读时会把书籍文字发送到 Fish Audio 语音服务。建议使用仅含 tts:write 的 Scoped Key；密钥保存在本机钥匙串，不会写入代码或日志。")
+                    Text("输入框是待保存的新 Key；未保存草稿不会用于试听或朗读，清空输入不会清除已有配置。试听和新的朗读会话使用已配置的 Key；已确认的朗读会话保留确认时的配置，成功清除才会停止。朗读时会把书籍文字发送到 Fish Audio 语音服务。建议使用仅含 tts:write 的 Scoped Key；密钥保存在本机钥匙串，不会写入代码或日志。")
                 }
 
                 Section {
                     switch keySettings.status {
                     case .idle:
-                        Label("未测试", systemImage: "circle.dashed")
+                        Label("草稿尚未测试或保存", systemImage: "circle.dashed")
                             .foregroundStyle(.secondary)
                     case .testing:
                         HStack {
@@ -112,9 +122,7 @@ struct SettingsTabView: View {
             .navigationTitle("设置")
             .toolbarTitleDisplayMode(.inlineLarge)
             .onAppear {
-                if keySettings.apiKey.isEmpty, let stored = SpeechKeychain.load() {
-                    keySettings.apiKey = stored
-                }
+                keySettings.refreshConfiguration()
             }
             .alert("清除 API Key？", isPresented: $showsClearConfirmation) {
                 Button("清除", role: .destructive) {
