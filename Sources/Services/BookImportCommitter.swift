@@ -166,11 +166,30 @@ struct BookImportCommitter {
                 report.append(.failed(fileName: fileName, reason: reason))
             }
         }
+        // 解析返回后仍须保护副本，直到这次保存（或回滚）完成。
+        for case .imported(let metadata) in outcomes {
+            for name in metadata.copyNames { Self.endImportCopy(name) }
+        }
         report.pendingCleanupCount = cleanUp(discarded, in: batch, shared: sharedContext)
         return report
     }
 
     private static let cleanupKey = "library.pendingImportCleanup"
+    // 只在本进程有效。进程退出后，持久登记自然转为可重试的中断残留。
+    private static var activeCopies = Set<String>()
+
+    /// 在写入随机新副本之前登记；不扫描目录，也不认领既有文件。
+    static func beginImportCopy(_ name: String, in defaults: UserDefaults) throws {
+        guard isCopyName(name) else { throw CocoaError(.fileWriteInvalidFileName) }
+        recordPendingCleanup(name, in: defaults)
+        // 副本写入会跨线程/挂起；先确认这份中断账本已写出，失败就不开始复制。
+        guard defaults.synchronize() else { throw CocoaError(.fileWriteUnknown) }
+        activeCopies.insert(name.lowercased())
+    }
+
+    static func endImportCopy(_ name: String) {
+        activeCopies.remove(name.lowercased())
+    }
 
     /// 复制、去重或解析失败时还没有提交结果，先登记未能删除的临时文件。
     static func recordPendingCleanup(_ name: String, in defaults: UserDefaults) {
@@ -203,7 +222,8 @@ struct BookImportCommitter {
             let stored = names(books)
             let editing = names((shared.insertedModelsArray + shared.changedModelsArray).compactMap { $0 as? Book })
             pending = pending.filter { !stored.contains($0.lowercased()) }
-            for name in pending where !editing.contains(name.lowercased()) {
+            for name in pending where !editing.contains(name.lowercased())
+                && !Self.activeCopies.contains(name.lowercased()) {
                 let url = root.appending(component: name)
                 do {
                     let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
@@ -218,7 +238,8 @@ struct BookImportCommitter {
             }
         }
         defaults.set(Array(pending), forKey: Self.cleanupKey)
-        return pending.count
+        // 其他批次仍在使用的副本不是本次清理失败。登记保持到其提交或下次启动。
+        return pending.filter { !Self.activeCopies.contains($0.lowercased()) }.count
     }
 
     /// 与 BookImportService 和 BookCoverService 生成的 UUID 文件名一致，不接受路径。

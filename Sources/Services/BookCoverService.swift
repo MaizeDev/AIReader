@@ -9,8 +9,8 @@ struct BookCoverService: Sendable {
     /// 封面最长边，@2x 书架卡片足够清晰，又不会撑大沙盒。
     private static let maximumPixelSize: CGFloat = 900
 
-    /// 返回生成的封面文件名；无法渲染时返回 nil。
-    func makePDFCover(for sourceURL: URL) throws -> String? {
+    /// 返回封面数据；存储与中断登记由导入服务统一处理。
+    func makePDFCoverJPEG(for sourceURL: URL) -> Data? {
         guard let document = PDFDocument(url: sourceURL),
               let page = document.page(at: 0) else { return nil }
 
@@ -21,11 +21,6 @@ struct BookCoverService: Sendable {
             height: (Self.maximumPixelSize * aspect).rounded()
         )
         let image = page.thumbnail(of: targetSize, for: .cropBox)
-        guard let data = image.jpegData(compressionQuality: 0.86) else { return nil }
-
-        let fileName = "\(UUID().uuidString).jpg"
-        let destination = try BookStorage.fileURL(named: fileName)
-        try data.write(to: destination, options: .atomic)
-        return fileName
+        return image.jpegData(compressionQuality: 0.86)
     }
 }

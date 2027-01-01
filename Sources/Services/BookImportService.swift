@@ -42,6 +42,8 @@ struct StagedImport: Sendable {
 struct BookImportService {
     private let coverService = BookCoverService()
     var defaults: UserDefaults = .standard
+    var directory: () throws -> URL = { try BookStorage.directory(createIfNeeded: true) }
+    var removeFile: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
 
     /// 让系统提前开始下载这些 iCloud 文件，后面逐本处理时就不用再等。
     func startDownloads(for urls: [URL]) {
@@ -54,12 +56,17 @@ struct BookImportService {
 
     /// 第一步：把源文件复制进 App，同时算内容指纹（只读一遍）。还没解析书籍内容。
     func stage(from sourceURL: URL) async throws -> StagedImport {
+        try Task.checkCancellation()
         guard let format = BookFormat(rawValue: sourceURL.pathExtension.lowercased()) else {
             throw BookImportError.unsupportedFormat
         }
-        let booksDirectory = try BookStorage.directory(createIfNeeded: true)
+        let booksDirectory = try directory()
         let storedFileName = "\(UUID().uuidString).\(format.rawValue)"
         let destinationURL = booksDirectory.appending(path: storedFileName)
+        guard !FileManager.default.fileExists(atPath: destinationURL.path) else {
+            throw CocoaError(.fileWriteFileExists)
+        }
+        try BookImportCommitter.beginImportCopy(storedFileName, in: defaults)
 
         let hasAccess = sourceURL.startAccessingSecurityScopedResource()
         defer {
@@ -69,6 +76,7 @@ struct BookImportService {
             let fingerprint = try await Task.detached(priority: .userInitiated) {
                 try BookFingerprint.copyAndFingerprint(from: sourceURL, to: destinationURL)
             }.value
+            try Task.checkCancellation()
             return StagedImport(
                 sourceURL: sourceURL,
                 format: format,
@@ -88,8 +96,9 @@ struct BookImportService {
     }
 
     private func removeCopy(at url: URL) {
+        BookImportCommitter.endImportCopy(url.lastPathComponent)
         do {
-            try FileManager.default.removeItem(at: url)
+            try removeFile(url)
         } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
             return
         } catch {
@@ -108,12 +117,25 @@ struct BookImportService {
         var coverFileName: String?
         var generatedCoverURL: URL?
         var importCompleted = false
+        func storeCover(_ data: Data) throws -> String {
+            let name = "\(UUID().uuidString).jpg"
+            let url = destinationURL.deletingLastPathComponent().appending(component: name)
+            guard !FileManager.default.fileExists(atPath: url.path) else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            try BookImportCommitter.beginImportCopy(name, in: defaults)
+            // 写入失败也保留可核对的归属，交给现有失败清理路径。
+            generatedCoverURL = url
+            try data.write(to: url, options: .atomic)
+            return name
+        }
         defer {
             if !importCompleted {
                 removeCopy(at: destinationURL)
                 if let generatedCoverURL { removeCopy(at: generatedCoverURL) }
             }
         }
+        try Task.checkCancellation()
 
         switch staged.format {
         case .pdf:
@@ -132,9 +154,13 @@ struct BookImportService {
             author = pdfMetadata.1
             pageCount = pdfMetadata.2
             // 渲染第一页作为缩略封面，取代灰蓝占位卡。
-            if let name = try? coverService.makePDFCover(for: destinationURL) {
-                coverFileName = name
-                generatedCoverURL = try? BookStorage.fileURL(named: name)
+            if let data = coverService.makePDFCoverJPEG(for: destinationURL) {
+                do {
+                    coverFileName = try storeCover(data)
+                } catch {
+                    if let generatedCoverURL { removeCopy(at: generatedCoverURL) }
+                    generatedCoverURL = nil
+                }
             }
 
         case .epub:
@@ -144,16 +170,13 @@ struct BookImportService {
             }
             author = metadata.authors.joined(separator: "、")
             if let data = metadata.coverJPEG {
-                let filename = "\(UUID().uuidString).jpg"
-                let destinationCoverURL = try BookStorage.fileURL(named: filename)
-                try data.write(to: destinationCoverURL, options: .atomic)
-                generatedCoverURL = destinationCoverURL
-                coverFileName = filename
+                coverFileName = try storeCover(data)
             }
 
         case .txt:
             break
         }
+        try Task.checkCancellation()
 
         let importedBook = ImportedBookMetadata(
             title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
