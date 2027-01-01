@@ -222,8 +222,9 @@ final class ContinuousPDFView: PDFView {
     func select(_ match: PDFMatch, animate: Bool) -> Bool {
         guard let page = document?.page(at: match.page),
               let selection = page.selection(for: match.range) else { return false }
-        setCurrentSelection(selection, animate: animate)
+        // 先完成跳页及其页变更清理，再显示命中选区。
         go(to: selection)
+        setCurrentSelection(selection, animate: animate)
         return true
     }
 
