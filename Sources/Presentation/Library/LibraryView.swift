@@ -19,8 +19,7 @@ struct LibraryView: View {
     @State private var pendingRemoval: Set<UUID> = []
     @State private var isShowingStorage = false
     @State private var isImporting = false
-    @State private var importProgress: (completed: Int, total: Int)?
-    @State private var importReport: ImportReport?
+    @State private var importState = ImportBatchState()
     @State private var importError: String?
     @State private var errorTitle: String = "操作失败"
     /// 移除书籍后的短暂反馈文案，自动消失。
@@ -90,7 +89,7 @@ struct LibraryView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if let importProgress {
+                if let importProgress = importState.progress {
                     ProgressView("正在导入 \(importProgress.completed)/\(importProgress.total)")
                         .padding(.horizontal, Spacing.md)
                         .padding(.vertical, Spacing.sm)
@@ -129,7 +128,7 @@ struct LibraryView: View {
                 onCompletion: handleImport
             )
             .sheet(isPresented: reportPresented) {
-                if let importReport {
+                if let importReport = importState.report {
                     ImportReportView(report: importReport)
                 }
             }
@@ -239,7 +238,7 @@ struct LibraryView: View {
         .accessibilityHint("打开阅读，长按可选择或移除书籍")
         .matchedTransitionSource(id: book.id, in: bookTransition)
         .contextMenu {
-            if importProgress == nil {
+            if importState.progress == nil {
                 Button("选择", systemImage: "checkmark.circle") {
                     selectionIDs = [book.id]
                     isSelecting = true
@@ -328,7 +327,7 @@ struct LibraryView: View {
                 selectionIDs.removeAll()
                 isSelecting = true
             }
-            .disabled(visibleBooks.isEmpty || importProgress != nil)
+            .disabled(visibleBooks.isEmpty || importState.progress != nil)
 
             Divider()
 
@@ -401,8 +400,8 @@ struct LibraryView: View {
 
     private var reportPresented: Binding<Bool> {
         Binding(
-            get: { importReport != nil },
-            set: { if !$0 { importReport = nil } }
+            get: { importState.report != nil },
+            set: { if !$0 { importState.dismissReport() } }
         )
     }
 
@@ -508,21 +507,22 @@ struct LibraryView: View {
             importError = error.localizedDescription
         case .success(let urls):
             guard !urls.isEmpty else { return }
+            let batchID = importState.begin(total: urls.count)
+            removalNotice = nil
             Task { @MainActor in
-                await importBooks(urls)
+                await importBooks(urls, batchID: batchID)
             }
         }
     }
 
     @MainActor
-    private func importBooks(_ urls: [URL]) async {
-        importProgress = (0, urls.count)
+    private func importBooks(_ urls: [URL], batchID: UUID) async {
         let knownFingerprints = BookImportCommitter().knownFingerprints(for: books)
         let outcomes = await BookBatchImporter().run(
             urls: urls,
             knownFingerprints: knownFingerprints,
             onProgress: { completed in
-                importProgress = (completed, urls.count)
+                importState.update(batchID, completed: completed)
             }
         )
         let report = await BookImportCommitter().commit(
@@ -530,14 +530,8 @@ struct LibraryView: View {
             in: modelContext,
             checkingLegacyBooks: books
         )
-        // 单本干净成功时不必弹出整页结果清单，用底部短提示告知即可；其余情况保留清单页。
-        if report.isSingleOutcome, report.failureCount == 0, report.duplicateCount == 0,
-           report.pendingCleanupCount == 0, let title = report.importedTitles.first {
+        if let title = importState.finish(batchID, report: report) {
             removalNotice = "已添加《\(title)》"
-            importReport = nil
-        } else {
-            importReport = report
         }
-        importProgress = nil
     }
 }
