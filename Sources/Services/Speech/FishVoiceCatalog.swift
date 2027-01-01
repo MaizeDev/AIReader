@@ -7,9 +7,12 @@ struct FishVoice: Codable, Identifiable, Equatable, Sendable {
     let languages: [String]
     let traits: [String]
 
-    // 2026-12-31 逐条核对 GET /model/{id}。原默认是英语设计音色，不属于中文授权精选。
+    // 官方设计音色独立列出；不以公开可见或 licensed=false 推断任意用途许可。
     static let defaultVoice = FishVoice(
-        id: FishAudioClient.defaultVoiceID, title: "Sarah", languages: ["en"], traits: ["女声", "轻柔", "旁白"]
+        id: FishAudioClient.defaultVoiceID, title: "Haoran", languages: ["zh"], traits: ["男声"]
+    )
+    static let sarah = FishVoice(
+        id: "933563129e564b19a115bedd57b7406a", title: "Sarah", languages: ["en"], traits: ["女声", "轻柔", "旁白"]
     )
     static let featured: [FishVoice] = [
         .init(id: "f0c38c9edef74ff380b1e87fabe5944f", title: "星弥", languages: ["zh"], traits: ["女声", "温柔", "平静"]),
@@ -21,7 +24,9 @@ struct FishVoice: Codable, Identifiable, Equatable, Sendable {
     ]
 
     static func builtIn(id: String) -> FishVoice? {
-        id == defaultVoice.id ? defaultVoice : featured.first { $0.id == id }
+        if id == defaultVoice.id { return defaultVoice }
+        if id == sarah.id { return sarah }
+        return featured.first { $0.id == id }
     }
 }
 

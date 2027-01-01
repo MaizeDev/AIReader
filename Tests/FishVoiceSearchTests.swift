@@ -4,6 +4,33 @@ import XCTest
 
 @MainActor
 final class FishVoiceSearchTests: XCTestCase {
+    func testFreshPreferenceUsesHaoranAndRestoringDefaultPersistsIt() throws {
+        let store = try XCTUnwrap(UserDefaults(suiteName: "AIReader.R2-08.\(UUID().uuidString)"))
+        XCTAssertNil(store.string(forKey: "speech.voice"))
+        let preference = SpeechVoicePreference(store: store)
+        XCTAssertEqual(preference.selected.id, "d675c275d1d44e57b4ef3840c5a23209")
+        XCTAssertNil(store.string(forKey: "speech.voice"), "读取默认值不应写入选择")
+        preference.save(.sarah)
+        XCTAssertEqual(store.string(forKey: "speech.voice"), FishVoice.sarah.id)
+        preference.save(.defaultVoice)
+        XCTAssertEqual(SpeechVoicePreference(store: store).selected, .defaultVoice)
+        XCTAssertEqual(store.string(forKey: "speech.voice"), FishVoice.defaultVoice.id)
+    }
+
+    func testExistingVoiceChoicesSurviveNewDefaultWithoutMigration() throws {
+        let store = try XCTUnwrap(UserDefaults(suiteName: "AIReader.R2-08.\(UUID().uuidString)"))
+        let online = FishVoice(id: String(repeating: "c", count: 32), title: "已选在线音色", languages: ["zh"], traits: [])
+        for voice in [FishVoice.sarah, FishVoice.featured[0],
+                      FishVoice(id: "legacy-custom", title: "自定义音色", languages: [], traits: []), online] {
+            store.set(voice.id, forKey: "speech.voice")
+            store.set(try JSONEncoder().encode(voice), forKey: "speech.voice.online")
+            XCTAssertEqual(SpeechVoicePreference(store: store).selected, voice)
+            XCTAssertEqual(store.string(forKey: "speech.voice"), voice.id)
+        }
+        store.set(" ", forKey: "speech.voice")
+        XCTAssertEqual(SpeechVoicePreference(store: store).selected, .defaultVoice)
+    }
+
     func testSavedNameIsBoundToIDAndBuiltInNamesTakePrecedence() throws {
         let voice = FishVoice(id: String(repeating: "a", count: 32), title: "清晨", languages: ["zh"], traits: [])
         let data = try JSONEncoder().encode(voice)

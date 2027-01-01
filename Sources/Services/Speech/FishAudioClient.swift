@@ -19,7 +19,7 @@ enum FishAudioError: LocalizedError, Equatable, Sendable {
         case .invalidKey:
             "Fish Audio API Key 无效或已失效，请到「设置」更新。"
         case .insufficientCredit:
-            "Fish Audio 额度不足。免费模型可继续使用，或到官网补充额度。"
+            "Fish Audio 免费模型额度不足，请稍后重试或检查账户额度。App 未切换到付费模型。"
         case .missingScope:
             "当前 API Key 缺少朗读权限（tts:write），请到「设置」更换 Scoped Key。"
         case .rateLimited:
@@ -52,7 +52,7 @@ struct FishAudioKeyInfo: Decodable, Equatable, Sendable {
 final class FishAudioClient: @unchecked Sendable {
     static let defaultBaseURL = URL(string: "https://api.fish.audio")!
     static let freeModel = "s3-pro-free"
-    static let defaultVoiceID = "933563129e564b19a115bedd57b7406a"
+    static let defaultVoiceID = "d675c275d1d44e57b4ef3840c5a23209"
     static let defaultModel = freeModel
 
     private let baseURL: URL
@@ -88,8 +88,8 @@ final class FishAudioClient: @unchecked Sendable {
         }
     }
 
-    /// 调用 POST /v1/tts 生成 MP3 音频。默认使用免费模型 s3-pro-free。
-    func synthesize(text: String, apiKey: String, voiceID: String, model: String = FishAudioClient.defaultModel) async throws -> Data {
+    /// 固定使用免费模型。保留协议参数兼容调用者，但不允许它改变实际请求模型。
+    func synthesize(text: String, apiKey: String, voiceID: String, model _: String = FishAudioClient.defaultModel) async throws -> Data {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw FishAudioError.missingKey }
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -105,7 +105,7 @@ final class FishAudioClient: @unchecked Sendable {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(model, forHTTPHeaderField: "model")
+        request.setValue(Self.freeModel, forHTTPHeaderField: "model")
         let body: [String: Any] = [
             "text": content,
             "reference_id": voiceID,

@@ -57,7 +57,6 @@ final class SpeechVoicePreview: NSObject, AVAudioPlayerDelegate {
                 if let error = error as? FishAudioError {
                     switch error {
                     case .transport: self?.fail("无法连接语音服务，请检查网络后重试。")
-                    case .insufficientCredit: self?.fail("免费模型额度不足，未切换到付费模型。")
                     default: self?.fail(error.localizedDescription)
                     }
                 } else {

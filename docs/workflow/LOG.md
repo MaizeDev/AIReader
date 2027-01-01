@@ -967,3 +967,13 @@
 - 原生build/r2/r2-07/native/prepared-6c7751d10e05依次执行python3 build/r2/r2-07/native/run.py <目录> red及green：对照仅去掉stage写前登记，1项目标用例因账本为空失败；修复版6新增、5Recovery和4RollbackSafety共15项全部通过，0跳过/结果包运行时警告。audit.py核对实际用例名/次数与输入哈希。相关产品源逐字复制，EPUB元数据入口为离线抛错替身且这些TXT/PDF用例不执行该分支，不代表真实EPUB导入或正式UI。
 - 执行bash build/r2/r2-07/validation/run-bae941a0-2372-4221-8e8b-11fbaf2a73ff/run-verify.sh，在独立bundle、DerivedData、锁定依赖缓存副本与专用存储沙盒中调用未改scripts/verify.sh：构建通过，仍有既有通用模拟器占位设备版本提示。python3 build/r2/r2-07/validation/audit.py <该目录>核对289项中选入261项全部通过，0失败/测试内跳过/预期失败/结果包运行时警告；原28项直接文件删除测试明确排除，非全量验证。prepare.py check确认快照完整，除存储隔离外产品源与主树逐字一致。
 - 原有工程、指纹测试尾空白、资源/设计目录保持原样，未纳入。未使用真实Key、联网合成、传真实书籍或付费，网络单测为替身，无OS级断网保证。中断恢复通过持久账本重建与活跃持有解除模拟，未做正式导入UI、截图、真机强杀或断电测试；文件不存在性检查不等于原子独占创建，同步偏好写入不宣称断电级事务保证。本项仅本地提交，整个24小时请求收口前不推送；下一聊天接手R2-08。
+
+
+## 2027-01-01 · 第二轮 R2-08：默认 Haoran 与固定免费模型
+
+- 新用户默认ID改为中文Haoran，SpeechVoicePreference继续使用speech.voice及speech.voice.online原键，不迁移或覆盖已有选择；Sarah独立内置条目与英语入口保留。空白值和恢复默认均使用Haoran，说明文案随默认元数据生成。仅增加可注入的偏好存储用于独立suite回归，不触碰standard或删除既有偏好。
+- FishAudioClient保留协议model参数但实际请求头始终精确使用s3-pro-free，包括所有重试；402直接失败，不尝试其他模型。朗读与试听共用FishAudioError的额度错误说明，不再声称免费模型可继续使用。新增4项回归，覆盖新用户读取不写入/恢复默认、旧Sarah/精选/自定义/在线ID保留、显式付费参数被钳制及402仅请求一次、朗读与试听失败一致；既有503测试增加每次重试仍free断言。独立静态复审无阻断。
+- 2027-01-01匿名只读核对官方目录，Haoran与Sarah均为Fish Official发布的voice_design音色；仅这两个固定条目独立保留，不放宽在线licensed=true及响应过滤。依据[官方Get Model说明](https://docs.fish.audio/api-reference/endpoint/model/get-model.md)、[来源与许可筛选说明](https://docs.fish.audio/cli/voices)、[Haoran官方页面](https://fish.audio/m/d675c275d1d44e57b4ef3840c5a23209/)及[模型说明](https://docs.fish.audio/features/text-to-speech)：公开可见与licensed=false均不能单独推断任意用途许可；免费模型用于测试、原型与开发并受公平使用限制，未知模型名还可能按付费模型处理。README同步该边界，不宣称无限免费或具备商业使用权。没有读取Key、合成或下载媒体。
+- 先列出现有设备，复用iPhone 18 Pro / iOS 27.2（725F4E92-009C-4BEA-B3B8-0A35F159FBAA），未新建、抹除或删除设备。执行python3 build/r2/r2-08/native/run.py build/r2/r2-08/native/prepared-8594275f1b9f red并选择默认偏好/显式模型参数/统一402三项，旧版三项全部失败；HTTP失败为头仍为s3-pro，默认失败为Sarah ID，错误一致性因旧试听文案不匹配而超时。红版三产品逐字还原HEAD，偏好结构保留store注入，另用.sarah=.defaultVoice兼容旧类型的测试表面，不改变旧默认/请求/失败逻辑。随后同目录green完整85项全部通过，0跳过/结果包运行时警告；两次audit.py核对精确名称、次数及输入/快照哈希。绿版相关产品源逐字复制，偏好结构/HTTP三方法从产品与测试精确摘取，Readium/默认文件入口使用离线替身，不代表真实EPUB或正式UI验证。
+- 执行bash build/r2/r2-08/validation/run-88a28388-b48a-4b3c-b91d-44cc27e3fa21/run-verify.sh，在独立bundle、DerivedData、现有锁定依赖缓存副本与专用存储沙盒调用未改scripts/verify.sh。构建通过，仍有既有通用模拟器占位设备版本提示。python3 build/r2/r2-08/validation/audit.py对该run核对293项中选入265项全部通过，0失败/测试内跳过/预期失败/结果包运行时警告；原28项直接文件删除测试明确排除，非全量验证。prepare.py check确认快照完整，除存储隔离外产品源与主树逐字一致。
+- 原工程配置、指纹测试尾空白、资源与设计目录保持原样，未纳入。未使用真实Key、联网合成、传真实书籍或付费，HTTP/音频单测使用替身，无OS级断网保证。未做正式音色选择UI、截图、在线音质或真机实测；免费模型和音色授权以服务方条款为准。本项仅本地提交，整个24小时请求收口前不推送；下一聊天接手R2-09。

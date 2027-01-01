@@ -6,7 +6,11 @@ import XCTest
 final class FishVoiceCatalogTests: XCTestCase {
     func testLocalCatalogKeepsDefaultSeparateAndCustomIDsUnchanged() {
         XCTAssertEqual(FishVoice.builtIn(id: "933563129e564b19a115bedd57b7406a")?.title, "Sarah")
-        XCTAssertEqual(FishVoice.defaultVoice.languages, ["en"])
+        XCTAssertEqual(FishAudioClient.defaultVoiceID, "d675c275d1d44e57b4ef3840c5a23209")
+        XCTAssertEqual(FishVoice.defaultVoice.title, "Haoran")
+        XCTAssertEqual(FishVoice.defaultVoice.languages, ["zh"])
+        XCTAssertEqual(FishVoice.builtIn(id: FishVoice.defaultVoice.id), .defaultVoice)
+        XCTAssertEqual(FishVoice.builtIn(id: FishVoice.sarah.id), .sarah)
         XCTAssertEqual(FishVoice.featured.count, 6)
         XCTAssertEqual(Set(FishVoice.featured.map(\.id)).count, FishVoice.featured.count)
         for voice in FishVoice.featured {

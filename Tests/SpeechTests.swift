@@ -184,6 +184,25 @@ final class SpeechTests: XCTestCase {
         }
     }
 
+    func testExplicitModelCannotEnablePaidRequestOrFallbackAfterCreditFailure() async {
+        var attempts = 0
+        let session = makeSession { request in
+            attempts += 1
+            XCTAssertEqual(request.value(forHTTPHeaderField: "model"), "s3-pro-free")
+            return (HTTPURLResponse(url: request.url!, statusCode: 402, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        let client = FishAudioClient(session: session)
+        do {
+            _ = try await client.synthesize(text: "自造短句", apiKey: "test-placeholder", voiceID: FishVoice.defaultVoice.id, model: "s3-pro")
+            XCTFail("额度不足应直接失败")
+        } catch {
+            XCTAssertEqual(error as? FishAudioError, .insufficientCredit)
+        }
+        XCTAssertEqual(attempts, 1, "额度不足不应重试或回退到其他模型")
+        XCTAssertTrue(FishAudioError.insufficientCredit.localizedDescription.contains("未切换到付费模型"))
+        XCTAssertFalse(FishAudioError.insufficientCredit.localizedDescription.contains("免费模型可继续使用"))
+    }
+
     func testSynthesizeRetriesTransientNetworkFailure() async throws {
         var attempts = 0
         let session = makeSession { request in
@@ -203,6 +222,7 @@ final class SpeechTests: XCTestCase {
         var attempts = 0
         let session = makeSession { request in
             attempts += 1
+            XCTAssertEqual(request.value(forHTTPHeaderField: "model"), "s3-pro-free")
             return (HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!, Data())
         }
         let client = FishAudioClient(session: session)

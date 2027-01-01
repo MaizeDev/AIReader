@@ -714,6 +714,23 @@ final class SpeechPlaybackTests: XCTestCase {
         XCTAssertEqual(progress, .init(segment: 1, location: 3))
     }
 
+    func testReadingAndPreviewShareFreeModelCreditFailureWithoutFallback() async throws {
+        audio.heldRequests = [1, 2]
+        reader.startAfterConsent(.resumeProgress, text: text, source: .fixture(id))
+        try await waitUntil { audio.hasPendingRequest(1) }
+        audio.finishRequest(1, error: FishAudioError.insufficientCredit)
+        let failure = FishAudioError.insufficientCredit.localizedDescription
+        try await waitUntil { reader.state == .failed(failure) }
+        reader.previewAfterConsent(.defaultVoice)
+        try await waitUntil { audio.hasPendingRequest(2) }
+        audio.finishRequest(2, error: FishAudioError.insufficientCredit)
+        try await waitUntil { reader.preview.state == .failed(failure) }
+        XCTAssertEqual(reader.state, .failed(failure))
+        XCTAssertEqual(audio.requests, ["甲。", SpeechVoicePreview.sample])
+        XCTAssertEqual(audio.models, ["s3-pro-free", "s3-pro-free"])
+        XCTAssertTrue(audio.players.isEmpty)
+    }
+
     func testPreviewUsesOnlyFixedSampleAndLeavesBookPausedAtSamePosition() async throws {
         let book = try await start()
         try await waitUntil { audio.requests.count == 2 }

@@ -5,6 +5,11 @@ struct SpeechVoicePreference: DynamicProperty {
     @AppStorage("speech.voice") private var id = FishAudioClient.defaultVoiceID
     @AppStorage("speech.voice.online") private var online = Data()
 
+    init(store: UserDefaults? = nil) {
+        _id = AppStorage(wrappedValue: FishAudioClient.defaultVoiceID, "speech.voice", store: store)
+        _online = AppStorage(wrappedValue: Data(), "speech.voice.online", store: store)
+    }
+
     var selected: FishVoice { Self.resolve(id: id, online: online) }
 
     static func resolve(id: String, online: Data = Data()) -> FishVoice {
@@ -58,6 +63,7 @@ struct SpeechVoicePicker: View {
                 case .featured:
                     Section("中文精选") { ForEach(FishVoice.featured) { row($0) } }
                     Section("默认音色") { row(.defaultVoice) }
+                    Section("英语音色") { row(.sarah) }
                 case .online: online
                 case .custom: custom
                 }
@@ -149,7 +155,7 @@ struct SpeechVoicePicker: View {
         } header: {
             Text("自定义语音 ID")
         } footer: {
-            Text("仅填入 Fish Audio 音色 ID，点音色名称保存。留空使用默认 Sarah。")
+            Text("仅填入 Fish Audio 音色 ID，点音色名称保存。留空使用默认 \(FishVoice.defaultVoice.title)。")
         }
     }
 
