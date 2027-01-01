@@ -106,7 +106,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private let makePlayer: @MainActor (Data) throws -> AVAudioPlayer
     @ObservationIgnored private let session: SpeechAudioSession
     @ObservationIgnored private var sessionID: UUID?
-    /// 暂停时仍持有会话，但恢复（或跳段）必须重新激活。
+    /// 仅播放期间持有音频会话；暂停和切段等待后必须重新激活。
     @ObservationIgnored private var sessionReady = false
     /// 当前暂停是否由音频打断触发，打断结束后仅据此决定是否自动恢复。
     @ObservationIgnored private var pausedByInterruption = false
@@ -340,7 +340,7 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
             guard state == .playing else { return }
             player.pause()
             saveProgress(segment: currentSegment, location: currentLocation)
-            sessionReady = false
+            releaseSession()
         }
         UIApplication.shared.isIdleTimerDisabled = false
         state = .paused
@@ -446,8 +446,8 @@ final class SpeechReader: NSObject, AVAudioPlayerDelegate {
         if prepared != nil { prefetch = nil }
         if state == .paused { pauseWhenReady = true }
         cancelSegment()
-        // 仅复用已就绪的会话，不能把旧段在途的激活交给跳段目标。
-        if !sessionReady { releaseSession() }
+        // 旧段已停止，合成或预取等待期间恢复其他音频；新段准备好后重新激活。
+        releaseSession()
         currentSegment = index
         currentLocation = location
         enqueueSegment(index, reusing: prepared)

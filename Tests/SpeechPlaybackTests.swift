@@ -27,6 +27,171 @@ final class SpeechPlaybackTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func testManualPauseReleasesSessionAndRetainsAuthorizedPlayer() async throws {
+        let player = try await start()
+        try await waitUntil { audio.requests.count == 2 }
+        player.currentTime = 12
+        let saved = progress
+        audio.key = nil
+        reader.pause()
+        try? await waitUntil { !system.active }
+        XCTAssertFalse(system.active, "暂停后应释放系统音频会话")
+        XCTAssertEqual(system.calls, [true, false])
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(reader.segmentTime?.elapsed, 12)
+        XCTAssertEqual(progress, saved)
+        XCTAssertTrue(hasSessionCredential)
+        XCTAssertFalse(player.stopped)
+        reader.updateRate(1.5)
+        XCTAssertEqual(player.rate, 1.5)
+        XCTAssertEqual(player.plays, 1)
+        XCTAssertFalse(system.active)
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertTrue(system.active)
+        XCTAssertEqual(system.calls, [true, false, true])
+        XCTAssertEqual(player.plays, 2)
+        XCTAssertEqual(reader.segmentTime?.elapsed, 12)
+        XCTAssertEqual(audio.keyReads, 1)
+        reader.stop()
+        assertCredentialReleased()
+    }
+
+    func testNaturalSegmentWaitReleasesSessionUntilAudioIsReady() async throws {
+        audio.heldRequests = [2]
+        let first = try await start()
+        try await waitUntil { audio.hasPendingRequest(2) }
+        reader.audioPlayerDidFinishPlaying(first, successfully: true)
+        try await waitUntil { reader.state == .loading && reader.currentSegment == 1 }
+        try? await waitUntil { !system.active }
+        XCTAssertFalse(system.active, "续播等待合成时应释放系统音频会话")
+        XCTAssertEqual(system.calls, [true, false])
+        XCTAssertEqual(audio.players.map(\.plays), [1])
+        XCTAssertEqual(progress, .init(segment: 1, location: 3))
+        XCTAssertTrue(hasSessionCredential)
+        audio.key = nil
+        audio.finishRequest(2)
+        try await waitUntil { reader.isPlaying && audio.requests.count == 3 }
+        XCTAssertEqual(system.calls, [true, false, true])
+        XCTAssertTrue(system.active)
+        XCTAssertEqual(audio.requests, ["甲。", "乙。", "丙。"])
+        XCTAssertEqual(audio.players.map(\.plays), [1, 1])
+        XCTAssertEqual(audio.keyReads, 1)
+    }
+
+    func testPlayingJumpWaitReleasesSessionAndLaterPauseStaysSilent() async throws {
+        audio.heldRequests = [3]
+        let first = try await start()
+        try await waitUntil { audio.requests.count == 2 }
+        reader.jump(toSegment: 2)
+        try await waitUntil { audio.hasPendingRequest(3) }
+        try? await waitUntil { !system.active }
+        XCTAssertFalse(system.active, "跳段等待合成时应释放系统音频会话")
+        XCTAssertEqual(system.calls, [true, false])
+        XCTAssertTrue(first.stopped)
+        XCTAssertEqual(progress, .init(segment: 0, location: 0))
+        reader.pause()
+        reader.updateRate(1.75)
+        audio.finishRequest(3)
+        try await waitUntil { reader.state == .paused }
+        XCTAssertEqual(audio.players.map(\.plays), [1, 0])
+        XCTAssertFalse(system.active)
+        XCTAssertTrue(hasSessionCredential)
+        interrupt(.ended, shouldResume: true)
+        XCTAssertEqual(reader.state, .paused)
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(system.calls, [true, false, true])
+        XCTAssertEqual(audio.players.last?.rate, 1.75)
+        XCTAssertEqual(progress, .init(segment: 2, location: 6))
+        XCTAssertEqual(audio.keyReads, 1)
+    }
+
+    func testPauseReleaseAndImmediateResumeKeepNewOwnerActive() async throws {
+        system.block(on: 2)
+        defer { system.unblock() }
+        let player = try await start()
+        reader.pause()
+        try await waitUntil { system.calls == [true, false] }
+        reader.resume()
+        reader.updateRate(1.25)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(reader.state, .loading)
+        XCTAssertEqual(player.plays, 1)
+        system.unblock()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(system.calls, [true, false, true])
+        XCTAssertTrue(system.active)
+        XCTAssertEqual(player.rate, 1.25)
+        // 不让出主线程的连续暂停/恢复，也必须为每次恢复登记新所有权。
+        for _ in 0..<5 {
+            reader.pause()
+            reader.resume()
+            try await waitUntil { reader.isPlaying }
+            XCTAssertTrue(system.active)
+        }
+        XCTAssertEqual(player.plays, 7)
+        XCTAssertEqual(audio.keyReads, 1)
+        reader.stop()
+        try await assertReleased()
+        assertCredentialReleased()
+    }
+
+    func testPreviewTakesOverFailedPauseReleaseWithoutLateDeactivation() async throws {
+        system.block(on: 2)
+        system.fail(on: 2)
+        defer { system.unblock() }
+        let book = try await start()
+        try await waitUntil { audio.requests.count == 2 }
+        reader.pause()
+        try await waitUntil { system.calls == [true, false] }
+        reader.previewAfterConsent(.defaultVoice)
+        try await waitUntil { audio.players.count == 2 }
+        system.unblock()
+        try await waitUntil { reader.preview.state == .playing(.defaultVoice) }
+        // 覆盖停用失败后的100ms旧重试；它不能停用新试听owner。
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(system.calls, [true, false, true])
+        XCTAssertTrue(system.active)
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(book.plays, 1)
+        reader.preview.stop()
+        try await waitUntil { !system.active }
+        XCTAssertEqual(system.calls, [true, false, true, false])
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertTrue(hasSessionCredential)
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertTrue(system.active)
+        XCTAssertEqual(book.plays, 2)
+        XCTAssertEqual(audio.keyReads, 2) // 原会话一次，试听确认另取一次。
+    }
+
+    func testHeadphoneDisconnectDuringResumeActivationCannotStartSpeakerPlayback() async throws {
+        system.block(on: 3)
+        defer { system.unblock() }
+        let player = try await start()
+        reader.pause()
+        try await waitUntil { !system.active }
+        reader.resume()
+        try await waitUntil { system.calls == [true, false, true] }
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
+            AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
+        ])
+        try await waitUntil { reader.state == .paused }
+        interrupt(.ended, shouldResume: true)
+        system.unblock()
+        try await waitUntil { system.calls == [true, false, true, false] && !system.active }
+        XCTAssertEqual(reader.state, .paused)
+        XCTAssertEqual(player.plays, 1)
+        XCTAssertEqual(progress, .init(segment: 0, location: 0))
+        XCTAssertTrue(hasSessionCredential)
+        XCTAssertEqual(audio.keyReads, 1)
+        reader.resume()
+        try await waitUntil { reader.isPlaying }
+        XCTAssertEqual(player.plays, 2)
+    }
+
     func testLocalSeekAndRewindStayInDecodedSegmentAndKeepPause() async throws {
         let player = try await start()
         reader.seek(to: 44.5)
@@ -536,7 +701,7 @@ final class SpeechPlaybackTests: XCTestCase {
         NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
             AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue,
         ])
-        try await waitUntil { reader.state == .paused }
+        try await waitUntil { reader.state == .paused && !system.active }
         interrupt(.ended, shouldResume: true)
         XCTAssertEqual(reader.state, .paused)
         XCTAssertEqual(player.plays, 1)
@@ -665,7 +830,9 @@ final class SpeechPlaybackTests: XCTestCase {
         XCTAssertNil(progress)
         XCTAssertEqual(audio.keyReads, keyReads)
         try await assertReleased()
-        XCTAssertEqual(system.calls, [true, false])
+        XCTAssertEqual(system.calls.filter { $0 }.count, 2)
+        XCTAssertEqual(system.calls.first, true)
+        XCTAssertEqual(system.calls.last, false)
     }
 
     func testLockedKeychainKeepsAuthorizedPrefetchAndFurtherSegmentsPlaying() async throws {
@@ -804,11 +971,12 @@ final class SpeechPlaybackTests: XCTestCase {
         try await waitUntil { reader.state == .loading && reader.currentSegment == 1 }
         XCTAssertEqual(progress, .init(segment: 1, location: 3))
         XCTAssertEqual(audio.players.count, 1)
+        try await waitUntil { !system.active }
         audio.finishRequest(2)
         try await waitUntil { reader.isPlaying && audio.requests.count >= 3 }
         XCTAssertEqual(audio.requests, ["甲。", "乙。", "丙。"])
         XCTAssertTrue(audio.cancelledRequests.isEmpty)
-        XCTAssertEqual(system.calls, [true])
+        XCTAssertEqual(system.calls, [true, false, true])
     }
 
     func testFailedPrefetchRetriesExactlyOnceAndContinuesPlaying() async throws {
@@ -992,6 +1160,7 @@ final class SpeechPlaybackTests: XCTestCase {
         reader.audioPlayerDidFinishPlaying(first, successfully: true)
         try await waitUntil { reader.state == .loading }
         XCTAssertEqual(audio.requests, ["甲。", "乙。"])
+        try await waitUntil { !system.active }
         reader.voice = "  new-voice  "
         try await waitUntil { audio.hasPendingRequest(3) }
         audio.finishRequest(2)
@@ -1004,7 +1173,7 @@ final class SpeechPlaybackTests: XCTestCase {
         XCTAssertEqual(audio.requests, ["甲。", "乙。", "乙。", "丙。"])
         XCTAssertEqual(audio.voices, [defaultVoice, defaultVoice, "new-voice", "new-voice"])
         XCTAssertEqual(progress, .init(segment: 1, location: 3))
-        XCTAssertEqual(system.calls, [true])
+        XCTAssertEqual(system.calls, [true, false, true])
     }
 
     func testVoiceChangeWhilePlayingKeepsPlayerAndDiscardsOldVoicePrefetch() async throws {
@@ -1303,7 +1472,8 @@ final class SpeechPlaybackTests: XCTestCase {
         interrupt(.ended)
         interrupt(.ended, shouldResume: true)
         XCTAssertEqual(reader.state, .paused)
-        XCTAssertEqual(system.calls, [true])
+        try await waitUntil { !system.active }
+        XCTAssertEqual(system.calls, [true, false])
         reader.resume()
         try await waitUntil { reader.isPlaying }
         interrupt(.began)
@@ -1311,22 +1481,24 @@ final class SpeechPlaybackTests: XCTestCase {
         interrupt(.ended, shouldResume: true)
         try await waitUntil { reader.isPlaying }
         XCTAssertEqual(player.plays, 3)
-        XCTAssertEqual(system.calls, [true, true, true])
+        XCTAssertEqual(system.calls.filter { $0 }.count, 3)
+        XCTAssertTrue(system.active)
         XCTAssertEqual(audio.keyReads, 1)
         XCTAssertEqual(progress?.segment, 0)
     }
 
     func testStopDuringInterruptionRecoveryCannotReplayOrKeepSession() async throws {
-        system.block(on: 2)
+        system.block(on: 3)
         defer { system.unblock() }
         let player = try await start()
         interrupt(.began)
+        try await waitUntil { !system.active }
         interrupt(.ended, shouldResume: true)
-        try await waitUntil { system.calls == [true, true] }
+        try await waitUntil { system.calls == [true, false, true] }
         XCTAssertEqual(reader.state, .loading)
         reader.stop()
         system.unblock()
-        try await waitUntil { system.calls == [true, true, false] }
+        try await waitUntil { system.calls == [true, false, true, false] }
         try await assertReleased()
         XCTAssertEqual(reader.state, .idle)
         XCTAssertEqual(player.plays, 1)
@@ -1353,13 +1525,14 @@ final class SpeechPlaybackTests: XCTestCase {
     }
 
     func testFailedReactivationReleasesPreviouslyActiveSession() async throws {
-        system.fail(on: 2)
+        system.fail(on: 3)
         let player = try await start()
         interrupt(.began)
+        try await waitUntil { !system.active }
         interrupt(.ended, shouldResume: true)
         try await waitUntil { !reader.isActive }
         try await assertFailure()
-        XCTAssertEqual(system.calls, [true, true, false])
+        XCTAssertEqual(system.calls, [true, false, true])
         XCTAssertEqual(player.plays, 1)
         XCTAssertEqual(progress?.segment, 0)
     }
