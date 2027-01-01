@@ -57,7 +57,7 @@ struct MainTabView: View {
         let books = (try? modelContext.fetch(FetchDescriptor<Book>())) ?? []
         let outcomes = await BookBatchImporter().run(
             urls: urls,
-            knownFingerprints: Set(books.compactMap(\.contentFingerprint)),
+            knownFingerprints: BookImportCommitter().knownFingerprints(for: books),
             onProgress: { _ in }
         )
         let report = await BookImportCommitter().commit(

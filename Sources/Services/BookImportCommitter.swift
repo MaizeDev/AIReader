@@ -8,6 +8,33 @@ struct BookImportCommitter {
     var defaults: UserDefaults = .standard
     var removeFile: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
 
+    /// 只有明确缺失的副本才跳过去重；无法检查的路径仍保留原记录。
+    func knownFingerprints(for books: [Book]) -> Set<String> {
+        let root = try? directory()
+        return Set(books.compactMap { book in
+            guard copyState(book.storedFileName, root: root) != .missing else { return nil }
+            return book.contentFingerprint
+        })
+    }
+
+    private enum CopyState { case missing, regular, unavailable }
+
+    private func copyState(_ name: String, root: URL?) -> CopyState {
+        guard Self.isCopyName(name), let root else { return .unavailable }
+        do {
+            let rootValues = try root.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard rootValues.isDirectory == true, rootValues.isSymbolicLink == false else { return .unavailable }
+            let values = try root.resolvingSymlinksInPath().appending(component: name).resourceValues(
+                forKeys: [.isRegularFileKey, .isSymbolicLinkKey]
+            )
+            return values.isRegularFile == true && values.isSymbolicLink == false ? .regular : .unavailable
+        } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
+            return .missing
+        } catch {
+            return .unavailable
+        }
+    }
+
     /// 旧库没有指纹。只在后台比对本次有同等大小副本的旧书，不改写旧记录。
     func commit(
         _ outcomes: [BookBatchImporter.Outcome],
@@ -56,16 +83,37 @@ struct BookImportCommitter {
         var saveFailure: String?
         do {
             // 解析期间另一批可能已经提交。这里到保存之间不挂起，也不读取共享上下文的待保存编辑。
-            var request = FetchDescriptor<Book>()
-            request.propertiesToFetch = [\.contentFingerprint]
-            if !legacyFingerprints.isEmpty { request.propertiesToFetch.append(\.storedFileName) }
-            confirmed = Set(try batch.fetch(request).compactMap { book in
-                book.contentFingerprint ?? (legacyFingerprints.isEmpty ? nil : legacyFingerprints[book.storedFileName])
+            let books = try batch.fetch(FetchDescriptor<Book>())
+            let root = try? directory()
+            func fingerprint(_ book: Book) -> String? {
+                book.contentFingerprint ?? legacyFingerprints[book.storedFileName]
+            }
+            confirmed = Set(books.compactMap { book in
+                copyState(book.storedFileName, root: root) == .missing ? nil : fingerprint(book)
             })
-            var known = confirmed
+            var known = Set(books.compactMap(fingerprint))
+            var restored = Set<String>()
+            var restoredPaths: [UUID: (old: String, new: String)] = [:]
+            var accepted = Set<String>()
             for (index, outcome) in outcomes.enumerated() {
                 guard case .imported(let metadata) = outcome else { continue }
                 if let fingerprint = metadata.contentFingerprint, !known.insert(fingerprint).inserted {
+                    let missing = books.filter {
+                        $0.contentFingerprint == fingerprint && $0.format == metadata.format
+                            && copyState($0.storedFileName, root: root) == .missing
+                    }
+                    if !missing.isEmpty, !restored.contains(fingerprint),
+                       copyState(metadata.storedFileName, root: root) == .regular {
+                        // 引用已解析的新副本，不覆盖旧路径；保存失败可随批次一起回滚。
+                        for book in missing {
+                            restoredPaths[book.id] = (book.storedFileName, metadata.storedFileName)
+                            book.storedFileName = metadata.storedFileName
+                        }
+                        restored.insert(fingerprint)
+                        accepted.insert(fingerprint)
+                        if let cover = metadata.coverFileName { discarded.insert(cover) }
+                        continue
+                    }
                     checked[index] = .duplicate(title: metadata.title, fingerprint: fingerprint)
                     discarded.formUnion(metadata.copyNames)
                     continue
@@ -79,9 +127,19 @@ struct BookImportCommitter {
                     pageCount: metadata.pageCount,
                     contentFingerprint: metadata.contentFingerprint
                 ))
+                if let fingerprint = metadata.contentFingerprint { accepted.insert(fingerprint) }
             }
             if batch.hasChanges { try save(batch) }
-            confirmed = known
+            confirmed.formUnion(accepted)
+            // 独立上下文保存不会立即刷新已加载对象。只同步已提交的路径，
+            // 不保存或撤销共享上下文，也不覆盖用户尚未提交的路径编辑。
+            if !restoredPaths.isEmpty, let sharedBooks = try? sharedContext.fetch(FetchDescriptor<Book>()) {
+                for book in sharedBooks {
+                    if let path = restoredPaths[book.id], book.storedFileName == path.old {
+                        book.storedFileName = path.new
+                    }
+                }
+            }
         } catch {
             batch.rollback()
             saveFailure = "保存失败：\(error.localizedDescription)"

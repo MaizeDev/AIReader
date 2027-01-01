@@ -517,7 +517,7 @@ struct LibraryView: View {
     @MainActor
     private func importBooks(_ urls: [URL]) async {
         importProgress = (0, urls.count)
-        let knownFingerprints = Set(books.compactMap(\.contentFingerprint))
+        let knownFingerprints = BookImportCommitter().knownFingerprints(for: books)
         let outcomes = await BookBatchImporter().run(
             urls: urls,
             knownFingerprints: knownFingerprints,
