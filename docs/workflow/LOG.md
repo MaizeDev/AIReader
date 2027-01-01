@@ -996,3 +996,21 @@
 - 从xcresulttool get log --type action提取并去重R2-10 jump观测，保存两个宿主的red/green-jump-observations.json。52.5万UTF-16文本目标52500/524999：旧版分别同步生成715/7143页历史，单次1.021/8.998秒；新版实际起点等于目标，历史均为1页，单次3.18/1.40毫秒。旧页仍包含目标但依赖逐页排版；这些是同一模拟器的单次自动化样本，不是统计基准或真机响应保证。
 - 执行bash build/r2/r2-10/validation/run-69eb7953-722e-47ee-afd6-86f2a0d8cc8d/run-verify.sh，在独立bundle、DerivedData、锁定依赖缓存副本和专用存储沙盒中调用未改scripts/verify.sh。构建通过，仍有既有通用模拟器占位设备版本提示；audit.py核299项中选入271项全部通过，0失败/测试内跳过/预期失败/结果包运行时警告，原28项直接删除测试明确排除，非全量验证。prepare.py check核快照完整，除BookStorage存储隔离外产品源码与主树逐字一致。
 - 原工程、指纹测试尾空白、资源/设计目录48个文件哈希保持。未使用真实Key、联网合成、传真实书籍或付费，网络测试为替身，无OS级断网保证。未做正式阅读器UI、截图、持久保存交互或真机性能验收。本项仅本地提交，整个24小时请求收口前不推送；下一聊天接手R2-11。
+
+
+## 2027-01-01 · 第二轮 R2-11：TXT UTF-8 多语言误判（验证中，未提交）
+
+- ReaderFile.text被阅读器和朗读正文提取共用，原CJK比例启发式把合法UTF-8俄文/希腊文覆盖为GB18030。当前仅移除启发式，保持UTF-16 BOM优先、否则UTF-8后GB18030回退及原取消/空白校验；歧义ce aa d2 bb同时可读作UTF-8“Ϊһ”及GB18030“为一”，明确采用UTF-8优先，不宣称能唯一猜中两种意图。README补充边界，旧歧义回归改名/预期但保留原删除体，其排除ID一对一映射，原28排除不变。R2-12导入内容校验未实施。独立静态审查无阻断。
+- 新增ReaderFileEncodingTests五项，覆盖俄文/希腊文与混合、明确歧义双合法字节、ASCII/中文/组合附标/Emoji/合法替换字符/UTF-8 BOM、非UTF8的GB18030含四字节字符、UTF-16 LE/BE BOM。每例mkdir0700独占目录，写前核真实路径/目录类型/inode/uid，UUID叶名及withoutOverwriting；仅写自造数据并核源字节未改变，不删除文件，现场保留。
+- 先列现有设备，复用iPhone 18 Pro / iOS 27.2（725F4E92-009C-4BEA-B3B8-0A35F159FBAA），未新建/抹除/删除。执行python3 build/r2/r2-11/native/run.py build/r2/r2-11/native/prepared-3be80b028ce9 red及green：旧版2目标真实失败，新版完整5项全部通过，0跳过/结果包运行时警告；audit.py核精确用例名/次数和输入/快照SHA。红ReaderFile逐字HEAD02122d2，绿色及完整测试逐字复制，只有PDF错误类型使用不参与text路径的compile stub；未启动正式阅读UI。
+- 依次执行bash build/r2/r2-11/validation/run-a8c1c4ee-7d8c-486f-b9c4-10d385155b2d/run-verify.sh及超过60秒退避的同SHA新run-d07bbac3-3fb5-4e29-a858-c370939abb74/run-verify.sh，均在独立bundle/DerivedData/锁定缓存副本/专用存储沙盒调用未改scripts/verify.sh。两次构建成功，仍有既有通用模拟器占位设备版本提示；测试App均NSPOSIXErrorDomain Code3启动失败，结果包仅一个宿主错误占位，0实际测试，不能称276项通过或失败。304总项中选入276/原28排除，新5项在选入清单；完整回归尚未完成。两个原始输入/脚本哈希完全相同，prepare.py check通过，旧现场保留。
+- 独立诊断核新旧规范化配置/Info/Scheme/wrapper/runner、arm64可执行、动态依赖/LC_RPATH/平台版本、Readium资源SHA均一致，磁盘充足，本时段无AIReader崩溃报告；签名资源封套提示在先前通过产物同样存在，不能认作本轮根因。精确bundle宿主统一日志也未提供可归因线索，Code3未确定原因。证据launch-diagnosis.json、validation/static-loader-diagnosis.json及retry-host-bundle-log.json；已停止同条件重复重试。
+- 原工程、指纹测试尾空白、资源/设计48文件哈希保持。未使用真实Key、联网合成、传真实书籍或付费；网络单测仍为替身，无OS级断网保证。未做正式阅读UI、截图、真机或完整回归验收；当前修复及文档保持未提交，按总控余量交接继续R2-11环境验证，不推进R2-12，不推送。
+
+
+## 2027-01-01 · 第二轮 R2-11：环境对照验证完成
+
+- 第12任接续同一未完成R2-11，未改变产品源码或测试；独立只读复审无阻断。前两次iPhone 18 Pro/iOS27.2完整构建成功但Code3宿主失败、0实际用例的记录及现场保留，不将其计为用例通过或失败。已有诊断没有确定根因；未重置、抹除或删除任何设备，不改签名、Team或最低系统版本。
+- 先用xcrun simctl list devices available列出现有设备（均关机），复用已有iPhone Air/iOS27.2（42E34684-F1C0-44C3-A80E-B4DBBD7E6C17）作一次环境对照。build/r2/r2-11/gen12-validation的prepare.py仅相对原脚本更改UDID，策略/存储隔离/审批与审计脚本逐字复制；新快照全部原始输入哈希、276选入和28排除清单与前两run完全一致。prepare check、Python AST及Shell语法和总控独立审计通过，距离上次失败超过180秒后才执行，不是同条件盲重试。
+- 执行bash build/r2/r2-11/gen12-validation/run-37632b6d-3c69-4487-8853-a1135e176cb5/run-verify.sh，在独立bundle、DerivedData、锁定缓存副本及专用存储沙盒调用未改scripts/verify.sh；构建通过，仍有既有通用模拟器占位设备版本提示。audit.py核304总项中选入276项全部实际通过，0失败/测试内跳过/预期失败/结果包运行时警告，精确用例名与次数一致，原28项直接删除测试仍排除，非全量验证。prepare.py check再次核快照完整，未插桩产品源码与主树逐字一致。证据为同run的audit-result.json、audited-summary/tests/build.json及gen12-validation/preparation-audit.json。
+- 六个本任务文件在更新本文档前与第11任交接SHA一致，48原保护文件SHA保持，空暂存及无其他写者。原生旧2目标真实失败/绿5通过的证据继续有效。未使用真实Key、联网合成、真实书籍或付费，网络测试仍为替身，无OS级断网保证。原设备Code3未归因，本次通过仅证明对照环境可执行；未做正式阅读UI、截图、音频或真机验收。本项本地提交，整个24小时请求收口前不推送；下一全新聊天接R2-12。
