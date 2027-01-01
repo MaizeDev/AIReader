@@ -131,3 +131,145 @@ private final class SearchStub: FishVoiceSearching {
         calls[index].response.resume(returning: FishVoicePage(voices: voices, nextPage: nextPage, windowLimited: limited))
     }
 }
+
+extension FishVoiceSearchTests {
+    func testFilteredEmptyCatalogPageKeepsPartialMessageUntilManualAdvance() async throws {
+        let fixture = EmptyPageCatalogFixture()
+        let search = FishVoiceSearch(catalog: FishVoiceCatalog { try await fixture.fetch($0) })
+        XCTAssertNil(search.emptyResultsMessage)
+        let initialPages = await fixture.requestedPages()
+        XCTAssertTrue(initialPages.isEmpty)
+        search.loadNext()
+        XCTAssertNil(search.emptyResultsMessage)
+        try await waitUntil { !search.loading }
+        XCTAssertTrue(search.voices.isEmpty, "未授权音色仍须被过滤")
+        XCTAssertEqual(search.nextPage, 2)
+        XCTAssertEqual(search.emptyResultsMessage, "已加载的页面暂无符合条件的音色，可继续加载。")
+        for _ in 0..<3 { await Task.yield() }
+        let firstPages = await fixture.requestedPages()
+        XCTAssertEqual(firstPages, [1], "空页不应自动追页")
+        search.loadNext()
+        try await waitUntil { !search.loading }
+        let allPages = await fixture.requestedPages()
+        XCTAssertEqual(allPages, [1, 2])
+        XCTAssertEqual(search.voices.map(\.title), ["授权测试音色"])
+        XCTAssertNil(search.nextPage)
+        XCTAssertNil(search.emptyResultsMessage)
+    }
+
+    func testEmptyMessageFollowsLoadingErrorRetryAndResetWithoutChangingPage() async throws {
+        let catalog = SearchStub()
+        let search = FishVoiceSearch(catalog: catalog)
+        XCTAssertNil(search.emptyResultsMessage)
+        search.loadNext()
+        try await waitUntil { catalog.calls.count == 1 }
+        XCTAssertNil(search.emptyResultsMessage)
+        catalog.finish(0, voices: [], nextPage: 2)
+        try await waitUntil { !search.loading }
+        XCTAssertEqual(search.emptyResultsMessage, "已加载的页面暂无符合条件的音色，可继续加载。")
+        search.loadNext()
+        try await waitUntil { catalog.calls.count == 2 }
+        XCTAssertNil(search.emptyResultsMessage)
+        catalog.calls[1].response.resume(throwing: FishVoiceSearchError.offline)
+        try await waitUntil { !search.loading }
+        XCTAssertNil(search.emptyResultsMessage)
+        XCTAssertEqual(search.error, FishVoiceSearchError.offline.localizedDescription)
+        search.loadNext()
+        try await waitUntil { catalog.calls.count == 3 }
+        XCTAssertNil(search.emptyResultsMessage)
+        catalog.finish(2, voices: [])
+        try await waitUntil { !search.loading }
+        XCTAssertEqual(catalog.calls.map(\.page), [1, 2, 2])
+        XCTAssertEqual(search.emptyResultsMessage, "暂未找到符合条件的音色")
+        search.reset()
+        XCTAssertNil(search.emptyResultsMessage)
+        XCTAssertNil(search.error)
+        XCTAssertEqual(search.nextPage, 1)
+    }
+
+    func testWindowLimitDescribesLoadedPagesAndNormalExhaustionDescribesWholeQuery() async throws {
+        let catalog = SearchStub()
+        let search = FishVoiceSearch(catalog: catalog)
+        search.loadNext()
+        try await waitUntil { catalog.calls.count == 1 }
+        catalog.finish(0, voices: [], limited: true)
+        try await waitUntil { !search.loading }
+        XCTAssertTrue(search.limited)
+        XCTAssertNil(search.nextPage)
+        XCTAssertEqual(search.emptyResultsMessage, "已加载的页面暂无符合条件的音色。")
+        search.loadNext()
+        XCTAssertFalse(search.loading)
+        XCTAssertEqual(catalog.calls.count, 1)
+        search.chineseOnly = false
+        XCTAssertNil(search.emptyResultsMessage)
+        XCTAssertFalse(search.limited)
+        search.loadNext()
+        try await waitUntil { catalog.calls.count == 2 }
+        catalog.finish(1, voices: [])
+        try await waitUntil { !search.loading }
+        XCTAssertEqual(catalog.calls.map(\.chineseOnly), [true, false])
+        XCTAssertEqual(search.emptyResultsMessage, "暂未找到符合条件的音色")
+    }
+
+    func testNonemptyResultsSuppressEmptyMessageAcrossPaginationAndWindowLimit() async throws {
+        let catalog = SearchStub()
+        let search = FishVoiceSearch(catalog: catalog)
+        search.loadNext()
+        try await waitUntil { catalog.calls.count == 1 }
+        catalog.finish(0, voices: [FishVoice.featured[0]], nextPage: 2)
+        try await waitUntil { !search.loading }
+        XCTAssertNil(search.emptyResultsMessage)
+        search.loadNext()
+        try await waitUntil { catalog.calls.count == 2 }
+        catalog.finish(1, voices: [], limited: true)
+        try await waitUntil { !search.loading }
+        XCTAssertEqual(search.voices, [FishVoice.featured[0]])
+        XCTAssertTrue(search.limited)
+        XCTAssertNil(search.emptyResultsMessage)
+    }
+
+    func testLateCancelledEmptyPageCannotReplaceNewQueryMessage() async throws {
+        let catalog = SearchStub()
+        let search = FishVoiceSearch(catalog: catalog)
+        search.query = "旧查询"
+        search.loadNext()
+        try await waitUntil { catalog.calls.count == 1 }
+        search.query = "新查询"
+        XCTAssertNil(search.emptyResultsMessage)
+        search.loadNext()
+        try await waitUntil { catalog.calls.count == 2 }
+        catalog.finish(1, voices: [])
+        try await waitUntil { !search.loading }
+        XCTAssertEqual(search.emptyResultsMessage, "暂未找到符合条件的音色")
+        catalog.finish(0, voices: [], nextPage: 2)
+        try await waitUntil { catalog.cancelled }
+        XCTAssertNil(search.nextPage)
+        XCTAssertEqual(search.emptyResultsMessage, "暂未找到符合条件的音色")
+        search.query = ""
+        XCTAssertNil(search.emptyResultsMessage)
+    }
+}
+
+private actor EmptyPageCatalogFixture {
+    private var pages: [Int] = []
+
+    func requestedPages() -> [Int] { pages }
+
+    func fetch(_ request: URLRequest) throws -> (Data, URLResponse) {
+        let url = try XCTUnwrap(request.url)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertNil(request.httpBody)
+        let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(items.first { $0.name == "licensed" }?.value, "true")
+        XCTAssertEqual(items.first { $0.name == "language" }?.value, "zh")
+        let page = try XCTUnwrap(Int(try XCTUnwrap(items.first { $0.name == "page_number" }?.value)))
+        pages.append(page)
+        let row: [String: Any] = [
+            "_id": String(repeating: "a", count: 32), "title": "授权测试音色", "languages": ["zh"],
+            "type": "tts", "state": "trained", "visibility": "public", "licensed": page > 1,
+        ]
+        let body: [String: Any] = ["items": [row], "has_more": page == 1, "total": 100]
+        return (try JSONSerialization.data(withJSONObject: body),
+                try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)))
+    }
+}

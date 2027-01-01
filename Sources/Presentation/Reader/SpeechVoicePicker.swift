@@ -121,7 +121,7 @@ struct SpeechVoicePicker: View {
                 Text(error)
                 Button("重试查询", action: load)
             } else if search.nextPage != 1 {
-                if search.voices.isEmpty { Text("暂未找到符合条件的音色") }
+                if let message = search.emptyResultsMessage { Text(message) }
                 if search.nextPage != nil { Button("加载更多音色", action: load) }
                 if search.limited { Text("已到查询上限，请缩小搜索范围。") }
             }

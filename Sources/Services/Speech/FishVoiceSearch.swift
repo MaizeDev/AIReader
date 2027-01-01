@@ -20,6 +20,13 @@ final class FishVoiceSearch {
         self.catalog = catalog
     }
 
+    var emptyResultsMessage: String? {
+        guard !loading, error == nil, voices.isEmpty, nextPage != 1 else { return nil }
+        if nextPage != nil { return "已加载的页面暂无符合条件的音色，可继续加载。" }
+        if limited { return "已加载的页面暂无符合条件的音色。" }
+        return "暂未找到符合条件的音色"
+    }
+
     func reset() {
         task?.cancel()
         task = nil
