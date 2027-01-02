@@ -28,6 +28,7 @@ struct ReaderView: View {
     @State private var speechText = ""
     @State private var speechPrompt: SpeechReader.Prompt?
     @State private var lastEPUBAnchorOffset: Int?
+    @State private var epubAnchorResolution = EPUBAnchorResolutionGate()
     @State private var epubFollowTask: Task<Void, Never>?
     @State private var isProgrammaticEPUBTurn = false
     @State private var epubFollowGeneration = 0
@@ -47,6 +48,9 @@ struct ReaderView: View {
         VStack(spacing: 0) {
             if !isPDF { bar(isTop: true) }
             pages.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
+                    epubAnchorResolution.invalidate()
+                }
             if !isPDF {
                 bar(isTop: false)
                     .overlay(alignment: .trailing) {
@@ -72,13 +76,19 @@ struct ReaderView: View {
         .onAppear { readerVisible.wrappedValue = true }
         .onDisappear {
             readerVisible.wrappedValue = false
+            epubAnchorResolution.invalidate()
             epubFollowTask?.cancel()
             epubFollowTask = nil
         }
         .onChange(of: voiceOver) {
             if voiceOver { showsTools = true }
         }
+        .onChange(of: speech.source) { epubAnchorResolution.invalidate() }
+        .onChange(of: speech.epubAnchors) { epubAnchorResolution.invalidate() }
+        .onChange(of: fontSize) { epubAnchorResolution.invalidate() }
+        .onChange(of: colorScheme) { epubAnchorResolution.invalidate() }
         .onChange(of: speechLocation) {
+            epubAnchorResolution.invalidate()
             guard speechLocation != nil else {
                 epubFollowTask?.cancel()
                 lastEPUBAnchorOffset = nil
@@ -89,6 +99,7 @@ struct ReaderView: View {
         .sheet(isPresented: $showsEPUBContents) {
             EPUBContents(entries: epubContents) { link in
                 guard case .epub(let navigator) = content else { return }
+                epubAnchorResolution.invalidate()
                 Task { _ = await navigator.go(to: link) }
             }
         }
@@ -303,6 +314,7 @@ struct ReaderView: View {
             epubFollowTask?.cancel()
             epubFollowGeneration += 1
             let generation = epubFollowGeneration
+            epubAnchorResolution.invalidate()
             isProgrammaticEPUBTurn = true
             epubFollowTask = Task {
                 defer {
@@ -313,15 +325,31 @@ struct ReaderView: View {
         }
     }
 
-    /// 用户手动翻页（或目录跳转）后，朗读跳到新位置对应的文本继续。
+    /// 手动翻页只读取当前章节实际可见的正文，不比较两种含义不同的进度。
     private func handleEPUBLocationChange(_ locator: Locator) {
-        guard speechLocation != nil, book.format == .epub else { return }
-        guard !isProgrammaticEPUBTurn else { return }
-        guard let anchor = EPUBSpeechAnchor.nearest(to: locator, in: speech.epubAnchors) else { return }
-        // 程序自身跳转到达的目标锚点不触发朗读跳转，避免与 go(to:) 形成回环。
-        guard anchor.offset != lastEPUBAnchorOffset else { return }
-        lastEPUBAnchorOffset = anchor.offset
-        speech.pageTurn(to: anchor.offset, for: speechSource)
+        // 即便本次通知随后被忽略，也必须使前一页的在途解析失效。
+        epubAnchorResolution.invalidate()
+        guard speechLocation != nil, book.format == .epub, !isProgrammaticEPUBTurn,
+              case .epub(let navigator) = content,
+              navigator.publication.metadata.layout != .fixed else { return }
+        let anchors = speech.epubAnchors
+        let source = speech.source
+        let resolver = EPUBVisibleSpeechAnchors(at: locator, anchors: anchors)
+        guard let script = resolver.script else { return }
+        epubAnchorResolution.resolve {
+            guard case .success(let result) = await navigator.evaluateJavaScript(script) else { return nil }
+            return resolver.visibleAnchors(from: result)
+        } apply: { visible in
+            guard readerVisible.wrappedValue, speechLocation != nil, speech.source == source,
+                  speech.source?.matches(speechSource) == true, speech.epubAnchors == anchors,
+                  !isProgrammaticEPUBTurn, case .epub(let current) = content, current === navigator,
+                  let location = navigator.currentLocation,
+                  location.href.anyURL.isEquivalentTo(locator.href),
+                  let anchor = EPUBVisibleSpeechAnchors.pageTurnTarget(in: visible, current: speech.currentAnchor),
+                  anchor.offset != lastEPUBAnchorOffset else { return }
+            lastEPUBAnchorOffset = anchor.offset
+            speech.pageTurn(to: anchor.offset, for: speechSource)
+        }
     }
 }
 
