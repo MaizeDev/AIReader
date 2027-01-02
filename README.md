@@ -35,7 +35,9 @@ xcodegen generate
 ./scripts/verify.sh
 ```
 
-`./scripts/verify.sh` 会复用现有兼容模拟器（可用 `SIMULATOR_UDID` 指定）构建并运行单元测试。向模拟器批量导入本地样书可使用 `scripts/import_simulator_books.sh`（默认读取 `/Users/Shared/books`，支持 `AI_READER_BOOKS_DIR` 与 `SIMULATOR_UDID`）。
+`./scripts/verify.sh` 从 `project.yml` 读取最低 iOS 部署版本，优先复用已启动的兼容 iPhone 模拟器，其次选择其他已有兼容设备；使用 `SIMULATOR_UDID` 显式指定时仍须满足版本、机型和可用性要求。部署版本须为明确的数字版本，各目标覆盖值须与全局门槛一致；缺失或不一致时会停止并提示。
+
+脚本回归可运行 `python3 -B -m unittest discover -s scripts/tests -p 'test_*.py'`。向模拟器批量导入本地样书可使用 `scripts/import_simulator_books.sh`（默认读取 `/Users/Shared/books`，支持 `AI_READER_BOOKS_DIR` 与 `SIMULATOR_UDID`）。
 
 本机调试可在**不共享**的 Xcode Scheme 的 Run → Arguments → Environment Variables 中设置 `AIREADER_FISH_API_KEY`。只在 Debug 启动且钥匙串明确缺项时使用，不自动保存；从桌面直接启动需先在设置中「保存并测试」。清除成功后本次安装不再回填。Scheme 会在 Mac 上明文存放该值，请勿共享、提交或让 Test / Profile 继承。Release 不读取这个变量。
 
