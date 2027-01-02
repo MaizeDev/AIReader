@@ -19,6 +19,7 @@ struct ReaderView: View {
     @AppStorage("reader.fontScale") private var fontScale = 1.0
     private var fontSize: CGFloat { baseFontSize * fontScale }
     @State private var content: Content = .loading
+    @State private var pdfMarkup = PDFMarkup()
     @State private var showsTools = true
     @State private var position: ReaderPosition?
     @Environment(SpeechReader.self) private var speech
@@ -64,7 +65,9 @@ struct ReaderView: View {
         .background(SwiftUI.Color(uiColor: .systemBackground).ignoresSafeArea())
         .toolbarVisibility(.hidden, for: .navigationBar, .tabBar)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsTools)
-        .accessibilityAction(.escape) { dismiss() }
+        .accessibilityAction(.escape) {
+            if !isPDF || pdfMarkup.prepareToClose() { dismiss() }
+        }
         .task { await open() }
         .onAppear { readerVisible.wrappedValue = true }
         .onDisappear {
@@ -111,7 +114,7 @@ struct ReaderView: View {
     private var pages: some View {
         switch content {
         case .pdf(let document):
-            PDFReader(document: document, book: book)
+            PDFReader(document: document, book: book, markup: pdfMarkup)
         case .loading:
             ProgressView("正在打开…")
         case .failed:

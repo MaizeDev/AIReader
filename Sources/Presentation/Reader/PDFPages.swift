@@ -12,7 +12,7 @@ struct PDFReader: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var showsTools = true
-    @State private var markup = PDFMarkup()
+    @Bindable private var markup: PDFMarkup
     @State private var controls = PDFControls()
     @State private var sheet: Sheet?
     private enum Sheet: Int, Identifiable {
@@ -27,9 +27,10 @@ struct PDFReader: View {
     private var speechSource: SpeechSource { SpeechSource(book: book, pageIndex: pageIndex) }
     @State private var requestedPage: Int?
 
-    init(document: PDFDocument, book: Book) {
+    init(document: PDFDocument, book: Book, markup: PDFMarkup) {
         self.document = document
         self.book = book
+        self.markup = markup
         if let saved = ReadingProgress.load(for: book.id)?.page,
            saved >= 0, saved < document.pageCount {
             self.initialPage = saved
@@ -100,7 +101,10 @@ struct PDFReader: View {
             Button("好", role: .cancel) {}
         }
         .alert("无法保存笔迹", isPresented: $markup.saveFailed) {
-            Button("好", role: .cancel) {}
+            Button("重试保存") { markup.retryRecovery() }
+            Button("留在阅读器", role: .cancel) {}
+        } message: {
+            Text("尚未保存的笔迹可在本次 App 运行期间重试恢复。请保存成功后再退出；关闭 App 可能丢失这些笔迹。")
         }
         .modifier(SpeechStartDialogs(speech: speech, prompt: $speechPrompt, source: speechSource) { mode in
             guard requestedPage == pageIndex else { return }
@@ -123,6 +127,10 @@ struct PDFReader: View {
                 }
                     .buttonStyle(ReaderToolStyle())
                 Spacer()
+                if markup.hasRecovery {
+                    Button("重试保存笔迹", systemImage: "arrow.clockwise") { markup.retryRecovery() }
+                        .buttonStyle(ReaderToolStyle())
+                }
                 HStack(spacing: Spacing.xs) {
                     Button("撤销", systemImage: "arrow.uturn.backward", action: markup.undo)
                         .disabled(!markup.canUndo)
@@ -148,11 +156,17 @@ struct PDFReader: View {
     private var toolbar: some View {
         GlassEffectContainer(spacing: Spacing.xs) {
             HStack(spacing: Spacing.sm) {
-                Button("返回书架", systemImage: "chevron.backward") { dismiss() }
+                Button("返回书架", systemImage: "chevron.backward") {
+                    if markup.prepareToClose() { dismiss() }
+                }
                     .buttonStyle(ReaderToolStyle())
                 Button("目录", systemImage: "list.bullet") { sheet = .contents }
                     .buttonStyle(ReaderToolStyle())
                 Spacer(minLength: 0)
+                if markup.hasRecovery {
+                    Button("重试保存笔迹", systemImage: "arrow.clockwise") { markup.retryRecovery() }
+                        .buttonStyle(ReaderToolStyle())
+                }
                 HStack(spacing: Spacing.sm) {
                     Button("手写", systemImage: "pencil.tip.crop.circle") {
                         controls.view?.clearSelection()
@@ -308,7 +322,7 @@ private struct PDFPages: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: ContinuousPDFView, coordinator: Coordinator) {
-        // 关闭阅读器/拆卸视图前立即持久化未落盘的笔迹。
+        // 交互式返回等无法阻止的拆卸仍须捕获末笔；失败草稿由进程内恢复存储持有。
         coordinator.parent.markup.flush()
         coordinator.parent.markup.updatePalette(visible: false)
         view.pageOverlayViewProvider = nil
