@@ -1196,3 +1196,11 @@
 - F05的15Python回归、F06的27Swift6严格并发注入回归及7shell替身回归沿用各项独立验证证据，未无故重复运行。真实废纸篓/统一日志/私人书籍/网络合成均未作为测试输入；不将替身或nonPersistent WK结果当作正式Readium UI、手势、VoiceOver、真实音频或真机验收，F01恢复仅当前进程内有效。
 - 独立历史/隐私审查：F01–F05五提交573条提交树记录/139唯一文本对象及说明，F06完整树121文本对象及说明，8类敏感规则0命中、禁入书籍/音频/模型/证书等扩展0，提交范围不含保护路径，历史格式检查通过。origin/main实时仍为5036806336301873d9dc3f2d74589cdbaeda86c0，跟踪为main→origin/main；本地无有效hook、工程嵌入脚本或已跟踪部署配置，GitHub workflows/webhooks/deployments/environments空。基线Vercel suite143764075048自2027-01-01T14:00:25Z起queued且0实际run，前三提交亦无run/status，未发现实际部署证据；外部App配置查询不可见，保留未知，不据空suite宣称实际部署或不存在外部集成。扫描规则及可读接口不保证排除所有敏感信息或外部配置。
 - 本文仅追加，进度增加整轮结论。总控精确核最终文档差异、链接、原日志前缀及cached diff/check后独立本地提交；所有业务已结束且无在途写者后，最终再核远端/全部待推历史，按已有授权一次普通推送origin/main，不创建PR、不合并、不部署发布。推送实际结果记录于本地唯一交接入口和最终交付消息。未做正式UI、截图或真机实测，留给用户真机验收。
+
+## 2027-01-02 · 用户授权清理重复 AIReader 构建
+
+- 用户针对大量同名 App 明确要求清理。核实际根目录、Git 现场、最新 COMPLETED 交接及本机进程，无在途构建；仅移动本项目 build 内旧的最外层 AIReader.app，不触碰其他项目、全局 DerivedData、模拟器安装或书籍数据。
+- 完整目录枚举为 90 份，其中一份缺少 Info.plist，故此前按 Info.plist 计数为 89。冻结清单后保留主 build/DerivedData 与最新 review-fixes/validation/source/build/DerivedData 中各一份，原生 FileManager.trashItem 移动其余 88 份；其移动前 du -sk 合计 1,435,580 KiB（约 1.37 GiB）。未清空废纸篓，移动不代表磁盘空间已释放；未扩大清理其他缓存或构建目录。
+- 复用 scripts/prepare_simulator_import.swift 的路径与身份检查、原生日志锁及 fsync、废纸篓 API；专用执行器只在忽略的 build/app-cleanup-20270102 内。逐项拒绝链接祖先、核清单设备号/inode、同步统一删除日志待处理、移动、核原路径消失及实际返回身份、同步同编号结果；88项全部成功，共176条记录，实际废纸篓路径完整。
+- 执行 xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library -D SIMULATOR_IMPORT_TESTING 编译清理工具通过；执行 cleanup-apps 后，python3 -B build/app-cleanup-20270102/prepare.py verify 核 88 个源路径消失和废纸篓身份、两份保留构建、167 个受保护文件 SHA-256、原 Git 状态均通过；另逐项核统一日志同编号两条与实际路径通过。manifest.json 和 result.json 仅本地留存，不提交绝对废纸篓路径清单。
+- 所有既有日志、xcresult、manifest、源码快照和交接入口保留；用户工程、指纹测试、Assets/design 改动保持。产品代码未修改，本次未重新构建 App、运行测试、启动模拟器或做真机验收；仅同步进度与本追加记录，不把清理工具编译当作产品构建通过。
