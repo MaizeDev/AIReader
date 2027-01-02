@@ -53,10 +53,18 @@ final class EPUBVisibleSpeechAnchorTests: XCTestCase {
         let anchors = [epubVisibleTestAnchor(0, selector: "#outer", text: "before"),
                        epubVisibleTestAnchor(10, selector: "#child", text: "child"),
                        epubVisibleTestAnchor(20, selector: "#outer", text: "after")]
-        _ = try await fixture.web.evaluateJavaScript("document.getElementById('child').scrollIntoView()")
+        let childGeometry = try await scrollNestedFixture(to: "child", in: fixture)
+        guard childGeometry.after.visibleTextIDs == ["child"] else {
+            XCTFail("Child-scroll fixture did not expose only child text; see geometry attachment")
+            return
+        }
         let child = try await visible(anchors, in: fixture)
         XCTAssertEqual(child.map(\.offset), [10])
-        _ = try await fixture.web.evaluateJavaScript("document.getElementById('after').scrollIntoView()")
+        let afterGeometry = try await scrollNestedFixture(to: "after", in: fixture)
+        guard afterGeometry.after.visibleTextIDs == ["after"] else {
+            XCTFail("After-scroll fixture did not expose only after text; see geometry attachment")
+            return
+        }
         let after = try await visible(anchors, in: fixture)
         XCTAssertEqual(after.map(\.offset), [20])
     }
@@ -159,6 +167,40 @@ final class EPUBVisibleSpeechAnchorTests: XCTestCase {
         return try JSONDecoder().decode(ScrollGeometry.self, from: Data(json.utf8))
     }
 
+    private func scrollNestedFixture(to targetID: String, in fixture: WebFixture) async throws -> NestedScrollGeometry {
+        let result = try await fixture.web.callAsyncJavaScript(
+            """
+            function snapshot() {
+                const textRects = {};
+                for (const id of ['before', 'child', 'after']) {
+                    const range = document.createRange();
+                    range.selectNodeContents(document.getElementById(id));
+                    textRects[id] = Array.from(range.getClientRects(), r => ({
+                        left: r.left, right: r.right, top: r.top, bottom: r.bottom,
+                        width: r.width, height: r.height
+                    }));
+                }
+                return {scrollY: window.scrollY, width: window.innerWidth, height: window.innerHeight,
+                        scrollHeight: document.scrollingElement.scrollHeight, textRects};
+            }
+            const before = snapshot();
+            const requestedY = Math.ceil(document.getElementById(targetID).getBoundingClientRect().top + window.scrollY);
+            window.scrollTo({left: 0, top: requestedY, behavior: 'instant'});
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            return JSON.stringify({before, requestedY, after: snapshot()});
+            """,
+            arguments: ["targetID": targetID], in: nil, contentWorld: .page
+        )
+        let json = try XCTUnwrap(result as? String)
+        let attachment = XCTAttachment(string: json)
+        attachment.name = "nested-\(targetID)-scroll-real-geometry"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let geometry = try JSONDecoder().decode(NestedScrollGeometry.self, from: Data(json.utf8))
+        XCTAssertEqual(geometry.after.scrollY, geometry.requestedY, accuracy: 0.5)
+        return geometry
+    }
+
     private func visible(_ anchors: [EPUBSpeechAnchor], in fixture: WebFixture) async throws -> [EPUBSpeechAnchor] {
         let resolver = EPUBVisibleSpeechAnchors(at: anchors[0].locator, anchors: anchors)
         let result = try await fixture.web.evaluateJavaScript(try XCTUnwrap(resolver.script))
@@ -176,6 +218,26 @@ final class EPUBVisibleSpeechAnchorTests: XCTestCase {
         await fulfillment(of: [done], timeout: 10)
         // 排版刷新发生在真实 WebKit 进程，不伪造 rect 或 progression。
         _ = try await fixture.web.evaluateJavaScript("document.body.offsetHeight")
+    }
+}
+
+private struct NestedScrollGeometry: Decodable {
+    let before: NestedViewportGeometry
+    let requestedY: Double
+    let after: NestedViewportGeometry
+}
+
+private struct NestedViewportGeometry: Decodable {
+    let scrollY: Double
+    let width: Double
+    let height: Double
+    let scrollHeight: Double
+    let textRects: [String: [TextRect]]
+
+    var visibleTextIDs: [String] {
+        ["before", "child", "after"].filter { id in
+            textRects[id]?.contains { $0.intersects(width: width, height: height) } == true
+        }
     }
 }
 

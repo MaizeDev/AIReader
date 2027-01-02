@@ -9,6 +9,7 @@ struct EPUBPages: UIViewControllerRepresentable {
     let onPosition: (ReaderPosition) -> Void
     /// 导航位置发生变化时回调（用户翻页或程序跳转均会触发）。
     let onLocationChange: (@MainActor (Locator) -> Void)?
+    let onReady: @MainActor () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -32,6 +33,7 @@ struct EPUBPages: UIViewControllerRepresentable {
             // 重开时 Readium 会把初始锚点校正到页首，这不是手动翻页。
             guard hasInitialLocation else {
                 hasInitialLocation = true
+                parent.onReady()
                 return
             }
             parent.onLocationChange?(locator)
