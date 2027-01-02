@@ -39,6 +39,19 @@ xcodegen generate
 
 脚本回归可运行 `python3 -B -m unittest discover -s scripts/tests -p 'test_*.py'`。向模拟器批量导入本地样书可使用 `scripts/import_simulator_books.sh`（默认读取 `/Users/Shared/books`，支持 `AI_READER_BOOKS_DIR` 与 `SIMULATOR_UDID`）。
 
+导入脚本先终止目标 App，再用原生 Foundation 将旧导入缓存整个移至可恢复废纸篓。只有明确的“App 未运行”错误会放行；其他终止或清理错误都会停止。旧缓存存在时，固定统一日志 `/Users/wheat/Desktop/删除记录.md` 须已存在、为非链接普通文件且可追加；脚本先同步“待处理”，再移动并记录同一编号的结果与实际废纸篓路径。日志缺失、不安全、不可追加或结果未能记录时，保留现场并停止，请按错误提示核实，不要反复重跑移动。书源、容器与目标路径含符号链接或书源与目标重叠时也会拒绝。没有旧缓存时不发生删除。
+
+原生清理回归可按下面命令运行；测试使用自造沙盒、模拟移动与日志注入，全部测试文件保留，不操作真实废纸篓、统一日志或私人书籍：
+
+```sh
+mkdir -p build
+xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library \
+  -D SIMULATOR_IMPORT_TESTING -module-cache-path build/SimulatorImportTestModuleCache \
+  scripts/prepare_simulator_import.swift scripts/tests/SimulatorImportCleanupTests.swift \
+  -o build/SimulatorImportCleanupTests
+build/SimulatorImportCleanupTests "$PWD/build/simulator-import-tests-$(uuidgen)"
+```
+
 本机调试可在**不共享**的 Xcode Scheme 的 Run → Arguments → Environment Variables 中设置 `AIREADER_FISH_API_KEY`。只在 Debug 启动且钥匙串明确缺项时使用，不自动保存；从桌面直接启动需先在设置中「保存并测试」。清除成功后本次安装不再回填。Scheme 会在 Mac 上明文存放该值，请勿共享、提交或让 Test / Profile 继承。Release 不读取这个变量。
 
 书籍和封面默认保存在设备本地的 Application Support/Books 目录，该目录已标记不参与 iCloud 备份。
