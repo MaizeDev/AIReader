@@ -13,6 +13,9 @@ struct BookRemovalService {
         SpeechProgress.clear(for: id)
         ReadingProgress.clear(for: id)
     }
+    var preparePendingCleanup: (Set<String>) throws -> Void = {
+        try BookImportCommitter.preparePendingCleanup($0, in: .standard)
+    }
     var recordPendingCleanup: (String) -> Void = {
         BookImportCommitter.recordPendingCleanup($0, in: .standard)
     }
@@ -57,6 +60,10 @@ struct BookRemovalService {
         }
 
         let files = candidates.filter { !retained.contains($0.lowercased()) }
+
+        // 数据库提交后进程可能立即结束。先持久登记全部无引用副本，
+        // 同步失败时不触碰数据库、进度或文件；保存回滚后的登记由启动引用核对安全出队。
+        if !files.isEmpty { try preparePendingCleanup(files) }
 
         for book in targets { context.delete(book) }
         do {

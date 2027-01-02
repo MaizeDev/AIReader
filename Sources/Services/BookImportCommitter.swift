@@ -191,6 +191,15 @@ struct BookImportCommitter {
         activeCopies.remove(name.lowercased())
     }
 
+    /// 删除数据库引用前，批量持久登记；即使随后的删除保存失败，在架引用仍会保护文件。
+    static func preparePendingCleanup(_ names: Set<String>, in defaults: UserDefaults) throws {
+        guard names.allSatisfy(isCopyName) else { throw CocoaError(.fileWriteInvalidFileName) }
+        guard !names.isEmpty else { return }
+        let pending = Set(defaults.stringArray(forKey: cleanupKey) ?? []).union(names)
+        defaults.set(Array(pending), forKey: cleanupKey)
+        guard defaults.synchronize() else { throw CocoaError(.fileWriteUnknown) }
+    }
+
     /// 复制、去重或解析失败时还没有提交结果，先登记未能删除的临时文件。
     static func recordPendingCleanup(_ name: String, in defaults: UserDefaults) {
         guard isCopyName(name) else { return }

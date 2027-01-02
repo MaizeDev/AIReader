@@ -15,6 +15,7 @@ final class BookRemovalServiceTests: XCTestCase {
         var cleared: [UUID] = []
         var attempted: [String] = []
         var pending: [String] = []
+        var prepared = Set<String>()
         var errors: [String: CocoaError.Code] = [:]
 
         init(_ books: [Book]) throws {
@@ -27,6 +28,7 @@ final class BookRemovalServiceTests: XCTestCase {
         var service: BookRemovalService {
             BookRemovalService(
                 clearProgress: { self.cleared.append($0) },
+                preparePendingCleanup: { self.prepared.formUnion($0) },
                 recordPendingCleanup: { self.pending.append($0) },
                 directory: { URL(filePath: "/mock/Books", directoryHint: .isDirectory) },
                 removeFile: { url in
@@ -50,6 +52,7 @@ final class BookRemovalServiceTests: XCTestCase {
         let id = target.id
 
         let report = try fixture.service.remove([id], in: fixture.context) { context in
+            XCTAssertEqual(fixture.prepared, [pdf, cover])
             XCTAssertTrue(fixture.cleared.isEmpty)
             XCTAssertEqual(fixture.attempted, [])
             try context.save()
@@ -113,6 +116,7 @@ final class BookRemovalServiceTests: XCTestCase {
         XCTAssertEqual(try fixture.storedIDs(), [cross.id, same.id])
         XCTAssertEqual(fixture.attempted, [])
         XCTAssertTrue(fixture.pending.isEmpty)
+        XCTAssertTrue(fixture.prepared.isEmpty)
     }
 
     func testSaveFailureRollsBackBatchWithoutProgressOrFileEffects() throws {
@@ -122,6 +126,7 @@ final class BookRemovalServiceTests: XCTestCase {
         let ids: Set<UUID> = [a.id, b.id]
 
         XCTAssertThrowsError(try fixture.service.remove(ids, in: fixture.context) { context in
+            XCTAssertEqual(fixture.prepared, [pdf, cover, text])
             XCTAssertEqual(context.deletedModelsArray.count, 2)
             throw CocoaError(.fileWriteOutOfSpace)
         })
@@ -175,6 +180,7 @@ final class BookRemovalServiceTests: XCTestCase {
         XCTAssertEqual(report?.failureCount, 0)
         XCTAssertEqual(fixture.attempted, [])
         XCTAssertTrue(fixture.pending.isEmpty)
+        XCTAssertTrue(fixture.prepared.isEmpty)
     }
 
     func testStaleConfirmationCannotReportSuccessOrClearUnrelatedProgress() throws {
